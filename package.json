@@ -1,0 +1,26 @@
+{
+  "name": "rudhvi",
+  "version": "1.0.0",
+  "description": "Rudhvi platform monorepo containing backend REST API, admin panel, and mobile app",
+  "private": true,
+  "scripts": {
+    "dev:backend": "npm --prefix backend run dev",
+    "start:backend": "npm --prefix backend start",
+    "dev:admin": "npm --prefix admin run dev",
+    "build:admin": "npm --prefix admin run build",
+    "dev:mobile": "npm --prefix mobile start",
+    "android:mobile": "npm --prefix mobile run android",
+    "ios:mobile": "npm --prefix mobile run ios",
+    "install:all": "npm install --prefix backend && npm install --prefix admin && npm install --prefix mobile"
+  },
+  "keywords": [
+    "rudhvi",
+    "monorepo",
+    "react-native",
+    "expo",
+    "express",
+    "react"
+  ],
+  "author": "",
+  "license": "ISC"
+}

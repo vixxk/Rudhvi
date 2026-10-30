@@ -1,0 +1,38 @@
+{
+  "name": "api",
+  "version": "1.0.0",
+  "description": "REST API backend for Rudhvi project",
+  "main": "dist/server.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "seed": "npm run build && node dist/seed/seedDatabase.js",
+    "dev": "nodemon --watch src -e ts --exec \"npm run build && node dist/server.js\"",
+    "test": "npm run build && node dist/test/verifyAllFunctional.js"
+  },
+  "keywords": [
+    "express",
+    "rest-api",
+    "mongoose",
+    "node"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "helmet": "^8.0.0",
+    "mongoose": "^8.9.5",
+    "morgan": "^1.10.0"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/morgan": "^1.9.10",
+    "@types/node": "^26.6.6",
+    "nodemon": "^3.1.9",
+    "ts-node": "^10.9.2",
+    "typescript": "^7.0.2"
+  }
+}
