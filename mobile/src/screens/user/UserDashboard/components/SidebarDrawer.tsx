@@ -1,0 +1,2064 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  View,
+  Text,
+  Modal,
+  TouchableOpacity,
+  ScrollView,
+  StyleSheet,
+  Animated,
+  TouchableWithoutFeedback,
+  Alert,
+  Share,
+  Platform,
+  StatusBar,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import SunLogo from './SunLogo';
+import SignOutModal from '../../common/SignOutModal';
+import { colors } from '../../../../theme/colors';
+import { typography } from '../../../../theme/typography';
+import { useResponsive } from '../../../../theme/useResponsive';
+import { getTranslation, TranslationDictionary } from '../../../../i18n/translations';
+
+import { useWallet } from '../../../../context/WalletContext';
+import { useNotifications } from '../../../../context/NotificationContext';
+
+export interface SidebarDrawerProps {
+  visible: boolean;
+  onClose: () => void;
+  onNavigateProfile?: () => void;
+  onNavigateSettings?: () => void;
+  onNavigatePujaBooking?: () => void;
+  onNavigateVerifiedAstrologers?: () => void;
+  onNavigateAiAstrologer?: () => void;
+  onNavigateShop?: (mode?: 'puja_samagri' | 'spiritual_store') => void;
+  onNavigatePalmReading?: () => void;
+  onNavigateRashifal?: () => void;
+  onNavigateKundli?: () => void;
+  onNavigateRecharge?: () => void;
+  onNavigateNotifications?: () => void;
+  onNavigateAstrologerLogin?: () => void;
+  onNavigateLogin?: () => void;
+  onNavigateSignUp?: () => void;
+  onSignOut?: () => void;
+  currentUser?: any;
+  currentLanguage?: string;
+}
+
+interface PujaHistoryItem {
+  id: string;
+  title: string;
+  temple: string;
+  date: string;
+  pandit: string;
+  status: 'scheduled' | 'completed' | 'prasad_dispatched';
+  prasad: string;
+  price: string;
+}
+
+interface OldOrderItem {
+  id: string;
+  orderNumber: string;
+  items: string;
+  date: string;
+  total: string;
+  status: 'delivered' | 'in_transit';
+}
+
+interface SavedItem {
+  id: string;
+  title: string;
+  type: 'puja' | 'product' | 'astrologer';
+  subtitle: string;
+  priceOrRating: string;
+}
+
+interface SavedKundliItem {
+  id: string;
+  name: string;
+  relation: string;
+  rashi: string;
+  nakshatra: string;
+  dob: string;
+}
+
+const PUJA_HISTORY: PujaHistoryItem[] = [
+  {
+    id: 'ph-1',
+    title: 'Maha Mrityunjaya Jaap & Havan',
+    temple: 'Mahakaleshwar Temple, Ujjain',
+    date: '12 Nov 2026, 08:00 AM',
+    pandit: 'Acharya Somesh Shastri',
+    status: 'scheduled',
+    prasad: 'Bhasma, Rudraksha & Silver Coin',
+    price: '₹ 2,100',
+  },
+  {
+    id: 'ph-2',
+    title: 'Kashi Vishwanath Rudrabhishek',
+    temple: 'Kashi Vishwanath, Varanasi',
+    date: '28 Oct 2026, 06:30 AM',
+    pandit: 'Pt. Vidyadhar Shukla',
+    status: 'prasad_dispatched',
+    prasad: 'Vibhuti, Belpatra & Ganga Jal',
+    price: '₹ 1,500',
+  },
+  {
+    id: 'ph-3',
+    title: 'Navgrah Dosh Nivaran Shanti Puja',
+    temple: 'Gaya Ji Kshetra',
+    date: '14 Oct 2026, 09:15 AM',
+    pandit: 'Acharya Ramanuj Dwivedi',
+    status: 'completed',
+    prasad: 'Energized Yantra & Dry Prasad',
+    price: '₹ 1,850',
+  },
+];
+
+const OLD_ORDERS: OldOrderItem[] = [
+  {
+    id: 'ord-1',
+    orderNumber: 'RD-89214',
+    items: '5 Mukhi Nepal Rudraksha Mala & Gangajal (Pack of 2)',
+    date: '02 Nov 2026',
+    total: '₹ 798',
+    status: 'in_transit',
+  },
+  {
+    id: 'ord-2',
+    orderNumber: 'RD-81042',
+    items: 'Sampoorna Diwali Laxmi-Ganesh Puja Samagri Kit',
+    date: '24 Oct 2026',
+    total: '₹ 1,499',
+    status: 'delivered',
+  },
+];
+
+const SAVED_ITEMS: SavedItem[] = [
+  {
+    id: 'sv-1',
+    title: 'Acharya Somesh Shastri',
+    type: 'astrologer',
+    subtitle: 'Vedic Astrology & Vastu Specialist (18+ yrs exp)',
+    priceOrRating: '★ 4.9 · ₹ 35/min',
+  },
+  {
+    id: 'sv-2',
+    title: 'Pure Brass Puja Thali Set (9 Items)',
+    type: 'product',
+    subtitle: 'Authentic engraved brass with diya, bell & incense holder',
+    priceOrRating: '₹ 899',
+  },
+  {
+    id: 'sv-3',
+    title: 'Maa Durga Navarna Jaap & Chandi Path',
+    type: 'puja',
+    subtitle: 'Vindhyachal Shaktipeeth for family protection',
+    priceOrRating: '₹ 2,500',
+  },
+  {
+    id: 'sv-4',
+    title: '7 Chakra Natural Crystal Healing Bracelet',
+    type: 'product',
+    subtitle: 'Certified energized stones for aura cleansing',
+    priceOrRating: '₹ 699',
+  },
+];
+
+const SAVED_KUNDLIS: SavedKundliItem[] = [
+  {
+    id: 'kd-1',
+    name: 'Aditya Sharma',
+    relation: 'Self',
+    rashi: 'Mesh (Aries)',
+    nakshatra: 'Ashwini',
+    dob: '18 Aug 1994, 07:15 AM • New Delhi',
+  },
+  {
+    id: 'kd-2',
+    name: 'Pooja Sharma',
+    relation: 'Spouse',
+    rashi: 'Kanya (Virgo)',
+    nakshatra: 'Hasta',
+    dob: '05 Nov 1996, 11:40 AM • Jaipur',
+  },
+  {
+    id: 'kd-3',
+    name: 'Aarav Sharma',
+    relation: 'Son',
+    rashi: 'Dhanu (Sagittarius)',
+    nakshatra: 'Moola',
+    dob: '22 Feb 2022, 03:20 PM • New Delhi',
+  },
+];
+
+export default function SidebarDrawer({
+  visible,
+  onClose,
+  onNavigateProfile,
+  onNavigateSettings,
+  onNavigatePujaBooking,
+  onNavigateVerifiedAstrologers,
+  onNavigateAiAstrologer,
+  onNavigateShop,
+  onNavigatePalmReading,
+  onNavigateRashifal,
+  onNavigateKundli,
+  onNavigateRecharge,
+  onNavigateNotifications,
+  onNavigateAstrologerLogin,
+  onNavigateLogin,
+  onNavigateSignUp,
+  onSignOut,
+  currentUser,
+  currentLanguage = 'English',
+}: SidebarDrawerProps): React.JSX.Element {
+  const insets = useSafeAreaInsets();
+  const { scaleFont, scaleWidth, scaleHeight, width } = useResponsive();
+  const strings: TranslationDictionary = getTranslation(currentLanguage);
+  const { balance } = useWallet();
+  const { unreadCount } = useNotifications();
+
+  const [signOutModalVisible, setSignOutModalVisible] = useState(false);
+
+  const drawerWidth = Math.min(width * 0.82, 340);
+  const slideAnim = useRef(new Animated.Value(-drawerWidth)).current;
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+
+  // Active sub-sheet inside drawer
+  const [activeSheet, setActiveSheet] = useState<
+    'none' | 'pujas' | 'orders' | 'saved' | 'kundlis' | 'support'
+  >('none');
+  const [pujaFilter, setPujaFilter] = useState<'all' | 'scheduled' | 'completed'>('all');
+
+  useEffect(() => {
+    if (visible) {
+      Animated.parallel([
+        Animated.timing(slideAnim, {
+          toValue: 0,
+          duration: 260,
+          useNativeDriver: true,
+        }),
+        Animated.timing(fadeAnim, {
+          toValue: 1,
+          duration: 260,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    } else {
+      Animated.parallel([
+        Animated.timing(slideAnim, {
+          toValue: -drawerWidth,
+          duration: 220,
+          useNativeDriver: true,
+        }),
+        Animated.timing(fadeAnim, {
+          toValue: 0,
+          duration: 220,
+          useNativeDriver: true,
+        }),
+      ]).start();
+      setActiveSheet('none');
+    }
+  }, [visible, drawerWidth, slideAnim, fadeAnim]);
+
+  const handleClose = () => {
+    Animated.parallel([
+      Animated.timing(slideAnim, {
+        toValue: -drawerWidth,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+      Animated.timing(fadeAnim, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      onClose();
+    });
+  };
+
+  const handleShareApp = async () => {
+    try {
+      await Share.share({
+        message:
+          'Experience sacred online Pujas, authentic energized Rudraksha, and guidance from verified Vedic Astrologers on Rudhvi app: https://rudhvi.com/app',
+        title: 'Rudhvi - Vedic Pujas & Spiritual Astrology',
+      });
+    } catch {
+      // ignore
+    }
+  };
+
+  const filteredPujas = PUJA_HISTORY.filter((p) => {
+    if (pujaFilter === 'scheduled') return p.status === 'scheduled';
+    if (pujaFilter === 'completed') return p.status === 'completed' || p.status === 'prasad_dispatched';
+    return true;
+  });
+
+  const topInset = Math.max(
+    insets.top,
+    Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 20
+  );
+
+  return (
+    <>
+      <Modal
+        visible={visible}
+      transparent
+      animationType="none"
+      statusBarTranslucent={true}
+      onRequestClose={handleClose}
+    >
+      <View style={styles.modalRoot}>
+        {/* Semi-transparent Backdrop */}
+        <TouchableWithoutFeedback onPress={handleClose}>
+          <Animated.View style={[styles.backdrop, { opacity: fadeAnim }]} />
+        </TouchableWithoutFeedback>
+
+        {/* Sliding Drawer Container */}
+        <Animated.View
+          style={[
+            styles.drawerContent,
+            {
+              width: drawerWidth,
+              paddingTop: 0,
+              paddingBottom: Math.max(insets.bottom, scaleHeight(16)),
+              transform: [{ translateX: slideAnim }],
+            },
+          ]}
+        >
+          {/* Top User Profile Bar */}
+          <View
+            style={[
+              styles.profileCard,
+              {
+                paddingHorizontal: scaleWidth(16),
+                paddingTop: topInset + scaleHeight(8),
+                paddingBottom: scaleHeight(14),
+              },
+            ]}
+          >
+            <View style={styles.avatarRow}>
+              <View
+                style={[
+                  styles.avatarRing,
+                  {
+                    width: scaleWidth(52),
+                    height: scaleWidth(52),
+                    borderRadius: scaleWidth(26),
+                  },
+                ]}
+              >
+                <SunLogo size={scaleFont(28)} color={colors.gold} />
+              </View>
+
+              <View style={[styles.avatarInfo, { marginLeft: scaleWidth(12) }]}>
+                <View style={styles.nameRow}>
+                  <Text style={[styles.userName, { fontSize: scaleFont(16) }]}>
+                    {currentUser?.fullName || 'Aditya Sharma'}
+                  </Text>
+                </View>
+
+                <Text style={[styles.userContact, { fontSize: scaleFont(11.5) }]}>
+                  {currentUser?.mobileNumber ? `+91 ${currentUser.mobileNumber}` : '+91 98765 43210'}
+                </Text>
+
+                <View style={[styles.devoteeTag, { marginTop: scaleHeight(4) }]}>
+                  <Text style={[styles.devoteeTagText, { fontSize: scaleFont(9.5) }]}>
+                    ✨ Verified Devotee
+                  </Text>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={handleClose}
+                style={[styles.closeIconBtn, { width: scaleWidth(32), height: scaleWidth(32) }]}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel="Close menu"
+              >
+                <Ionicons name="close" size={scaleFont(20)} color="#1C1C1E" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Quick Profile Edit Action */}
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => {
+                handleClose();
+                if (onNavigateProfile) onNavigateProfile();
+              }}
+              style={[
+                styles.editProfilePill,
+                {
+                  marginTop: scaleHeight(12),
+                  paddingVertical: scaleHeight(6),
+                  paddingHorizontal: scaleWidth(12),
+                  borderRadius: scaleWidth(16),
+                },
+              ]}
+            >
+              <Text style={[styles.editProfileText, { fontSize: scaleFont(11) }]}>
+                Edit Devotee Profile & Birth Details ›
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Drawer Scrollable Navigation Items */}
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={[
+              styles.scrollList,
+              {
+                paddingHorizontal: scaleWidth(14),
+                paddingBottom: scaleHeight(24),
+              },
+            ]}
+          >
+            {/* Quick Wallet & Recharge Card */}
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => {
+                handleClose();
+                if (onNavigateRecharge) onNavigateRecharge();
+              }}
+              style={[
+                styles.drawerWalletCard,
+                {
+                  marginTop: scaleHeight(10),
+                  padding: scaleWidth(12),
+                  borderRadius: scaleWidth(12),
+                },
+              ]}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                <View
+                  style={[
+                    styles.walletIconCircle,
+                    {
+                      width: scaleWidth(34),
+                      height: scaleWidth(34),
+                      borderRadius: scaleWidth(17),
+                    },
+                  ]}
+                >
+                  <Ionicons name="wallet-outline" size={scaleFont(18)} color="#FFFFFF" />
+                </View>
+                <View style={{ marginLeft: scaleWidth(10) }}>
+                  <Text style={[styles.drawerWalletLabel, { fontSize: scaleFont(11) }]}>
+                    RUDHVI WALLET
+                  </Text>
+                  <Text style={[styles.drawerWalletBalance, { fontSize: scaleFont(15) }]}>
+                    ₹{balance}
+                  </Text>
+                </View>
+              </View>
+
+              <View
+                style={[
+                  styles.rechargePillButton,
+                  {
+                    paddingHorizontal: scaleWidth(10),
+                    paddingVertical: scaleHeight(4),
+                    borderRadius: scaleWidth(12),
+                  },
+                ]}
+              >
+                <Text style={[styles.rechargePillText, { fontSize: scaleFont(11.5) }]}>
+                  + Recharge
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            {/* Notifications Menu Item */}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => {
+                handleClose();
+                if (onNavigateNotifications) onNavigateNotifications();
+              }}
+              style={[styles.menuItem, { paddingVertical: scaleHeight(10.5), marginTop: scaleHeight(6) }]}
+            >
+              <View
+                style={[
+                  styles.iconWrap,
+                  {
+                    backgroundColor: 'rgba(158, 27, 34, 0.1)',
+                    width: scaleWidth(36),
+                    height: scaleWidth(36),
+                    borderRadius: scaleWidth(10),
+                  },
+                ]}
+              >
+                <Ionicons name="notifications-outline" size={scaleFont(18)} color={colors.primary} />
+              </View>
+
+              <View style={[styles.menuItemTextCol, { marginLeft: scaleWidth(12) }]}>
+                <Text style={[styles.menuItemTitle, { fontSize: scaleFont(13) }]}>
+                  {strings.notificationsTitle || 'Notifications'}
+                </Text>
+                <Text style={[styles.menuItemSubtitle, { fontSize: scaleFont(10.5) }]}>
+                  Divine updates & session alerts
+                </Text>
+              </View>
+
+              {unreadCount > 0 ? (
+                <View
+                  style={[
+                    styles.countBadge,
+                    {
+                      backgroundColor: colors.primary,
+                      paddingHorizontal: scaleWidth(7),
+                      paddingVertical: scaleHeight(2),
+                      borderRadius: scaleWidth(10),
+                    },
+                  ]}
+                >
+                  <Text style={[styles.countBadgeText, { fontSize: scaleFont(10.5), color: '#FFFFFF' }]}>
+                    {unreadCount}
+                  </Text>
+                </View>
+              ) : (
+                <Ionicons name="chevron-forward" size={scaleFont(16)} color="#A09E9B" />
+              )}
+            </TouchableOpacity>
+
+            {/* SECTION 1: MY SACRED ACTIVITY */}
+            <Text
+              style={[
+                styles.sectionHeading,
+                {
+                  fontSize: scaleFont(11.5),
+                  marginTop: scaleHeight(12),
+                  marginBottom: scaleHeight(6),
+                },
+              ]}
+            >
+              {strings.mySpiritualJourney?.toUpperCase() || 'MY SPIRITUAL JOURNEY'}
+            </Text>
+
+            {/* History of Pujas */}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => setActiveSheet('pujas')}
+              style={[styles.menuItem, { paddingVertical: scaleHeight(10.5) }]}
+            >
+              <View
+                style={[
+                  styles.iconWrap,
+                  {
+                    backgroundColor: 'rgba(217, 148, 38, 0.12)',
+                    width: scaleWidth(36),
+                    height: scaleWidth(36),
+                    borderRadius: scaleWidth(10),
+                  },
+                ]}
+              >
+                <Ionicons name="flame-outline" size={scaleFont(18)} color={colors.goldDark} />
+              </View>
+
+              <View style={[styles.menuItemTextCol, { marginLeft: scaleWidth(12) }]}>
+                <Text style={[styles.menuItemTitle, { fontSize: scaleFont(13) }]}>
+                  {strings.historyOfPujas || 'Puja History'}
+                </Text>
+                <Text style={[styles.menuItemSubtitle, { fontSize: scaleFont(10.5) }]}>
+                  Past & scheduled consecrated rituals
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.countBadge,
+                  {
+                    backgroundColor: 'rgba(158, 27, 34, 0.08)',
+                    borderRadius: scaleWidth(12),
+                    paddingHorizontal: scaleWidth(8),
+                    paddingVertical: scaleHeight(2),
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.countBadgeText,
+                    { fontSize: scaleFont(10.5), color: colors.primary },
+                  ]}
+                >
+                  3
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            {/* Old Orders */}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => setActiveSheet('orders')}
+              style={[styles.menuItem, { paddingVertical: scaleHeight(10.5) }]}
+            >
+              <View
+                style={[
+                  styles.iconWrap,
+                  {
+                    backgroundColor: 'rgba(158, 27, 34, 0.1)',
+                    width: scaleWidth(36),
+                    height: scaleWidth(36),
+                    borderRadius: scaleWidth(10),
+                  },
+                ]}
+              >
+                <Ionicons name="bag-handle-outline" size={scaleFont(18)} color={colors.primary} />
+              </View>
+
+              <View style={[styles.menuItemTextCol, { marginLeft: scaleWidth(12) }]}>
+                <Text style={[styles.menuItemTitle, { fontSize: scaleFont(13) }]}>
+                  {strings.oldOrders || 'Old Orders'}
+                </Text>
+                <Text style={[styles.menuItemSubtitle, { fontSize: scaleFont(10.5) }]}>
+                  Rudraksha, samagri kits & malas
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.countBadge,
+                  {
+                    backgroundColor: 'rgba(158, 27, 34, 0.08)',
+                    borderRadius: scaleWidth(12),
+                    paddingHorizontal: scaleWidth(8),
+                    paddingVertical: scaleHeight(2),
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.countBadgeText,
+                    { fontSize: scaleFont(10.5), color: colors.primary },
+                  ]}
+                >
+                  2
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            {/* Saved Items */}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => setActiveSheet('saved')}
+              style={[styles.menuItem, { paddingVertical: scaleHeight(10.5) }]}
+            >
+              <View
+                style={[
+                  styles.iconWrap,
+                  {
+                    backgroundColor: 'rgba(229, 57, 53, 0.1)',
+                    width: scaleWidth(36),
+                    height: scaleWidth(36),
+                    borderRadius: scaleWidth(10),
+                  },
+                ]}
+              >
+                <Ionicons name="heart-outline" size={scaleFont(18)} color="#E53935" />
+              </View>
+
+              <View style={[styles.menuItemTextCol, { marginLeft: scaleWidth(12) }]}>
+                <Text style={[styles.menuItemTitle, { fontSize: scaleFont(13) }]}>
+                  {strings.savedThings || 'Saved Items'}
+                </Text>
+                <Text style={[styles.menuItemSubtitle, { fontSize: scaleFont(10.5) }]}>
+                  Wishlisted pujas, astrologers & samagri
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.countBadge,
+                  {
+                    backgroundColor: 'rgba(229, 57, 53, 0.08)',
+                    borderRadius: scaleWidth(12),
+                    paddingHorizontal: scaleWidth(8),
+                    paddingVertical: scaleHeight(2),
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.countBadgeText,
+                    { fontSize: scaleFont(10.5), color: '#E53935' },
+                  ]}
+                >
+                  4
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            {/* Saved Kundlis */}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => setActiveSheet('kundlis')}
+              style={[styles.menuItem, { paddingVertical: scaleHeight(10.5) }]}
+            >
+              <View
+                style={[
+                  styles.iconWrap,
+                  {
+                    backgroundColor: 'rgba(67, 56, 202, 0.1)',
+                    width: scaleWidth(36),
+                    height: scaleWidth(36),
+                    borderRadius: scaleWidth(10),
+                  },
+                ]}
+              >
+                <Ionicons name="book-outline" size={scaleFont(18)} color="#4338CA" />
+              </View>
+
+              <View style={[styles.menuItemTextCol, { marginLeft: scaleWidth(12) }]}>
+                <Text style={[styles.menuItemTitle, { fontSize: scaleFont(13) }]}>
+                  {strings.savedKundlis || 'Saved Kundlis'}
+                </Text>
+                <Text style={[styles.menuItemSubtitle, { fontSize: scaleFont(10.5) }]}>
+                  Family horoscopes & birth charts
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.countBadge,
+                  {
+                    backgroundColor: 'rgba(67, 56, 202, 0.08)',
+                    borderRadius: scaleWidth(12),
+                    paddingHorizontal: scaleWidth(8),
+                    paddingVertical: scaleHeight(2),
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.countBadgeText,
+                    { fontSize: scaleFont(10.5), color: '#4338CA' },
+                  ]}
+                >
+                  3
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            <View style={[styles.divider, { marginVertical: scaleHeight(10) }]} />
+
+            {/* SECTION 2: SACRED SERVICES */}
+            <Text
+              style={[
+                styles.sectionHeading,
+                {
+                  fontSize: scaleFont(11.5),
+                  marginBottom: scaleHeight(6),
+                },
+              ]}
+            >
+              {strings.servicesTitle?.toUpperCase() || 'SACRED SERVICES'}
+            </Text>
+
+            {/* Book a Puja */}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => {
+                handleClose();
+                if (onNavigatePujaBooking) onNavigatePujaBooking();
+              }}
+              style={[styles.menuItem, { paddingVertical: scaleHeight(9.5) }]}
+            >
+              <Ionicons name="sparkles-outline" size={scaleFont(18)} color={colors.primary} />
+              <Text
+                style={[styles.simpleMenuText, { marginLeft: scaleWidth(12), fontSize: scaleFont(13) }]}
+              >
+                Book Online Puja
+              </Text>
+              <Ionicons name="chevron-forward" size={scaleFont(14)} color="#C7C7CC" style={styles.chevron} />
+            </TouchableOpacity>
+
+            {/* Verified Astrologers */}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => {
+                handleClose();
+                if (onNavigateVerifiedAstrologers) onNavigateVerifiedAstrologers();
+              }}
+              style={[styles.menuItem, { paddingVertical: scaleHeight(9.5) }]}
+            >
+              <Ionicons name="people-outline" size={scaleFont(18)} color={colors.primary} />
+              <Text
+                style={[styles.simpleMenuText, { marginLeft: scaleWidth(12), fontSize: scaleFont(13) }]}
+              >
+                Consult Astrologers
+              </Text>
+              <Ionicons name="chevron-forward" size={scaleFont(14)} color="#C7C7CC" style={styles.chevron} />
+            </TouchableOpacity>
+
+            {/* AI Vedic Astrologer */}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => {
+                handleClose();
+                if (onNavigateAiAstrologer) onNavigateAiAstrologer();
+              }}
+              style={[styles.menuItem, { paddingVertical: scaleHeight(9.5) }]}
+            >
+              <Ionicons name="planet-outline" size={scaleFont(18)} color={colors.primary} />
+              <Text
+                style={[styles.simpleMenuText, { marginLeft: scaleWidth(12), fontSize: scaleFont(13) }]}
+              >
+                AI Vedic Astrologer
+              </Text>
+              <Ionicons name="chevron-forward" size={scaleFont(14)} color="#C7C7CC" style={styles.chevron} />
+            </TouchableOpacity>
+
+            {/* Spiritual Store */}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => {
+                handleClose();
+                if (onNavigateShop) onNavigateShop('spiritual_store');
+              }}
+              style={[styles.menuItem, { paddingVertical: scaleHeight(9.5) }]}
+            >
+              <Ionicons name="storefront-outline" size={scaleFont(18)} color={colors.primary} />
+              <Text
+                style={[styles.simpleMenuText, { marginLeft: scaleWidth(12), fontSize: scaleFont(13) }]}
+              >
+                Spiritual Store & Samagri
+              </Text>
+              <Ionicons name="chevron-forward" size={scaleFont(14)} color="#C7C7CC" style={styles.chevron} />
+            </TouchableOpacity>
+
+            {/* Palm Reading AI */}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => {
+                handleClose();
+                if (onNavigatePalmReading) onNavigatePalmReading();
+              }}
+              style={[styles.menuItem, { paddingVertical: scaleHeight(9.5) }]}
+            >
+              <Ionicons name="hand-right-outline" size={scaleFont(18)} color={colors.primary} />
+              <Text
+                style={[styles.simpleMenuText, { marginLeft: scaleWidth(12), fontSize: scaleFont(13) }]}
+              >
+                AI Palm Reading
+              </Text>
+              <Ionicons name="chevron-forward" size={scaleFont(14)} color="#C7C7CC" style={styles.chevron} />
+            </TouchableOpacity>
+
+            {/* Daily Rashifal */}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => {
+                handleClose();
+                if (onNavigateRashifal) onNavigateRashifal();
+              }}
+              style={[styles.menuItem, { paddingVertical: scaleHeight(9.5) }]}
+            >
+              <Ionicons name="sunny-outline" size={scaleFont(18)} color={colors.primary} />
+              <Text
+                style={[styles.simpleMenuText, { marginLeft: scaleWidth(12), fontSize: scaleFont(13) }]}
+              >
+                Daily Rashifal & Panchang
+              </Text>
+              <Ionicons name="chevron-forward" size={scaleFont(14)} color="#C7C7CC" style={styles.chevron} />
+            </TouchableOpacity>
+
+            <View style={[styles.divider, { marginVertical: scaleHeight(10) }]} />
+
+            {/* SECTION 3: PREFERENCES & SUPPORT */}
+            <Text
+              style={[
+                styles.sectionHeading,
+                {
+                  fontSize: scaleFont(11.5),
+                  marginBottom: scaleHeight(6),
+                },
+              ]}
+            >
+              {strings.appPreferences?.toUpperCase() || 'PREFERENCES & SUPPORT'}
+            </Text>
+
+            {/* Settings */}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => {
+                handleClose();
+                if (onNavigateSettings) onNavigateSettings();
+              }}
+              style={[styles.menuItem, { paddingVertical: scaleHeight(9.5) }]}
+            >
+              <Ionicons name="settings-outline" size={scaleFont(18)} color="#48484A" />
+              <Text
+                style={[styles.simpleMenuText, { marginLeft: scaleWidth(12), fontSize: scaleFont(13) }]}
+              >
+                {strings.settings || 'Settings'}
+              </Text>
+              <Ionicons name="chevron-forward" size={scaleFont(14)} color="#C7C7CC" style={styles.chevron} />
+            </TouchableOpacity>
+
+            {/* 24x7 Devotee Helpline */}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => setActiveSheet('support')}
+              style={[styles.menuItem, { paddingVertical: scaleHeight(9.5) }]}
+            >
+              <Ionicons name="headset-outline" size={scaleFont(18)} color="#48484A" />
+              <Text
+                style={[styles.simpleMenuText, { marginLeft: scaleWidth(12), fontSize: scaleFont(13) }]}
+              >
+                {strings.contactUs || 'Contact & Support'}
+              </Text>
+              <Ionicons name="chevron-forward" size={scaleFont(14)} color="#C7C7CC" style={styles.chevron} />
+            </TouchableOpacity>
+
+            {/* Share App */}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={handleShareApp}
+              style={[styles.menuItem, { paddingVertical: scaleHeight(9.5) }]}
+            >
+              <Ionicons name="share-social-outline" size={scaleFont(18)} color="#48484A" />
+              <Text
+                style={[styles.simpleMenuText, { marginLeft: scaleWidth(12), fontSize: scaleFont(13) }]}
+              >
+                {strings.shareApp || 'Share App'}
+              </Text>
+            </TouchableOpacity>
+
+            {/* Join as Astrologer */}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => {
+                handleClose();
+                if (onNavigateAstrologerLogin) onNavigateAstrologerLogin();
+              }}
+              style={[
+                styles.astrologerJoinPill,
+                {
+                  marginTop: scaleHeight(12),
+                  paddingVertical: scaleHeight(9),
+                  paddingHorizontal: scaleWidth(12),
+                  borderRadius: scaleWidth(12),
+                },
+              ]}
+            >
+              <Ionicons name="school-outline" size={scaleFont(16)} color={colors.goldDark} />
+              <Text
+                style={[
+                  styles.astrologerJoinText,
+                  { marginLeft: scaleWidth(8), fontSize: scaleFont(11.5) },
+                ]}
+              >
+                Join as Pandit / Astrologer
+              </Text>
+              <Ionicons name="arrow-forward" size={scaleFont(13)} color={colors.goldDark} style={styles.chevron} />
+            </TouchableOpacity>
+
+            {/* Sign Out */}
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => setSignOutModalVisible(true)}
+              style={[
+                styles.signOutRow,
+                { marginTop: scaleHeight(16), paddingVertical: scaleHeight(8) },
+              ]}
+            >
+              <Ionicons name="log-out-outline" size={scaleFont(16)} color="#E53935" />
+              <Text style={[styles.signOutText, { marginLeft: scaleWidth(8), fontSize: scaleFont(12) }]}>
+                {strings.signOut || 'Sign Out'}
+              </Text>
+            </TouchableOpacity>
+
+            {/* App Version Stamp */}
+            <View style={[styles.versionWrap, { marginTop: scaleHeight(16) }]}>
+              <Text style={[styles.versionText, { fontSize: scaleFont(10) }]}>
+                Rudhvi v2.4.0 • Blessed with Vedic Grace
+              </Text>
+            </View>
+          </ScrollView>
+        </Animated.View>
+
+        {/* =========================================================================
+            INTERACTIVE SUB-SHEET MODALS (Pujas, Orders, Saved, Kundlis, Language, etc.)
+            ========================================================================= */}
+
+        {/* 1. HISTORY OF PUJAS SHEET */}
+        <Modal
+          visible={activeSheet === 'pujas'}
+          transparent
+          animationType="slide"
+          statusBarTranslucent={true}
+          onRequestClose={() => setActiveSheet('none')}
+        >
+          <View style={styles.sheetOverlay}>
+            <View
+              style={[
+                styles.sheetCard,
+                {
+                  maxHeight: '88%',
+                  paddingBottom: Math.max(insets.bottom, scaleHeight(16)),
+                  paddingTop: scaleHeight(16),
+                  paddingHorizontal: scaleWidth(16),
+                },
+              ]}
+            >
+              <View style={styles.sheetHeader}>
+                <View>
+                  <Text style={[styles.sheetTitle, { fontSize: scaleFont(18) }]}>
+                    {strings.historyOfPujas || 'Puja History'}
+                  </Text>
+                  <Text style={[styles.sheetSubtitle, { fontSize: scaleFont(11.5) }]}>
+                    Your sacred rituals, sankalps & prasad status
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => setActiveSheet('none')}
+                  style={styles.sheetCloseBtn}
+                >
+                  <Ionicons name="close" size={scaleFont(22)} color="#1C1C1E" />
+                </TouchableOpacity>
+              </View>
+
+              {/* Status Filter Tabs */}
+              <View style={[styles.tabsRow, { marginTop: scaleHeight(12) }]}>
+                {(['all', 'scheduled', 'completed'] as const).map((tab) => (
+                  <TouchableOpacity
+                    key={tab}
+                    activeOpacity={0.8}
+                    onPress={() => setPujaFilter(tab)}
+                    style={[
+                      styles.filterTab,
+                      pujaFilter === tab && styles.filterTabActive,
+                      {
+                        borderRadius: scaleWidth(16),
+                        paddingHorizontal: scaleWidth(12),
+                        paddingVertical: scaleHeight(5),
+                        marginRight: scaleWidth(8),
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterTabText,
+                        pujaFilter === tab && styles.filterTabTextActive,
+                        { fontSize: scaleFont(11) },
+                      ]}
+                    >
+                      {tab === 'all'
+                        ? 'All (3)'
+                        : tab === 'scheduled'
+                        ? 'Scheduled (1)'
+                        : 'Completed (2)'}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <ScrollView showsVerticalScrollIndicator={false} style={{ marginTop: scaleHeight(12) }}>
+                {filteredPujas.map((item) => (
+                  <View
+                    key={item.id}
+                    style={[
+                      styles.cardItem,
+                      {
+                        borderRadius: scaleWidth(12),
+                        padding: scaleWidth(12),
+                        marginBottom: scaleHeight(12),
+                      },
+                    ]}
+                  >
+                    <View style={styles.cardItemHeader}>
+                      <Text style={[styles.cardItemTitle, { fontSize: scaleFont(14) }]}>
+                        {item.title}
+                      </Text>
+                      <View
+                        style={[
+                          styles.statusBadge,
+                          {
+                            backgroundColor:
+                              item.status === 'scheduled'
+                                ? 'rgba(217, 148, 38, 0.12)'
+                                : 'rgba(46, 125, 50, 0.12)',
+                            borderRadius: scaleWidth(6),
+                            paddingHorizontal: scaleWidth(8),
+                            paddingVertical: scaleHeight(3),
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.statusBadgeText,
+                            {
+                              fontSize: scaleFont(9.5),
+                              color: item.status === 'scheduled' ? colors.goldDark : '#2E7D32',
+                            },
+                          ]}
+                        >
+                          {item.status === 'scheduled'
+                            ? 'Scheduled'
+                            : item.status === 'prasad_dispatched'
+                            ? 'Prasad Dispatched'
+                            : 'Completed'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <Text style={[styles.cardItemMeta, { fontSize: scaleFont(11), marginTop: scaleHeight(4) }]}>
+                      📍 {item.temple}
+                    </Text>
+                    <Text style={[styles.cardItemMeta, { fontSize: scaleFont(11), marginTop: scaleHeight(2) }]}>
+                      🗓️ {item.date}
+                    </Text>
+                    <Text style={[styles.cardItemMeta, { fontSize: scaleFont(11), marginTop: scaleHeight(2) }]}>
+                      🪔 Pandit: {item.pandit}
+                    </Text>
+
+                    <View
+                      style={[
+                        styles.prasadBox,
+                        {
+                          borderRadius: scaleWidth(8),
+                          padding: scaleWidth(8),
+                          marginTop: scaleHeight(8),
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.prasadBoxText, { fontSize: scaleFont(10.5) }]}>
+                        🎁 Blessed Prasad: {item.prasad}
+                      </Text>
+                    </View>
+
+                    <View style={[styles.cardItemActions, { marginTop: scaleHeight(10) }]}>
+                      <Text style={[styles.cardPrice, { fontSize: scaleFont(13) }]}>
+                        Dakshina: {item.price}
+                      </Text>
+
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          setActiveSheet('none');
+                          handleClose();
+                          if (onNavigatePujaBooking) onNavigatePujaBooking();
+                        }}
+                        style={[
+                          styles.cardActionBtn,
+                          {
+                            borderRadius: scaleWidth(8),
+                            paddingHorizontal: scaleWidth(10),
+                            paddingVertical: scaleHeight(5),
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.cardActionBtnText, { fontSize: scaleFont(11) }]}>
+                          {item.status === 'scheduled' ? 'View Sankalp' : 'Book Again'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+
+        {/* 2. OLD ORDERS SHEET */}
+        <Modal
+          visible={activeSheet === 'orders'}
+          transparent
+          animationType="slide"
+          statusBarTranslucent={true}
+          onRequestClose={() => setActiveSheet('none')}
+        >
+          <View style={styles.sheetOverlay}>
+            <View
+              style={[
+                styles.sheetCard,
+                {
+                  maxHeight: '85%',
+                  paddingBottom: Math.max(insets.bottom, scaleHeight(16)),
+                  paddingTop: scaleHeight(16),
+                  paddingHorizontal: scaleWidth(16),
+                },
+              ]}
+            >
+              <View style={styles.sheetHeader}>
+                <View>
+                  <Text style={[styles.sheetTitle, { fontSize: scaleFont(18) }]}>
+                    {strings.oldOrders || 'Old Orders'}
+                  </Text>
+                  <Text style={[styles.sheetSubtitle, { fontSize: scaleFont(11.5) }]}>
+                    Your spiritual store orders & samagri delivery
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => setActiveSheet('none')}
+                  style={styles.sheetCloseBtn}
+                >
+                  <Ionicons name="close" size={scaleFont(22)} color="#1C1C1E" />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView showsVerticalScrollIndicator={false} style={{ marginTop: scaleHeight(14) }}>
+                {OLD_ORDERS.map((order) => (
+                  <View
+                    key={order.id}
+                    style={[
+                      styles.cardItem,
+                      {
+                        borderRadius: scaleWidth(12),
+                        padding: scaleWidth(12),
+                        marginBottom: scaleHeight(12),
+                      },
+                    ]}
+                  >
+                    <View style={styles.cardItemHeader}>
+                      <Text style={[styles.cardItemTitle, { fontSize: scaleFont(13.5) }]}>
+                        Order #{order.orderNumber}
+                      </Text>
+                      <View
+                        style={[
+                          styles.statusBadge,
+                          {
+                            backgroundColor:
+                              order.status === 'in_transit'
+                                ? 'rgba(33, 150, 243, 0.12)'
+                                : 'rgba(46, 125, 50, 0.12)',
+                            borderRadius: scaleWidth(6),
+                            paddingHorizontal: scaleWidth(8),
+                            paddingVertical: scaleHeight(3),
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.statusBadgeText,
+                            {
+                              fontSize: scaleFont(9.5),
+                              color: order.status === 'in_transit' ? '#1976D2' : '#2E7D32',
+                            },
+                          ]}
+                        >
+                          {order.status === 'in_transit' ? 'In Transit' : 'Delivered'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <Text
+                      style={[
+                        styles.orderItemsText,
+                        { fontSize: scaleFont(12), marginTop: scaleHeight(6) },
+                      ]}
+                    >
+                      {order.items}
+                    </Text>
+
+                    <Text style={[styles.cardItemMeta, { fontSize: scaleFont(11), marginTop: scaleHeight(4) }]}>
+                      Ordered on: {order.date}
+                    </Text>
+
+                    <View style={[styles.cardItemActions, { marginTop: scaleHeight(10) }]}>
+                      <Text style={[styles.cardPrice, { fontSize: scaleFont(14) }]}>
+                        {order.total}
+                      </Text>
+
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        {order.status === 'in_transit' ? (
+                          <TouchableOpacity
+                            activeOpacity={0.8}
+                            onPress={() =>
+                              Alert.alert(
+                                'Tracking Status',
+                                'Package is in transit via BlueDart (AWB: 9812401). Expected delivery: Friday.'
+                              )
+                            }
+                            style={[
+                              styles.cardActionBtn,
+                              {
+                                borderRadius: scaleWidth(8),
+                                paddingHorizontal: scaleWidth(10),
+                                paddingVertical: scaleHeight(5),
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.cardActionBtnText, { fontSize: scaleFont(11) }]}>
+                              Track Package
+                            </Text>
+                          </TouchableOpacity>
+                        ) : (
+                          <TouchableOpacity
+                            activeOpacity={0.8}
+                            onPress={() => {
+                              Alert.alert(
+                                strings.reorderAction || 'Reorder',
+                                `Reorder ${order.items} (${order.total})?`,
+                                [
+                                  { text: strings.cancelAction || 'Cancel', style: 'cancel' },
+                                  {
+                                    text: strings.reorderAction || 'Reorder',
+                                    onPress: () => {
+                                      setActiveSheet('none');
+                                      handleClose();
+                                      if (onNavigateShop) onNavigateShop('puja_samagri');
+                                    },
+                                  },
+                                ]
+                              );
+                            }}
+                            style={[
+                              styles.cardActionBtn,
+                              {
+                                borderRadius: scaleWidth(8),
+                                paddingHorizontal: scaleWidth(10),
+                                paddingVertical: scaleHeight(5),
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.cardActionBtnText, { fontSize: scaleFont(11) }]}>
+                              {strings.reorderAction || 'Reorder'}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    </View>
+                  </View>
+                ))}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+
+        {/* 3. SAVED THINGS (WISHLIST) SHEET */}
+        <Modal
+          visible={activeSheet === 'saved'}
+          transparent
+          animationType="slide"
+          statusBarTranslucent={true}
+          onRequestClose={() => setActiveSheet('none')}
+        >
+          <View style={styles.sheetOverlay}>
+            <View
+              style={[
+                styles.sheetCard,
+                {
+                  maxHeight: '85%',
+                  paddingBottom: Math.max(insets.bottom, scaleHeight(16)),
+                  paddingTop: scaleHeight(16),
+                  paddingHorizontal: scaleWidth(16),
+                },
+              ]}
+            >
+              <View style={styles.sheetHeader}>
+                <View>
+                  <Text style={[styles.sheetTitle, { fontSize: scaleFont(18) }]}>
+                    {strings.savedThings || 'Saved Items'}
+                  </Text>
+                  <Text style={[styles.sheetSubtitle, { fontSize: scaleFont(11.5) }]}>
+                    Your wishlisted items, pujas & favorite astrologers
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => setActiveSheet('none')}
+                  style={styles.sheetCloseBtn}
+                >
+                  <Ionicons name="close" size={scaleFont(22)} color="#1C1C1E" />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView showsVerticalScrollIndicator={false} style={{ marginTop: scaleHeight(14) }}>
+                {SAVED_ITEMS.map((item) => (
+                  <View
+                    key={item.id}
+                    style={[
+                      styles.cardItem,
+                      {
+                        borderRadius: scaleWidth(12),
+                        padding: scaleWidth(12),
+                        marginBottom: scaleHeight(12),
+                      },
+                    ]}
+                  >
+                    <View style={styles.cardItemHeader}>
+                      <Text style={[styles.cardItemTitle, { fontSize: scaleFont(13.5) }]}>
+                        {item.title}
+                      </Text>
+                      <View
+                        style={[
+                          styles.typePill,
+                          {
+                            borderRadius: scaleWidth(6),
+                            paddingHorizontal: scaleWidth(6),
+                            paddingVertical: scaleHeight(2),
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.typePillText, { fontSize: scaleFont(9.5) }]}>
+                          {item.type.toUpperCase()}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <Text
+                      style={[
+                        styles.orderItemsText,
+                        { fontSize: scaleFont(11.5), marginTop: scaleHeight(4) },
+                      ]}
+                    >
+                      {item.subtitle}
+                    </Text>
+
+                    <View style={[styles.cardItemActions, { marginTop: scaleHeight(8) }]}>
+                      <Text style={[styles.cardPrice, { fontSize: scaleFont(13) }]}>
+                        {item.priceOrRating}
+                      </Text>
+
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          setActiveSheet('none');
+                          handleClose();
+                          if (item.type === 'product' && onNavigateShop) {
+                            onNavigateShop('spiritual_store');
+                          } else if (item.type === 'puja' && onNavigatePujaBooking) {
+                            onNavigatePujaBooking();
+                          } else if (item.type === 'astrologer' && onNavigateVerifiedAstrologers) {
+                            onNavigateVerifiedAstrologers();
+                          }
+                        }}
+                        style={[
+                          styles.cardActionBtn,
+                          {
+                            borderRadius: scaleWidth(8),
+                            paddingHorizontal: scaleWidth(10),
+                            paddingVertical: scaleHeight(5),
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.cardActionBtnText, { fontSize: scaleFont(11) }]}>
+                          {item.type === 'astrologer'
+                            ? 'Consult'
+                            : item.type === 'product'
+                            ? 'View Item'
+                            : 'Book Puja'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+
+        {/* 4. SAVED KUNDLIS SHEET */}
+        <Modal
+          visible={activeSheet === 'kundlis'}
+          transparent
+          animationType="slide"
+          statusBarTranslucent={true}
+          onRequestClose={() => setActiveSheet('none')}
+        >
+          <View style={styles.sheetOverlay}>
+            <View
+              style={[
+                styles.sheetCard,
+                {
+                  maxHeight: '85%',
+                  paddingBottom: Math.max(insets.bottom, scaleHeight(16)),
+                  paddingTop: scaleHeight(16),
+                  paddingHorizontal: scaleWidth(16),
+                },
+              ]}
+            >
+              <View style={styles.sheetHeader}>
+                <View>
+                  <Text style={[styles.sheetTitle, { fontSize: scaleFont(18) }]}>
+                    {strings.savedKundlis || 'Saved Kundlis'}
+                  </Text>
+                  <Text style={[styles.sheetSubtitle, { fontSize: scaleFont(11.5) }]}>
+                    Family birth charts for instant consultations
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => setActiveSheet('none')}
+                  style={styles.sheetCloseBtn}
+                >
+                  <Ionicons name="close" size={scaleFont(22)} color="#1C1C1E" />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView showsVerticalScrollIndicator={false} style={{ marginTop: scaleHeight(14) }}>
+                {SAVED_KUNDLIS.map((item) => (
+                  <View
+                    key={item.id}
+                    style={[
+                      styles.cardItem,
+                      {
+                        borderRadius: scaleWidth(12),
+                        padding: scaleWidth(12),
+                        marginBottom: scaleHeight(12),
+                      },
+                    ]}
+                  >
+                    <View style={styles.cardItemHeader}>
+                      <Text style={[styles.cardItemTitle, { fontSize: scaleFont(14) }]}>
+                        {item.name} ({item.relation})
+                      </Text>
+                      <View
+                        style={[
+                          styles.typePill,
+                          {
+                            borderRadius: scaleWidth(6),
+                            paddingHorizontal: scaleWidth(6),
+                            paddingVertical: scaleHeight(2),
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.typePillText, { fontSize: scaleFont(9.5) }]}>
+                          {item.rashi}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <Text style={[styles.cardItemMeta, { fontSize: scaleFont(11), marginTop: scaleHeight(4) }]}>
+                      Nakshatra: {item.nakshatra}
+                    </Text>
+                    <Text style={[styles.cardItemMeta, { fontSize: scaleFont(11), marginTop: scaleHeight(2) }]}>
+                      Birth: {item.dob}
+                    </Text>
+
+                    <View style={[styles.cardItemActions, { marginTop: scaleHeight(10) }]}>
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          setActiveSheet('none');
+                          handleClose();
+                          if (onNavigateKundli) onNavigateKundli();
+                        }}
+                        style={[
+                          styles.cardActionBtn,
+                          {
+                            borderRadius: scaleWidth(8),
+                            paddingHorizontal: scaleWidth(12),
+                            paddingVertical: scaleHeight(5),
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.cardActionBtnText, { fontSize: scaleFont(11) }]}>
+                          Open Kundli Chart
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+
+        {/* 5. DEVOTEE HELPLINE / SUPPORT SHEET */}
+        <Modal
+          visible={activeSheet === 'support'}
+          transparent
+          animationType="slide"
+          statusBarTranslucent={true}
+          onRequestClose={() => setActiveSheet('none')}
+        >
+          <View style={styles.sheetOverlay}>
+            <View
+              style={[
+                styles.sheetCard,
+                {
+                  paddingBottom: Math.max(insets.bottom, scaleHeight(16)),
+                  paddingTop: scaleHeight(16),
+                  paddingHorizontal: scaleWidth(16),
+                },
+              ]}
+            >
+              <View style={styles.sheetHeader}>
+                <View>
+                  <Text style={[styles.sheetTitle, { fontSize: scaleFont(18) }]}>
+                    24x7 Divine Devotee Support
+                  </Text>
+                  <Text style={[styles.sheetSubtitle, { fontSize: scaleFont(11.5) }]}>
+                    We are blessed to assist you on your spiritual path
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => setActiveSheet('none')}
+                  style={styles.sheetCloseBtn}
+                >
+                  <Ionicons name="close" size={scaleFont(22)} color="#1C1C1E" />
+                </TouchableOpacity>
+              </View>
+
+              <View style={{ marginTop: scaleHeight(16) }}>
+                {/* WhatsApp */}
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() =>
+                    Alert.alert('WhatsApp Support', 'Opening Rudhvi Official WhatsApp Helpline (+91 98765 43210)')
+                  }
+                  style={[
+                    styles.supportCard,
+                    {
+                      padding: scaleWidth(12),
+                      borderRadius: scaleWidth(12),
+                      marginBottom: scaleHeight(10),
+                    },
+                  ]}
+                >
+                  <Ionicons name="logo-whatsapp" size={scaleFont(24)} color="#25D366" />
+                  <View style={{ marginLeft: scaleWidth(12), flex: 1 }}>
+                    <Text style={[styles.supportTitle, { fontSize: scaleFont(13.5) }]}>
+                      WhatsApp Devotee Care
+                    </Text>
+                    <Text style={[styles.supportDesc, { fontSize: scaleFont(11) }]}>
+                      Instant help with pujas, prasad tracking & astrologers
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                {/* Toll-Free */}
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => Alert.alert('Helpline Call', 'Calling 1800-RUDHVI (1800-783-484)')}
+                  style={[
+                    styles.supportCard,
+                    {
+                      padding: scaleWidth(12),
+                      borderRadius: scaleWidth(12),
+                      marginBottom: scaleHeight(10),
+                    },
+                  ]}
+                >
+                  <Ionicons name="call-outline" size={scaleFont(22)} color={colors.primary} />
+                  <View style={{ marginLeft: scaleWidth(12), flex: 1 }}>
+                    <Text style={[styles.supportTitle, { fontSize: scaleFont(13.5) }]}>
+                      Toll-Free Helpline: 1800-RUDHVI
+                    </Text>
+                    <Text style={[styles.supportDesc, { fontSize: scaleFont(11) }]}>
+                      Available 7:00 AM – 11:00 PM IST daily
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                {/* Email */}
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => Alert.alert('Email Support', 'Opening mail to care@rudhvi.com')}
+                  style={[
+                    styles.supportCard,
+                    {
+                      padding: scaleWidth(12),
+                      borderRadius: scaleWidth(12),
+                    },
+                  ]}
+                >
+                  <Ionicons name="mail-outline" size={scaleFont(22)} color={colors.goldDark} />
+                  <View style={{ marginLeft: scaleWidth(12), flex: 1 }}>
+                    <Text style={[styles.supportTitle, { fontSize: scaleFont(13.5) }]}>
+                      Email: care@rudhvi.com
+                    </Text>
+                    <Text style={[styles.supportDesc, { fontSize: scaleFont(11) }]}>
+                      Response within 2 hours
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+      </View>
+    </Modal>
+
+    {/* Dedicated Vedic Sign Out Confirmation Popup */}
+    <SignOutModal
+      visible={signOutModalVisible}
+      onCancel={() => setSignOutModalVisible(false)}
+      userName={currentUser?.fullName || 'Devotee'}
+      currentLanguage={currentLanguage}
+      onConfirm={() => {
+        setSignOutModalVisible(false);
+        handleClose();
+        if (onSignOut) {
+          onSignOut();
+        } else if (onNavigateLogin) {
+          onNavigateLogin();
+        }
+      }}
+    />
+  </>
+  );
+}
+
+const styles = StyleSheet.create({
+  modalRoot: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0, 0, 0, 0.48)',
+  },
+  drawerContent: {
+    height: '100%',
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOffset: { width: 4, height: 0 },
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+    elevation: 16,
+    zIndex: 10,
+  },
+  profileCard: {
+    backgroundColor: '#FCFAF6',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F0ECE4',
+  },
+  avatarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  avatarRing: {
+    borderWidth: 2,
+    borderColor: colors.gold,
+    backgroundColor: '#FFFDF9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarInfo: {
+    flex: 1,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  userName: {
+    fontFamily: typography.serifBold,
+    color: '#1C1C1E',
+    fontWeight: '700',
+  },
+  verifiedBadge: {
+    marginLeft: 4,
+  },
+  userContact: {
+    fontFamily: typography.sansRegular,
+    color: '#78787E',
+    marginTop: 2,
+  },
+  devoteeTag: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#FFF4E5',
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 6,
+  },
+  devoteeTagText: {
+    fontFamily: typography.sansBold,
+    color: colors.goldDark,
+    fontWeight: '700',
+  },
+  closeIconBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 16,
+    backgroundColor: '#F2EFE9',
+  },
+  editProfilePill: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E8E2D6',
+  },
+  editProfileText: {
+    fontFamily: typography.sansSemiBold,
+    color: colors.primary,
+    fontWeight: '600',
+  },
+  scrollList: {
+    paddingTop: 8,
+  },
+  sectionHeading: {
+    fontFamily: typography.sansBold,
+    color: '#8E8E93',
+    letterSpacing: 0.8,
+    fontWeight: '700',
+  },
+  menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  iconWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menuItemTextCol: {
+    flex: 1,
+  },
+  menuItemTitle: {
+    fontFamily: typography.sansSemiBold,
+    color: '#1C1C1E',
+    fontWeight: '600',
+  },
+  menuItemSubtitle: {
+    fontFamily: typography.sansRegular,
+    color: '#8E8E93',
+    marginTop: 1,
+  },
+  countBadge: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countBadgeText: {
+    fontFamily: typography.sansBold,
+    fontWeight: '700',
+  },
+  divider: {
+    height: 1,
+    backgroundColor: '#F2EFE9',
+  },
+  simpleMenuText: {
+    flex: 1,
+    fontFamily: typography.sansMedium,
+    color: '#1C1C1E',
+    fontWeight: '500',
+  },
+  chevron: {
+    marginLeft: 'auto',
+  },
+  langPill: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  langPillText: {
+    fontFamily: typography.sansSemiBold,
+    color: '#48484A',
+    fontWeight: '600',
+  },
+  astrologerJoinPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFF8EC',
+    borderWidth: 1,
+    borderColor: '#F1DEB9',
+  },
+  astrologerJoinText: {
+    flex: 1,
+    fontFamily: typography.sansBold,
+    color: colors.goldDark,
+    fontWeight: '700',
+  },
+  signOutRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  signOutText: {
+    fontFamily: typography.sansSemiBold,
+    color: '#E53935',
+    fontWeight: '600',
+  },
+  versionWrap: {
+    alignItems: 'center',
+  },
+  versionText: {
+    fontFamily: typography.sansRegular,
+    color: '#AEAEB2',
+  },
+
+  // Sheet styles
+  sheetOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    justifyContent: 'flex-end',
+  },
+  sheetCard: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  sheetTitle: {
+    fontFamily: typography.serifBold,
+    color: '#1C1C1E',
+    fontWeight: '700',
+  },
+  sheetSubtitle: {
+    fontFamily: typography.sansRegular,
+    color: '#78787E',
+    marginTop: 2,
+  },
+  sheetCloseBtn: {
+    padding: 4,
+  },
+  tabsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  filterTab: {
+    backgroundColor: '#F2F2F7',
+  },
+  filterTabActive: {
+    backgroundColor: colors.primary,
+  },
+  filterTabText: {
+    fontFamily: typography.sansMedium,
+    color: '#48484A',
+    fontWeight: '600',
+  },
+  filterTabTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  cardItem: {
+    backgroundColor: '#FAF8F5',
+    borderWidth: 1,
+    borderColor: '#ECE6DC',
+  },
+  cardItemHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  cardItemTitle: {
+    flex: 1,
+    fontFamily: typography.sansBold,
+    color: '#1C1C1E',
+    fontWeight: '700',
+    marginRight: 8,
+  },
+  statusBadge: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statusBadgeText: {
+    fontFamily: typography.sansBold,
+    fontWeight: '700',
+  },
+  cardItemMeta: {
+    fontFamily: typography.sansRegular,
+    color: '#48484A',
+  },
+  prasadBox: {
+    backgroundColor: '#FFF9ED',
+    borderWidth: 1,
+    borderColor: '#F3E4C3',
+  },
+  prasadBoxText: {
+    fontFamily: typography.sansMedium,
+    color: '#795548',
+  },
+  cardItemActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    borderTopColor: '#ECE6DC',
+    paddingTop: 8,
+  },
+  cardPrice: {
+    fontFamily: typography.sansBold,
+    color: '#1C1C1E',
+    fontWeight: '700',
+  },
+  cardActionBtn: {
+    backgroundColor: colors.primary,
+  },
+  cardActionBtnText: {
+    fontFamily: typography.sansBold,
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  orderItemsText: {
+    fontFamily: typography.sansMedium,
+    color: '#1C1C1E',
+  },
+  typePill: {
+    backgroundColor: '#EBEBF0',
+  },
+  typePillText: {
+    fontFamily: typography.sansBold,
+    color: '#48484A',
+    fontWeight: '700',
+  },
+  langSelectItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F9F9FB',
+  },
+  langSelectItemActive: {
+    backgroundColor: '#FFF1F2',
+    borderWidth: 1,
+    borderColor: 'rgba(158, 27, 34, 0.3)',
+  },
+  langSelectText: {
+    fontFamily: typography.sansMedium,
+    color: '#1C1C1E',
+  },
+  langSelectTextActive: {
+    fontFamily: typography.sansBold,
+    color: colors.primary,
+    fontWeight: '700',
+  },
+  supportCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FDFBF9',
+    borderWidth: 1,
+    borderColor: '#ECE7DE',
+  },
+  supportTitle: {
+    fontFamily: typography.sansBold,
+    color: '#1C1C1E',
+    fontWeight: '700',
+  },
+  supportDesc: {
+    fontFamily: typography.sansRegular,
+    color: '#78787E',
+    marginTop: 2,
+  },
+  drawerWalletCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#9E1B22',
+  },
+  walletIconCircle: {
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  drawerWalletLabel: {
+    fontFamily: typography.sansBold,
+    color: '#FFE4E6',
+    letterSpacing: 0.5,
+  },
+  drawerWalletBalance: {
+    fontFamily: typography.serifBold,
+    color: '#FFFFFF',
+  },
+  rechargePillButton: {
+    backgroundColor: '#FFFFFF',
+  },
+  rechargePillText: {
+    fontFamily: typography.sansBold,
+    color: colors.primary,
+  },
+});
