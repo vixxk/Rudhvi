@@ -1,0 +1,419 @@
+import React from 'react';
+import {
+  Modal,
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  ScrollView,
+  ActivityIndicator,
+  TouchableWithoutFeedback,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useResponsive } from '../../../../theme/useResponsive';
+import { Devotee, OptionalSeva, PujaPackage } from '../../../../types/pujaBooking';
+import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
+
+export interface PujaCheckoutConfirmModalProps {
+  visible: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  isSubmitting?: boolean;
+  pujaTitle?: string;
+  templeLocation?: string;
+  pujaDate?: string;
+  selectedPackage: PujaPackage;
+  devotees: Devotee[];
+  selectedSevas: OptionalSeva[];
+  contactPhone?: string;
+  contactEmail?: string;
+  strings: PujaTranslationDictionary;
+}
+
+export default function PujaCheckoutConfirmModal({
+  visible,
+  onClose,
+  onConfirm,
+  isSubmitting = false,
+  pujaTitle = 'Maa Tara Puja Online',
+  templeLocation = 'Tarapith, West Bengal',
+  pujaDate = '18 November, 2026',
+  selectedPackage,
+  devotees,
+  selectedSevas,
+  contactPhone,
+  contactEmail,
+  strings,
+}: PujaCheckoutConfirmModalProps): React.JSX.Element {
+  const { scaleWidth, scaleHeight, scaleFont, width } = useResponsive();
+
+  const totalSevasPrice = (selectedSevas || []).reduce((acc, s) => acc + s.price, 0);
+  const totalAmount = selectedPackage.price + totalSevasPrice;
+  const dialogWidth = Math.min(width - scaleWidth(32), 430);
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={isSubmitting ? undefined : onClose}
+    >
+      <TouchableWithoutFeedback onPress={isSubmitting ? undefined : onClose}>
+        <View style={styles.modalOverlay}>
+          <TouchableWithoutFeedback>
+            <View style={[styles.dialogCard, { width: dialogWidth, borderRadius: scaleWidth(20), padding: scaleWidth(20) }]}>
+              {/* Divine Kalash/Flames Icon */}
+              <View style={styles.headerIconContainer}>
+                <View style={[styles.headerIconRing, { width: scaleWidth(56), height: scaleWidth(56), borderRadius: scaleWidth(28) }]}>
+                  <Text style={{ fontSize: scaleFont(26) }}>🔱</Text>
+                </View>
+                <View style={[styles.badgePill, { marginTop: scaleHeight(8) }]}>
+                  <Ionicons name="sparkles" size={scaleFont(11)} color="#B45309" />
+                  <Text style={[styles.badgeText, { fontSize: scaleFont(10), marginLeft: scaleWidth(4) }]}>
+                    DIVINE SANKALP CONFIRMATION
+                  </Text>
+                </View>
+              </View>
+
+              {/* Title & Subtitle */}
+              <Text style={[styles.modalTitle, { fontSize: scaleFont(20), marginTop: scaleHeight(8) }]}>
+                {strings.confirmYourBooking || 'Confirm Sacred Dakshina'}
+              </Text>
+              <Text style={[styles.modalSubtitle, { fontSize: scaleFont(12.5), marginTop: scaleHeight(2) }]}>
+                {pujaTitle} • {templeLocation}
+              </Text>
+
+              {/* Booking Summary Box */}
+              <ScrollView
+                style={[styles.scrollSection, { maxHeight: scaleHeight(280), marginTop: scaleHeight(14) }]}
+                showsVerticalScrollIndicator={false}
+              >
+                {/* Package Row */}
+                <View style={[styles.summaryCardBox, { borderRadius: scaleWidth(12), padding: scaleWidth(12), marginBottom: scaleHeight(10) }]}>
+                  <View style={styles.rowBetween}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.itemTitle, { fontSize: scaleFont(13.5) }]}>
+                        {selectedPackage.name}
+                      </Text>
+                      <Text style={[styles.itemSub, { fontSize: scaleFont(11.5), marginTop: scaleHeight(2) }]}>
+                        {selectedPackage.devoteeLabel}
+                      </Text>
+                    </View>
+                    <Text style={[styles.itemPrice, { fontSize: scaleFont(15) }]}>
+                      ₹{selectedPackage.price.toLocaleString('en-IN')}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Devotees List */}
+                <View style={[styles.summaryCardBox, { borderRadius: scaleWidth(12), padding: scaleWidth(12), marginBottom: scaleHeight(10) }]}>
+                  <View style={styles.sectionHeaderRow}>
+                    <Ionicons name="people-outline" size={scaleFont(15)} color="#800000" />
+                    <Text style={[styles.sectionHeading, { fontSize: scaleFont(12), marginLeft: scaleWidth(6) }]}>
+                      Devotees for Sankalp ({devotees.length})
+                    </Text>
+                  </View>
+                  {devotees.map((dev, idx) => (
+                    <View key={idx} style={[styles.devoteeRow, { marginTop: scaleHeight(6) }]}>
+                      <Text style={[styles.devoteeIndex, { fontSize: scaleFont(12) }]}>#{idx + 1}</Text>
+                      <View style={{ flex: 1, marginLeft: scaleWidth(8) }}>
+                        <Text style={[styles.devoteeName, { fontSize: scaleFont(12.5) }]}>
+                          {dev.name} {dev.gender ? `(${dev.gender})` : ''}
+                        </Text>
+                        {Boolean(dev.gotra) && (
+                          <Text style={[styles.gotraText, { fontSize: scaleFont(11) }]}>
+                            {strings.gotra}: {dev.gotra}
+                          </Text>
+                        )}
+                      </View>
+                    </View>
+                  ))}
+                </View>
+
+                {/* Optional Sevas if any */}
+                {selectedSevas && selectedSevas.length > 0 && (
+                  <View style={[styles.summaryCardBox, { borderRadius: scaleWidth(12), padding: scaleWidth(12), marginBottom: scaleHeight(10) }]}>
+                    <View style={styles.sectionHeaderRow}>
+                      <Ionicons name="gift-outline" size={scaleFont(15)} color="#800000" />
+                      <Text style={[styles.sectionHeading, { fontSize: scaleFont(12), marginLeft: scaleWidth(6) }]}>
+                        {strings.optionalSeva} ({selectedSevas.length})
+                      </Text>
+                    </View>
+                    {selectedSevas.map((seva) => (
+                      <View key={seva.id} style={[styles.rowBetween, { marginTop: scaleHeight(6) }]}>
+                        <Text style={[styles.sevaName, { fontSize: scaleFont(12) }]}>• {seva.name}</Text>
+                        <Text style={[styles.sevaPrice, { fontSize: scaleFont(12) }]}>+₹{seva.price}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                {/* Contact Details (if entered) */}
+                {(Boolean(contactPhone) || Boolean(contactEmail)) && (
+                  <View style={[styles.summaryCardBox, { borderRadius: scaleWidth(12), padding: scaleWidth(10), marginBottom: scaleHeight(10) }]}>
+                    <View style={styles.sectionHeaderRow}>
+                      <Ionicons name="call-outline" size={scaleFont(14)} color="#800000" />
+                      <Text style={[styles.sectionHeading, { fontSize: scaleFont(11.5), marginLeft: scaleWidth(6) }]}>
+                        Contact & Confirmation
+                      </Text>
+                    </View>
+                    {Boolean(contactPhone) && (
+                      <Text style={[styles.contactLine, { fontSize: scaleFont(11.5), marginTop: scaleHeight(4) }]}>
+                        Phone: {contactPhone}
+                      </Text>
+                    )}
+                    {Boolean(contactEmail) && (
+                      <Text style={[styles.contactLine, { fontSize: scaleFont(11.5), marginTop: scaleHeight(2) }]}>
+                        Email: {contactEmail}
+                      </Text>
+                    )}
+                  </View>
+                )}
+              </ScrollView>
+
+              {/* Total Dakshina Banner */}
+              <View style={[styles.totalDakshinaRow, { borderRadius: scaleWidth(12), padding: scaleWidth(12), marginTop: scaleHeight(10) }]}>
+                <View>
+                  <Text style={[styles.totalDakshinaLabel, { fontSize: scaleFont(12) }]}>
+                    {strings.totalPayable || 'Total Sacred Dakshina'}
+                  </Text>
+                  <Text style={[styles.dateSub, { fontSize: scaleFont(10.5) }]}>
+                    Ritual Date: {pujaDate}
+                  </Text>
+                </View>
+                <Text style={[styles.totalDakshinaAmount, { fontSize: scaleFont(22) }]}>
+                  ₹{totalAmount.toLocaleString('en-IN')}
+                </Text>
+              </View>
+
+              {/* 100% Secured Guarantee */}
+              <View style={[styles.trustStrip, { marginTop: scaleHeight(10) }]}>
+                <Ionicons name="shield-checkmark" size={scaleFont(14)} color="#15803D" />
+                <Text style={[styles.trustText, { fontSize: scaleFont(10.5), marginLeft: scaleWidth(5) }]}>
+                  100% Verified Purohits • Sacred Sankalp Chanted Live
+                </Text>
+              </View>
+
+              {/* Action Buttons */}
+              <View style={[styles.buttonsRow, { marginTop: scaleHeight(16) }]}>
+                <TouchableOpacity
+                  style={[styles.cancelBtn, { height: scaleHeight(44), borderRadius: scaleWidth(10), marginRight: scaleWidth(8) }]}
+                  onPress={onClose}
+                  disabled={isSubmitting}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.cancelBtnText, { fontSize: scaleFont(13) }]}>
+                    Review
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.confirmBtn, { height: scaleHeight(44), borderRadius: scaleWidth(10) }]}
+                  onPress={onConfirm}
+                  disabled={isSubmitting}
+                  activeOpacity={0.88}
+                >
+                  {isSubmitting ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : (
+                    <View style={styles.confirmBtnContent}>
+                      <Text style={[styles.confirmBtnText, { fontSize: scaleFont(13.5) }]}>
+                        Confirm & Book
+                      </Text>
+                      <Ionicons name="arrow-forward" size={scaleFont(15)} color="#FFFFFF" style={{ marginLeft: 4 }} />
+                    </View>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </TouchableWithoutFeedback>
+        </View>
+      </TouchableWithoutFeedback>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  dialogCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#EFE7DA',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.2,
+    shadowRadius: 20,
+    elevation: 12,
+  },
+  headerIconContainer: {
+    alignItems: 'center',
+  },
+  headerIconRing: {
+    backgroundColor: '#FEF3C7',
+    borderWidth: 2,
+    borderColor: '#FDE68A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFBEB',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  badgeText: {
+    color: '#92400E',
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  modalTitle: {
+    fontFamily: 'serif',
+    fontWeight: '700',
+    color: '#800000',
+    textAlign: 'center',
+  },
+  modalSubtitle: {
+    color: '#6B7280',
+    textAlign: 'center',
+  },
+  scrollSection: {
+    width: '100%',
+  },
+  summaryCardBox: {
+    backgroundColor: '#FAF7F2',
+    borderWidth: 1,
+    borderColor: '#EFE6D8',
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  itemTitle: {
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  itemSub: {
+    color: '#64748B',
+  },
+  itemPrice: {
+    fontWeight: '700',
+    color: '#800000',
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  sectionHeading: {
+    fontWeight: '700',
+    color: '#800000',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  devoteeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 2,
+  },
+  devoteeIndex: {
+    color: '#B45309',
+    fontWeight: '700',
+  },
+  devoteeName: {
+    fontWeight: '600',
+    color: '#1E293B',
+  },
+  gotraText: {
+    color: '#64748B',
+  },
+  sevaName: {
+    color: '#334155',
+    fontWeight: '500',
+  },
+  sevaPrice: {
+    color: '#B45309',
+    fontWeight: '700',
+  },
+  contactLine: {
+    color: '#475569',
+  },
+  totalDakshinaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1.5,
+    borderColor: '#FECACA',
+  },
+  totalDakshinaLabel: {
+    color: '#991B1B',
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  dateSub: {
+    color: '#7F1D1D',
+    marginTop: 2,
+  },
+  totalDakshinaAmount: {
+    fontFamily: 'serif',
+    fontWeight: '800',
+    color: '#9E1B22',
+  },
+  trustStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  trustText: {
+    color: '#15803D',
+    fontWeight: '600',
+  },
+  buttonsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  cancelBtn: {
+    flex: 1,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  cancelBtnText: {
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  confirmBtn: {
+    flex: 1.5,
+    backgroundColor: '#9E1B22',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#9E1B22',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  confirmBtnContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  confirmBtnText: {
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+});
+

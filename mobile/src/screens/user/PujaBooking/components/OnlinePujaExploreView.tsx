@@ -1,0 +1,1038 @@
+import React, { useState, useMemo } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  Image,
+  TouchableOpacity,
+  TextInput,
+  Modal,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useResponsive } from '../../../../theme/useResponsive';
+import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
+import SunLogo from '../../UserDashboard/components/SunLogo';
+import NotificationBell from '../../UserDashboard/components/NotificationBell';
+import BottomNavBar from '../../UserDashboard/components/BottomNavBar';
+import { PujaCardSkeleton } from '../../common/Skeleton';
+
+export interface PopularPujaItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  price: number;
+  image: any;
+  category: 'health' | 'prosperity' | 'protection' | 'festivals';
+  isPopular?: boolean;
+}
+
+interface OnlinePujaExploreViewProps {
+  strings: PujaTranslationDictionary;
+  pujas?: PopularPujaItem[];
+  isLoading?: boolean;
+  onSelectPuja: (pujaId?: string, bookFor?: 'individual' | 'couple' | 'family') => void;
+  onViewAll?: () => void;
+  onBack: () => void;
+  onNotificationPress?: () => void;
+  onTabPress?: (tabId: string) => void;
+}
+
+export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
+  strings,
+  pujas,
+  isLoading = false,
+  onSelectPuja,
+  onViewAll,
+  onBack,
+  onNotificationPress,
+  onTabPress,
+}) => {
+  const insets = useSafeAreaInsets();
+  const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [selectedPriceRange, setSelectedPriceRange] = useState<'all' | 'under_1000' | '1000_1500' | 'above_1500'>('all');
+  const [bookForType, setBookForType] = useState<'individual' | 'couple' | 'family'>('individual');
+
+  // Filter Modal State
+  const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [modalTempCategory, setModalTempCategory] = useState<string>('all');
+  const [modalTempPrice, setModalTempPrice] = useState<'all' | 'under_1000' | '1000_1500' | 'above_1500'>('all');
+
+  const categories = useMemo(
+    () => [
+      { id: 'all', label: strings.exploreAll },
+      { id: 'health', label: strings.exploreHealth },
+      { id: 'prosperity', label: strings.exploreProsperity },
+      { id: 'protection', label: strings.exploreProtection },
+      { id: 'festivals', label: strings.exploreFestivals },
+    ],
+    [strings]
+  );
+
+  const priceRanges = useMemo(
+    () => [
+      { id: 'all', label: strings.filterAllPrices },
+      { id: 'under_1000', label: strings.filterUnder1000 },
+      { id: '1000_1500', label: strings.filter1000To1500 },
+      { id: 'above_1500', label: strings.filterAbove1500 },
+    ],
+    [strings]
+  );
+
+  const pujaList = pujas || [];
+
+  const filteredPujas = useMemo(() => {
+    return pujaList.filter((item) => {
+      const matchesCategory =
+        selectedCategory === 'all' || item.category === selectedCategory;
+      const matchesSearch =
+        !searchQuery.trim() ||
+        item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.subtitle.toLowerCase().includes(searchQuery.toLowerCase());
+
+      let matchesPrice = true;
+      if (selectedPriceRange === 'under_1000') {
+        matchesPrice = item.price < 1000;
+      } else if (selectedPriceRange === '1000_1500') {
+        matchesPrice = item.price >= 1000 && item.price <= 1500;
+      } else if (selectedPriceRange === 'above_1500') {
+        matchesPrice = item.price > 1500;
+      }
+
+      return matchesCategory && matchesSearch && matchesPrice;
+    });
+  }, [pujaList, selectedCategory, searchQuery, selectedPriceRange]);
+
+  const openFilterModal = () => {
+    setModalTempCategory(selectedCategory);
+    setModalTempPrice(selectedPriceRange);
+    setIsFilterModalOpen(true);
+  };
+
+  const applyFilters = () => {
+    setSelectedCategory(modalTempCategory);
+    setSelectedPriceRange(modalTempPrice);
+    setIsFilterModalOpen(false);
+  };
+
+  const resetFilters = () => {
+    setModalTempCategory('all');
+    setModalTempPrice('all');
+    setSelectedCategory('all');
+    setSelectedPriceRange('all');
+    setIsFilterModalOpen(false);
+  };
+
+  const hasActiveFilters = selectedCategory !== 'all' || selectedPriceRange !== 'all';
+
+  return (
+    <View style={styles.container}>
+      {/* Top Header */}
+      <View style={[styles.headerContainer, { paddingHorizontal: horizontalPadding }]}>
+        {/* Back Button */}
+        <TouchableOpacity
+          onPress={onBack}
+          style={[styles.iconBtn, { width: scaleWidth(36), height: scaleWidth(36) }]}
+          activeOpacity={0.7}
+          accessibilityLabel="Go back"
+        >
+          <Ionicons name="chevron-back" size={scaleFont(24)} color="#800000" />
+        </TouchableOpacity>
+
+        {/* Brand Center */}
+        <View style={styles.brandContainer}>
+          <SunLogo size={scaleFont(26)} color="#D99426" />
+          <Text style={[styles.brandText, { fontSize: scaleFont(23), marginLeft: scaleWidth(6) }]}>
+            Rudhvi
+          </Text>
+        </View>
+
+        {/* Global Notification Bell */}
+        <NotificationBell onPress={onNotificationPress} />
+      </View>
+
+      {/* Main Scroll Content */}
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingHorizontal: horizontalPadding,
+            paddingBottom: scaleHeight(28),
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Page Title & Subtitle */}
+        <View style={[styles.titleSection, { marginTop: scaleHeight(12), marginBottom: scaleHeight(14) }]}>
+          <Text style={[styles.titleText, { fontSize: scaleFont(28) }]}>{strings.onlinePujaTitle}</Text>
+          <Text style={[styles.subtitleText, { fontSize: scaleFont(13), marginTop: scaleHeight(2) }]}>
+            {strings.onlinePujaSubtitle}
+          </Text>
+        </View>
+
+        {/* Search Bar with Interactive Filter Button */}
+        <View style={[styles.searchContainer, { height: scaleHeight(46), borderRadius: scaleWidth(23), marginBottom: scaleHeight(14) }]}>
+          <Ionicons
+            name="search-outline"
+            size={scaleFont(18)}
+            color="#800000"
+            style={{ marginLeft: scaleWidth(14), marginRight: scaleWidth(8) }}
+          />
+          <TextInput
+            style={[styles.searchInput, { fontSize: scaleFont(13) }]}
+            placeholder={strings.searchPujaPlaceholder}
+            placeholderTextColor="#9CA3AF"
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            returnKeyType="search"
+          />
+          <TouchableOpacity
+            style={[
+              styles.filterButton,
+              hasActiveFilters && styles.filterButtonActive,
+              { marginRight: scaleWidth(10) },
+            ]}
+            onPress={openFilterModal}
+            activeOpacity={0.7}
+            accessibilityLabel="Filter pujas"
+          >
+            <Ionicons
+              name="options-outline"
+              size={scaleFont(18)}
+              color={hasActiveFilters ? '#FFFFFF' : '#4B5563'}
+            />
+          </TouchableOpacity>
+        </View>
+
+        {/* Categories Pills */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={[styles.categoriesScroll, { marginBottom: scaleHeight(16) }]}
+        >
+          {categories.map((cat) => {
+            const isSelected = selectedCategory === cat.id;
+            return (
+              <TouchableOpacity
+                key={cat.id}
+                onPress={() => setSelectedCategory(cat.id)}
+                style={[
+                  styles.categoryPill,
+                  isSelected ? styles.categoryPillActive : styles.categoryPillInactive,
+                  {
+                    height: scaleHeight(32),
+                    paddingHorizontal: scaleWidth(16),
+                    borderRadius: scaleWidth(16),
+                    marginRight: scaleWidth(8),
+                  },
+                ]}
+                activeOpacity={0.8}
+              >
+                <Text
+                  style={[
+                    styles.categoryPillText,
+                    isSelected ? styles.categoryPillTextActive : styles.categoryPillTextInactive,
+                    { fontSize: scaleFont(12) },
+                  ]}
+                >
+                  {cat.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        {/* Hero Aarti Banner Card (Priest Aarti in Temple) */}
+        <View style={[styles.heroBanner, { borderRadius: scaleWidth(16), marginBottom: scaleHeight(18) }]}>
+          <Image
+            source={require('../../../../../assets/dashboard/online_puja_hero.jpg')}
+            style={styles.heroImage}
+            resizeMode="cover"
+          />
+          <View style={styles.heroOverlay}>
+            <View style={styles.heroTextContainer}>
+              <Text style={[styles.heroHeading, { fontSize: scaleFont(20) }]}>
+                {strings.heroBannerTitle.split(',')[0] || 'Blessings,'}
+              </Text>
+              <Text style={[styles.heroHeading, { fontSize: scaleFont(20) }]}>
+                {strings.heroBannerTitle.split(',')[1]?.trim() || 'beyond distance'}
+              </Text>
+              <Text style={[styles.heroSubtitle, { fontSize: scaleFont(11), marginTop: scaleHeight(4) }]}>
+                {strings.heroBannerSubtitle}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {/* 3-Step Process Strip with Single-Line Headings & Complete Descriptions */}
+        <View style={[styles.processStrip, { borderRadius: scaleWidth(14), paddingVertical: scaleHeight(10), paddingHorizontal: scaleWidth(6), marginBottom: scaleHeight(18) }]}>
+          {/* Step 1 */}
+          <View style={styles.processStep}>
+            <View style={[styles.processIconCircle, { width: scaleWidth(24), height: scaleWidth(24), borderRadius: scaleWidth(12) }]}>
+              <Text style={{ fontSize: scaleFont(11.5) }}>🙏</Text>
+            </View>
+            <View style={styles.processStepInfo}>
+              <Text style={[styles.processStepTitle, { fontSize: scaleFont(9.2) }]} numberOfLines={1}>
+                {strings.choosePuja}
+              </Text>
+              <Text style={[styles.processStepDesc, { fontSize: scaleFont(7.8), lineHeight: scaleFont(9.8) }]} numberOfLines={3}>
+                {strings.choosePujaDesc}
+              </Text>
+            </View>
+          </View>
+
+          <Ionicons name="chevron-forward" size={scaleFont(14)} color="#EAB308" style={{ marginHorizontal: scaleWidth(2) }} />
+
+          {/* Step 2 */}
+          <View style={styles.processStep}>
+            <View style={[styles.processIconCircle, { width: scaleWidth(24), height: scaleWidth(24), borderRadius: scaleWidth(12) }]}>
+              <Text style={{ fontSize: scaleFont(11.5) }}>📄</Text>
+            </View>
+            <View style={styles.processStepInfo}>
+              <Text style={[styles.processStepTitle, { fontSize: scaleFont(9.2) }]} numberOfLines={1}>
+                {strings.addSankalp}
+              </Text>
+              <Text style={[styles.processStepDesc, { fontSize: scaleFont(7.8), lineHeight: scaleFont(9.8) }]} numberOfLines={3}>
+                {strings.addSankalpDesc}
+              </Text>
+            </View>
+          </View>
+
+          <Ionicons name="chevron-forward" size={scaleFont(14)} color="#EAB308" style={{ marginHorizontal: scaleWidth(2) }} />
+
+          {/* Step 3 */}
+          <View style={styles.processStep}>
+            <View style={[styles.processIconCircle, { width: scaleWidth(24), height: scaleWidth(24), borderRadius: scaleWidth(12) }]}>
+              <Text style={{ fontSize: scaleFont(11.5) }}>▶️</Text>
+            </View>
+            <View style={styles.processStepInfo}>
+              <Text style={[styles.processStepTitle, { fontSize: scaleFont(9.2) }]} numberOfLines={1}>
+                {strings.bookAndAttend}
+              </Text>
+              <Text style={[styles.processStepDesc, { fontSize: scaleFont(7.8), lineHeight: scaleFont(9.8) }]} numberOfLines={3}>
+                {strings.bookAndAttendDesc}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {/* "Book for" Section - Placed ABOVE Popular Pujas as requested */}
+        <View style={[styles.bookForSection, { marginBottom: scaleHeight(20) }]}>
+          <View style={[styles.bookForHeaderRow, { marginBottom: scaleHeight(10) }]}>
+            <Text style={[styles.bookForTitle, { fontSize: scaleFont(18) }]}>{strings.bookFor}</Text>
+            <View style={styles.sankalpNoteRow}>
+              <Ionicons name="information-circle-outline" size={scaleFont(13)} color="#B45309" />
+              <Text style={[styles.sankalpNoteText, { fontSize: scaleFont(10), marginLeft: scaleWidth(4) }]}>
+                {strings.sankalpCheckoutNote}
+              </Text>
+            </View>
+          </View>
+
+          {/* Radio Row */}
+          <View style={styles.radioRow}>
+            {/* Individual */}
+            <TouchableOpacity
+              style={[
+                styles.radioPill,
+                bookForType === 'individual' && styles.radioPillActive,
+                { height: scaleHeight(38), paddingHorizontal: scaleWidth(14), borderRadius: scaleWidth(19) },
+              ]}
+              onPress={() => setBookForType('individual')}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.radioCircle, bookForType === 'individual' && styles.radioCircleActive]}>
+                {bookForType === 'individual' && <View style={styles.radioDot} />}
+              </View>
+              <Text
+                style={[
+                  styles.radioLabel,
+                  bookForType === 'individual' && styles.radioLabelActive,
+                  { fontSize: scaleFont(12), marginLeft: scaleWidth(6) },
+                ]}
+              >
+                {strings.individual}
+              </Text>
+            </TouchableOpacity>
+
+            {/* Couple */}
+            <TouchableOpacity
+              style={[
+                styles.radioPill,
+                bookForType === 'couple' && styles.radioPillActive,
+                { height: scaleHeight(38), paddingHorizontal: scaleWidth(14), borderRadius: scaleWidth(19), marginLeft: scaleWidth(8) },
+              ]}
+              onPress={() => setBookForType('couple')}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.radioCircle, bookForType === 'couple' && styles.radioCircleActive]}>
+                {bookForType === 'couple' && <View style={styles.radioDot} />}
+              </View>
+              <Text
+                style={[
+                  styles.radioLabel,
+                  bookForType === 'couple' && styles.radioLabelActive,
+                  { fontSize: scaleFont(12), marginLeft: scaleWidth(6) },
+                ]}
+              >
+                {strings.couple}
+              </Text>
+            </TouchableOpacity>
+
+            {/* Family */}
+            <TouchableOpacity
+              style={[
+                styles.radioPill,
+                bookForType === 'family' && styles.radioPillActive,
+                { height: scaleHeight(38), paddingHorizontal: scaleWidth(14), borderRadius: scaleWidth(19), marginLeft: scaleWidth(8) },
+              ]}
+              onPress={() => setBookForType('family')}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.radioCircle, bookForType === 'family' && styles.radioCircleActive]}>
+                {bookForType === 'family' && <View style={styles.radioDot} />}
+              </View>
+              <Text
+                style={[
+                  styles.radioLabel,
+                  bookForType === 'family' && styles.radioLabelActive,
+                  { fontSize: scaleFont(12), marginLeft: scaleWidth(6) },
+                ]}
+              >
+                {strings.family}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Popular Pujas Section */}
+        <View style={[styles.sectionHeaderRow, { marginBottom: scaleHeight(12) }]}>
+          <Text style={[styles.sectionTitle, { fontSize: scaleFont(20) }]}>{strings.popularPujas}</Text>
+          <TouchableOpacity
+            onPress={onViewAll}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.viewAllText, { fontSize: scaleFont(12) }]}>{strings.viewAll} &gt;</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Puja Cards List */}
+        <View style={[styles.pujasGrid, { marginBottom: scaleHeight(20) }]}>
+          {isLoading ? (
+            <View style={{ width: '100%', gap: scaleHeight(12) }}>
+              <PujaCardSkeleton />
+              <PujaCardSkeleton />
+              <PujaCardSkeleton />
+            </View>
+          ) : filteredPujas.length === 0 ? (
+            <View style={{ width: '100%', paddingVertical: scaleHeight(28), alignItems: 'center' }}>
+              <Text style={{ fontSize: scaleFont(13), color: '#6B7280' }}>
+                No sacred rituals found for the selected filter.
+              </Text>
+            </View>
+          ) : (
+            filteredPujas.map((item) => (
+            <TouchableOpacity
+              key={item.id}
+              style={[styles.pujaCard, { borderRadius: scaleWidth(14), marginBottom: scaleHeight(12) }]}
+              onPress={() => onSelectPuja(item.id, bookForType)}
+              activeOpacity={0.88}
+            >
+              <Image source={item.image} style={[styles.pujaCardImage, { width: scaleWidth(110) }]} resizeMode="cover" />
+
+              <View style={[styles.pujaCardDetails, { padding: scaleWidth(10) }]}>
+                {/* Title and Popular badge */}
+                <View style={styles.cardHeaderRow}>
+                  <Text style={[styles.pujaCardTitle, { fontSize: scaleFont(14) }]} numberOfLines={1}>
+                    {item.title}
+                  </Text>
+                  {item.isPopular && (
+                    <View style={styles.popularBadge}>
+                      <Text style={[styles.popularBadgeText, { fontSize: scaleFont(9) }]}>🔥 {strings.popular}</Text>
+                    </View>
+                  )}
+                </View>
+
+                {/* Subtitle */}
+                <Text style={[styles.pujaCardSubtitle, { fontSize: scaleFont(11), marginVertical: scaleHeight(3) }]} numberOfLines={1}>
+                  {item.subtitle}
+                </Text>
+
+                {/* Price and Book Button */}
+                <View style={[styles.cardBottomRow, { marginTop: scaleHeight(8) }]}>
+                  <Text style={[styles.cardPriceText, { fontSize: scaleFont(12) }]}>
+                    {strings.fromPrice} <Text style={[styles.cardPriceBold, { fontSize: scaleFont(13) }]}>₹{item.price.toLocaleString('en-IN')}</Text>
+                  </Text>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.cardBookButton,
+                      {
+                        height: scaleHeight(28),
+                        paddingHorizontal: scaleWidth(12),
+                        borderRadius: scaleWidth(14),
+                      },
+                    ]}
+                    onPress={() => onSelectPuja(item.id, bookForType)}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={[styles.cardBookButtonText, { fontSize: scaleFont(11) }]}>
+                      {strings.bookNow} →
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </TouchableOpacity>
+          )))}
+        </View>
+      </ScrollView>
+
+      {/* Filter Bottom Sheet Modal */}
+      <Modal
+        visible={isFilterModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsFilterModalOpen(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setIsFilterModalOpen(false)}
+        >
+          <TouchableOpacity
+            style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, 16) }]}
+            activeOpacity={1}
+            onPress={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { fontSize: scaleFont(18) }]}>
+                {strings.filterPujasTitle}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setIsFilterModalOpen(false)}
+                style={styles.modalCloseBtn}
+                activeOpacity={0.7}
+              >
+                <Ionicons name="close" size={scaleFont(22)} color="#4B5563" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Category Filter Section */}
+            <Text style={[styles.filterSectionTitle, { fontSize: scaleFont(14), marginTop: scaleHeight(12) }]}>
+              {strings.filterCategorySection}
+            </Text>
+            <View style={styles.modalPillsRow}>
+              {categories.map((cat) => {
+                const isSelected = modalTempCategory === cat.id;
+                return (
+                  <TouchableOpacity
+                    key={cat.id}
+                    onPress={() => setModalTempCategory(cat.id)}
+                    style={[
+                      styles.modalPill,
+                      isSelected && styles.modalPillActive,
+                      { paddingHorizontal: scaleWidth(14), paddingVertical: scaleHeight(7), borderRadius: scaleWidth(16) },
+                    ]}
+                    activeOpacity={0.8}
+                  >
+                    <Text
+                      style={[
+                        styles.modalPillText,
+                        isSelected && styles.modalPillTextActive,
+                        { fontSize: scaleFont(12) },
+                      ]}
+                    >
+                      {cat.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* Price Filter Section */}
+            <Text style={[styles.filterSectionTitle, { fontSize: scaleFont(14), marginTop: scaleHeight(16) }]}>
+              {strings.filterPriceSection}
+            </Text>
+            <View style={styles.modalPillsRow}>
+              {priceRanges.map((pr) => {
+                const isSelected = modalTempPrice === pr.id;
+                return (
+                  <TouchableOpacity
+                    key={pr.id}
+                    onPress={() => setModalTempPrice(pr.id as any)}
+                    style={[
+                      styles.modalPill,
+                      isSelected && styles.modalPillActive,
+                      { paddingHorizontal: scaleWidth(14), paddingVertical: scaleHeight(7), borderRadius: scaleWidth(16) },
+                    ]}
+                    activeOpacity={0.8}
+                  >
+                    <Text
+                      style={[
+                        styles.modalPillText,
+                        isSelected && styles.modalPillTextActive,
+                        { fontSize: scaleFont(12) },
+                      ]}
+                    >
+                      {pr.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* Modal Actions */}
+            <View style={[styles.modalActionsRow, { marginTop: scaleHeight(22) }]}>
+              <TouchableOpacity
+                style={[styles.resetButton, { height: scaleHeight(44), borderRadius: scaleWidth(22) }]}
+                onPress={resetFilters}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.resetButtonText, { fontSize: scaleFont(13) }]}>
+                  {strings.resetFilters}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.applyButton, { height: scaleHeight(44), borderRadius: scaleWidth(22) }]}
+                onPress={applyFilters}
+                activeOpacity={0.85}
+              >
+                <Text style={[styles.applyButtonText, { fontSize: scaleFont(13) }]}>
+                  {strings.applyFilters}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Bottom Navigation Bar */}
+      <BottomNavBar
+        activeTab="puja"
+        onTabPress={onTabPress}
+        bottomInset={insets.bottom}
+      />
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#FCFAF7',
+  },
+  headerContainer: {
+    height: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F2EFEB',
+  },
+  iconBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandText: {
+    fontFamily: 'serif',
+    fontWeight: '700',
+    color: '#7B1113',
+    letterSpacing: 0.5,
+  },
+  scrollContent: {
+    paddingTop: 8,
+  },
+  titleSection: {},
+  titleText: {
+    fontFamily: 'serif',
+    fontWeight: '700',
+    color: '#800000',
+    letterSpacing: 0.3,
+  },
+  subtitleText: {
+    color: '#6B7280',
+    fontWeight: '400',
+  },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#EFEBE1',
+    elevation: 1,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+  },
+  searchInput: {
+    flex: 1,
+    color: '#1F2937',
+    paddingVertical: 0,
+  },
+  filterButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F3EFEA',
+  },
+  filterButtonActive: {
+    backgroundColor: '#8B0D18',
+  },
+  categoriesScroll: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  categoryPill: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+  },
+  categoryPillActive: {
+    backgroundColor: '#8B0D18',
+    borderColor: '#8B0D18',
+  },
+  categoryPillInactive: {
+    backgroundColor: '#FAF6F0',
+    borderColor: '#E8DFD3',
+  },
+  categoryPillText: {
+    fontWeight: '600',
+  },
+  categoryPillTextActive: {
+    color: '#FFFFFF',
+  },
+  categoryPillTextInactive: {
+    color: '#4B5563',
+  },
+  heroBanner: {
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: '#350608',
+    height: 154,
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+  },
+  heroImage: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    width: '100%',
+    height: '100%',
+  },
+  heroOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(28, 4, 6, 0.25)',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  heroTextContainer: {
+    width: '62%',
+  },
+  heroHeading: {
+    fontFamily: 'serif',
+    fontWeight: '700',
+    color: '#FFFFFF',
+    lineHeight: 24,
+  },
+  heroSubtitle: {
+    color: '#FFEEC2',
+    fontWeight: '500',
+  },
+  exploreButton: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#8B0D18',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
+  },
+  exploreButtonText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  processStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FAF5ED',
+    borderWidth: 1,
+    borderColor: '#EBDDC9',
+  },
+  processStep: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  processIconCircle: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D4AF37',
+    marginRight: 4,
+  },
+  processStepInfo: {
+    flex: 1,
+  },
+  processStepTitle: {
+    fontFamily: 'serif',
+    fontWeight: '700',
+    color: '#4B181B',
+  },
+  processStepDesc: {
+    color: '#7C756B',
+    marginTop: 1,
+  },
+  processChevron: {
+    color: '#EAB308',
+    fontWeight: '700',
+    marginHorizontal: 1,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sectionTitle: {
+    fontFamily: 'serif',
+    fontWeight: '700',
+    color: '#800000',
+  },
+  viewAllText: {
+    color: '#8B0D18',
+    fontWeight: '700',
+  },
+  pujasGrid: {},
+  pujaCard: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#EFEBE1',
+    overflow: 'hidden',
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.05,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  pujaCardImage: {
+    height: '100%',
+    minHeight: 104,
+  },
+  pujaCardDetails: {
+    flex: 1,
+    justifyContent: 'space-between',
+  },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  pujaCardTitle: {
+    fontFamily: 'serif',
+    fontWeight: '700',
+    color: '#1F2937',
+    flex: 1,
+  },
+  popularBadge: {
+    backgroundColor: '#FDE8E8',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 8,
+    marginLeft: 6,
+  },
+  popularBadgeText: {
+    color: '#C53030',
+    fontWeight: '700',
+  },
+  pujaCardSubtitle: {
+    color: '#6B7280',
+    fontWeight: '400',
+  },
+  cardBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  cardPriceText: {
+    color: '#4B5563',
+  },
+  cardPriceBold: {
+    color: '#1F2937',
+    fontWeight: '700',
+  },
+  cardBookButton: {
+    backgroundColor: '#8B0D18',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardBookButtonText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  bookForSection: {},
+  bookForHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  bookForTitle: {
+    fontFamily: 'serif',
+    fontWeight: '700',
+    color: '#800000',
+  },
+  sankalpNoteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  sankalpNoteText: {
+    color: '#B45309',
+    fontWeight: '500',
+  },
+  radioRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  radioPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#EFEBE1',
+    flex: 1,
+    justifyContent: 'center',
+  },
+  radioPillActive: {
+    backgroundColor: '#FDF7F7',
+    borderColor: '#F3C5C5',
+  },
+  radioCircle: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    borderWidth: 1.5,
+    borderColor: '#9CA3AF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioCircleActive: {
+    borderColor: '#8B0D18',
+  },
+  radioDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#8B0D18',
+  },
+  radioLabel: {
+    color: '#4B5563',
+    fontWeight: '600',
+  },
+  radioLabelActive: {
+    color: '#8B0D18',
+    fontWeight: '700',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    elevation: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: -4 },
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F2EFEB',
+  },
+  modalTitle: {
+    fontFamily: 'serif',
+    fontWeight: '700',
+    color: '#800000',
+  },
+  modalCloseBtn: {
+    padding: 4,
+  },
+  filterSectionTitle: {
+    fontFamily: 'serif',
+    fontWeight: '700',
+    color: '#374151',
+  },
+  modalPillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 8,
+  },
+  modalPill: {
+    backgroundColor: '#FAF6F0',
+    borderWidth: 1,
+    borderColor: '#E8DFD3',
+  },
+  modalPillActive: {
+    backgroundColor: '#8B0D18',
+    borderColor: '#8B0D18',
+  },
+  modalPillText: {
+    color: '#4B5563',
+    fontWeight: '600',
+  },
+  modalPillTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  modalActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  resetButton: {
+    flex: 1,
+    backgroundColor: '#F3EFEA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resetButtonText: {
+    color: '#4B5563',
+    fontWeight: '700',
+  },
+  applyButton: {
+    flex: 2,
+    backgroundColor: '#8B0D18',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  applyButtonText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+});
