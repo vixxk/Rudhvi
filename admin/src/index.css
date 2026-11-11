@@ -1,0 +1,105 @@
+:root {
+  --sidebar-bg: #230B14;
+  --sidebar-card: rgba(255, 255, 255, 0.05);
+  --sidebar-active-bg: linear-gradient(90deg, #4A1627 0%, #360E1C 100%);
+  --sidebar-active-border: #F59E0B;
+  --sidebar-text: #9E8E95;
+  --sidebar-text-active: #FFFFFF;
+  --sidebar-accent: #E5A93C;
+
+  --bg-canvas: #F6F4EF;
+  --bg-card: #FFFFFF;
+  --border-card: #EAE5DC;
+  --border-subtle: #F2EFE9;
+
+  --text-heading: #1C1317;
+  --text-body: #4A4347;
+  --text-muted: #8C8287;
+  --text-gold: #B45309;
+
+  --primary-btn: #C2410C;
+  --primary-btn-hover: #9A3412;
+  --primary-maroon: #800000;
+
+  --badge-green-bg: #DCFCE7;
+  --badge-green-text: #15803D;
+  --badge-red-bg: #FEE2E2;
+  --badge-red-text: #B91C1C;
+  --badge-blue-bg: #EFF6FF;
+  --badge-blue-text: #1E40AF;
+
+  --font-serif: 'Playfair Display', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  font-family: var(--font-sans);
+  background-color: var(--bg-canvas);
+  color: var(--text-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+#root {
+  width: 100%;
+  min-height: 100vh;
+  display: flex;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+input, select, textarea {
+  font-family: inherit;
+}
+
+/* ================= Rudhvi Sacred Skeleton Loading ================= */
+@keyframes rudhvi-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.rudhvi-skeleton {
+  background: linear-gradient(
+    90deg,
+    #ECE7DF 0%,
+    #F8F5EE 35%,
+    #ECE7DF 70%
+  );
+  background-size: 200% 100%;
+  animation: rudhvi-shimmer 1.6s infinite ease-in-out;
+  border-radius: 6px;
+  display: inline-block;
+  line-height: 1;
+}
+
+.skeleton-card {
+  background-color: #FFFFFF;
+  border: 1px solid #EAE5DC;
+  border-radius: 12px;
+  padding: 1.25rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.skeleton-table-row {
+  display: flex;
+  align-items: center;
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid #F2EFE9;
+  gap: 1rem;
+}
