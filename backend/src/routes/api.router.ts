@@ -17,6 +17,13 @@ import bannerRoutes from './banner.routes';
 import campaignRoutes from './campaign.routes';
 import walletRoutes from './wallet.routes';
 import notificationRoutes from './notification.routes';
+import mediaRoutes from './media.routes';
+import cartRoutes from './cart.routes';
+import adminUserRoutes from './adminUser.routes';
+import adminAstrologyRoutes from './adminAstrology.routes';
+import agoraRoutes from './agora.routes';
+import feedbackRoutes from './feedback.routes';
+import callRoutes from './call.routes';
 
 const router = Router();
 
@@ -29,7 +36,9 @@ router.use('/notifications', notificationRoutes);
 router.use('/astrologers', astrologerRoutes);
 router.use('/products', productRoutes);
 router.use('/orders', orderRoutes);
+router.use('/cart', cartRoutes);
 router.use('/consultations', consultationRoutes);
+router.use('/chat', consultationRoutes);
 router.use('/ai-chat', aiChatRoutes);
 router.use('/puja-bookings', pujaBookingRoutes);
 router.use('/pujas', publicPujaRoutes);
@@ -39,5 +48,11 @@ router.use('/kundli', kundliRoutes);
 router.use('/rashifal', rashifalRoutes);
 router.use('/astrologer-auth', astrologerAuthRoutes);
 router.use('/admin', adminRoutes);
+router.use('/admin/users', adminUserRoutes);
+router.use('/admin/astrology', adminAstrologyRoutes);
+router.use('/agora', agoraRoutes);
+router.use('/calls', callRoutes);
+router.use('/media', mediaRoutes);
+router.use('/feedback', feedbackRoutes);
 
 export default router;

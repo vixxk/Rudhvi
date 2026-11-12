@@ -2,6 +2,7 @@ import app from './app';
 import { env } from './config/env';
 import { connectDB } from './config/db';
 import { seedDatabase } from './seed/seedDatabase';
+import { initRashifalCron } from './jobs/rashifalCron';
 
 const startServer = async (): Promise<void> => {
   // Connect to MongoDB Atlas
@@ -11,6 +12,9 @@ const startServer = async (): Promise<void> => {
   await seedDatabase().catch((err) => {
     console.warn('⚠️ Seeding error during startup (continuing):', err.message);
   });
+
+  // Initialize Daily Rashifal midnight cron job
+  initRashifalCron();
 
   const server = app.listen(env.PORT, () => {
     console.log(`🚀 Rudhvi REST API listening on port ${env.PORT} in [${env.NODE_ENV}] mode`);

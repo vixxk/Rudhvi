@@ -449,8 +449,8 @@ export async function seedDatabase(force = false): Promise<void> {
   const astrologerCount = await Astrologer.countDocuments();
   if (astrologerCount === 0 || force) {
     if (force) {
-      await Astrologer.deleteMany({});
-      await AstrologerAccount.deleteMany({});
+      await Astrologer.deleteMany({ name: { $in: ['Arya Sharma', 'Nisha Kapoor', 'Sameer Bhat', 'Ravi Gupta', 'Anand Krishna', 'Acharya Arjun'] } });
+      await AstrologerAccount.deleteMany({ email: { $in: ['arya.sharma@rudhvi.in', 'nisha.kapoor@rudhvi.in', 'sameer.bhat@rudhvi.in', 'ravi.gupta@rudhvi.in', 'anand.krishna@rudhvi.in', 'acharya.arjun@rudhvi.in', 'arjun.sharma@rudhvi.in'] } });
     }
     console.log('Seeding Astrologers...');
     await Astrologer.create([
@@ -989,57 +989,9 @@ export async function seedDatabase(force = false): Promise<void> {
     ]);
   }
 
-  // 7. Seed Banners
-  const bannerCount = await Banner.countDocuments();
-  if (bannerCount === 0 || force) {
-    if (force) await Banner.deleteMany({});
-    console.log('Seeding Banners...');
-    await Banner.create([
-      {
-        bannerId: 'banner-1',
-        title: 'Hero Banner 01',
-        image: '/banners/shiva_hero_banner.jpg',
-        headline: 'Experience the sacred from home',
-        tag: 'RUDHVI • FEATURED',
-        cta: 'Explore Now →',
-        placement: 'Homepage Hero - Slot 1',
-        enabled: true,
-        sortOrder: 1,
-      },
-      {
-        bannerId: 'banner-2',
-        title: 'Banner 02',
-        image: '/banners/online_puja.jpg',
-        headline: 'Perform Vedic Pujas by Certified Pandits',
-        tag: 'HOLY TEMPLES',
-        cta: 'Book Puja →',
-        placement: 'Homepage Hero - Slot 2',
-        enabled: true,
-        sortOrder: 2,
-      },
-      {
-        bannerId: 'banner-3',
-        title: 'Promo Ribbon',
-        image: '/banners/puja_samagri.jpg',
-        headline: 'Authentic Samagri & Energized Malas',
-        tag: 'RUDHVI STORE',
-        cta: 'Shop Now →',
-        placement: 'Promotional Ribbon',
-        enabled: true,
-        sortOrder: 3,
-      },
-      {
-        bannerId: 'banner-4',
-        title: 'Seasonal Campaign',
-        image: '/banners/lakshmi_puja.jpg',
-        headline: 'Special Diwali & Kartika Mahotsav Pujas',
-        tag: 'SEASONAL BLESSINGS',
-        cta: 'View Pujas →',
-        placement: 'Seasonal Campaign',
-        enabled: true,
-        sortOrder: 4,
-      },
-    ]);
+  // 7. Seed Banners (Empty by default per admin settings)
+  if (force) {
+    await Banner.deleteMany({});
   }
 
   // 8. Seed Homepage Sections & Coupons
