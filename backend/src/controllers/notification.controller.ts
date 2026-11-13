@@ -7,7 +7,7 @@ export const getUserNotifications = async (req: Request, res: Response, next: Ne
   try {
     const userId = (req.query.userId as string) || 'default_user';
 
-    let notifications = [];
+    let notifications: any[] = [];
     if (mongoose.connection.readyState === 1) {
       notifications = await Notification.find({ userId })
         .sort({ createdAt: -1 })
@@ -15,52 +15,10 @@ export const getUserNotifications = async (req: Request, res: Response, next: Ne
         .lean();
     }
 
-    if (!notifications || notifications.length === 0) {
-      // Return helpful seeded notifications for the devotee
-      notifications = [
-        {
-          notificationId: 'notif_welcome',
-          userId,
-          title: 'Welcome to Rudhvi Divine Services! 🙏',
-          message: 'Begin your spiritual journey with daily Panchang, authentic Pujas, and verified Astrologers.',
-          type: 'system',
-          isRead: false,
-          actionRoute: 'dashboard',
-          iconName: 'sparkles',
-          iconColor: '#D99426',
-          createdAt: new Date(Date.now() - 3600000),
-        },
-        {
-          notificationId: 'notif_daily_muhurat',
-          userId,
-          title: 'Daily Shubh Muhurat & Rashifal ✨',
-          message: 'Abhijit Muhurat starts at 11:45 AM today. Auspicious time for new beginnings and sacred prayers.',
-          type: 'daily',
-          isRead: false,
-          actionRoute: 'rashifal',
-          iconName: 'sunny-outline',
-          iconColor: '#E65100',
-          createdAt: new Date(Date.now() - 7200000),
-        },
-        {
-          notificationId: 'notif_special_puja',
-          userId,
-          title: 'Sacred Mahamrityunjaya Puja Announcement 🔱',
-          message: 'Join live temple archana for health and longevity conducted by senior Vedic Pandits in Kashi.',
-          type: 'puja',
-          isRead: true,
-          actionRoute: 'puja_booking',
-          iconName: 'flame-outline',
-          iconColor: '#9E1B22',
-          createdAt: new Date(Date.now() - 86400000),
-        },
-      ];
-    }
-
-    const unreadCount = notifications.filter((n: any) => !n.isRead).length;
+    const unreadCount = (notifications || []).filter((n: any) => !n.isRead).length;
 
     return sendSuccess(res, 200, 'Notifications fetched successfully', {
-      notifications,
+      notifications: notifications || [],
       unreadCount,
     });
   } catch (error) {
