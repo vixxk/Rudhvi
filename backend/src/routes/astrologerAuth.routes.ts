@@ -5,8 +5,10 @@ import {
   loginAstrologerOtp,
   getAstrologerMe,
   updateAstrologerAvailability,
+  updateAstrologerProfile,
   forgotPassword,
   applyAstrologer,
+  getAstrologerApplicationStatus,
 } from '../controllers/astrologerAuth.controller';
 
 const router = Router();
@@ -16,7 +18,9 @@ router.post('/send-otp', sendAstrologerOtp);
 router.post('/login-otp', loginAstrologerOtp);
 router.get('/me', getAstrologerMe);
 router.put('/availability', updateAstrologerAvailability);
+router.put('/profile', updateAstrologerProfile);
 router.post('/forgot-password', forgotPassword);
 router.post('/apply', applyAstrologer);
+router.get('/status', getAstrologerApplicationStatus);
 
 export default router;

@@ -6,9 +6,14 @@ export interface IAstrologerAccount extends Document {
   name: string;
   displayName?: string;
   phone: string;
+  whatsappNumber?: string;
+  avatarUrl?: string;
+  profilePhoto?: string;
+  dob?: string;
   gender?: string;
   experience?: number;
   city?: string;
+  district?: string;
   state?: string;
   country?: string;
   pincode?: string;
@@ -18,6 +23,18 @@ export interface IAstrologerAccount extends Document {
   primarySpecialization?: string;
   primaryLanguage?: string;
   learningBackground?: string;
+  guruInstitute?: string;
+  educationQualification?: string;
+  workedOnOtherPlatform?: boolean;
+  platformName?: string;
+  certificateName?: string;
+  certificateUrl?: string;
+  idDocumentName?: string;
+  idDocumentUrl?: string;
+  idDocumentBackName?: string;
+  idDocumentBackUrl?: string;
+  aadhaarFrontUrl?: string;
+  aadhaarBackUrl?: string;
   bio?: string;
   idType?: string;
   idNumber?: string;
@@ -26,15 +43,24 @@ export interface IAstrologerAccount extends Document {
   bankAccountNumber?: string;
   bankIfscCode?: string;
   accountHolder?: string;
+  selectedSlots?: string[];
+  maxHoursPerDay?: string;
   pricing: {
     chatRate: number;
     callRate: number;
     videoRate: number;
   };
+  totalEarnings?: number;
+  walletBalance?: number;
+  completedConsultations?: number;
   isVerified: boolean;
   isOnline: boolean;
-  kycStatus: 'Uploaded' | 'Verified' | 'Correction' | 'Rejected' | 'Pending';
-  status: 'submitted' | 'pending_verification' | 'action_required' | 'approved' | 'rejected' | 'suspended' | 'active';
+  isBusy?: boolean;
+  busySince?: Date | null;
+  pushToken?: string;
+  isBanned?: boolean;
+  kycStatus: 'Uploaded' | 'Verified' | 'Correction' | 'Rejected' | 'Pending' | 'Banned';
+  status: 'submitted' | 'pending_verification' | 'action_required' | 'approved' | 'rejected' | 'suspended' | 'active' | 'banned';
   lastLoginAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -44,11 +70,10 @@ const astrologerAccountSchema = new Schema<IAstrologerAccount>(
   {
     email: {
       type: String,
-      required: true,
-      unique: true,
+      required: false,
+      default: '',
       lowercase: true,
       trim: true,
-      index: true,
     },
     passwordHash: {
       type: String,
@@ -68,6 +93,22 @@ const astrologerAccountSchema = new Schema<IAstrologerAccount>(
       type: String,
       default: '',
     },
+    whatsappNumber: {
+      type: String,
+      default: '',
+    },
+    avatarUrl: {
+      type: String,
+      default: '',
+    },
+    profilePhoto: {
+      type: String,
+      default: '',
+    },
+    dob: {
+      type: String,
+      default: '',
+    },
     gender: {
       type: String,
       default: 'Male',
@@ -77,6 +118,10 @@ const astrologerAccountSchema = new Schema<IAstrologerAccount>(
       default: 5,
     },
     city: {
+      type: String,
+      default: '',
+    },
+    district: {
       type: String,
       default: '',
     },
@@ -114,7 +159,31 @@ const astrologerAccountSchema = new Schema<IAstrologerAccount>(
     },
     learningBackground: {
       type: String,
-      default: 'Traditional Gurukul & Vedic lineage training',
+      default: '',
+    },
+    guruInstitute: {
+      type: String,
+      default: '',
+    },
+    educationQualification: {
+      type: String,
+      default: '',
+    },
+    workedOnOtherPlatform: {
+      type: Boolean,
+      default: false,
+    },
+    platformName: {
+      type: String,
+      default: '',
+    },
+    certificateName: {
+      type: String,
+      default: '',
+    },
+    certificateUrl: {
+      type: String,
+      default: '',
     },
     bio: {
       type: String,
@@ -130,7 +199,31 @@ const astrologerAccountSchema = new Schema<IAstrologerAccount>(
     },
     idProofUploaded: {
       type: Boolean,
-      default: true,
+      default: false,
+    },
+    idDocumentName: {
+      type: String,
+      default: '',
+    },
+    idDocumentUrl: {
+      type: String,
+      default: '',
+    },
+    idDocumentBackName: {
+      type: String,
+      default: '',
+    },
+    idDocumentBackUrl: {
+      type: String,
+      default: '',
+    },
+    aadhaarFrontUrl: {
+      type: String,
+      default: '',
+    },
+    aadhaarBackUrl: {
+      type: String,
+      default: '',
     },
     payoutUpiId: {
       type: String,
@@ -148,10 +241,30 @@ const astrologerAccountSchema = new Schema<IAstrologerAccount>(
       type: String,
       default: '',
     },
+    selectedSlots: {
+      type: [String],
+      default: [],
+    },
+    maxHoursPerDay: {
+      type: String,
+      default: '',
+    },
     pricing: {
       chatRate: { type: Number, default: 25 },
       callRate: { type: Number, default: 35 },
       videoRate: { type: Number, default: 50 },
+    },
+    totalEarnings: {
+      type: Number,
+      default: 0,
+    },
+    walletBalance: {
+      type: Number,
+      default: 0,
+    },
+    completedConsultations: {
+      type: Number,
+      default: 0,
     },
     isVerified: {
       type: Boolean,
@@ -161,9 +274,25 @@ const astrologerAccountSchema = new Schema<IAstrologerAccount>(
       type: Boolean,
       default: false,
     },
+    isBusy: {
+      type: Boolean,
+      default: false,
+    },
+    busySince: {
+      type: Date,
+      default: null,
+    },
+    pushToken: {
+      type: String,
+      default: '',
+    },
+    isBanned: {
+      type: Boolean,
+      default: false,
+    },
     kycStatus: {
       type: String,
-      enum: ['Uploaded', 'Verified', 'Correction', 'Rejected', 'Pending'],
+      enum: ['Uploaded', 'Verified', 'Correction', 'Rejected', 'Pending', 'Banned'],
       default: 'Uploaded',
     },
     status: {
@@ -176,6 +305,7 @@ const astrologerAccountSchema = new Schema<IAstrologerAccount>(
         'rejected',
         'suspended',
         'active',
+        'banned',
       ],
       default: 'submitted',
     },

@@ -9,7 +9,7 @@ export interface IWalletTransaction extends Document {
   balanceAfter: number;
   title: string;
   description: string;
-  category: 'recharge' | 'puja' | 'consultation' | 'shop' | 'cashback' | 'refund';
+  category: 'recharge' | 'puja' | 'consultation' | 'shop' | 'cashback';
   paymentMethod?: string;
   status: 'completed' | 'pending' | 'failed';
   metadata?: Record<string, any>;
@@ -29,7 +29,7 @@ const walletTransactionSchema = new Schema<IWalletTransaction>(
     description: { type: String, default: '' },
     category: {
       type: String,
-      enum: ['recharge', 'puja', 'consultation', 'shop', 'cashback', 'refund'],
+      enum: ['recharge', 'puja', 'consultation', 'shop', 'cashback'],
       default: 'recharge',
     },
     paymentMethod: { type: String, default: 'UPI' },

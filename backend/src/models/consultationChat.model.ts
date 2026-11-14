@@ -19,13 +19,26 @@ export interface IConsultationSession extends Document {
   astrologerName: string;
   astrologerAvatar?: string;
   channel: 'chat' | 'audio' | 'video';
-  status: 'active' | 'completed' | 'pending';
+  status: 'active' | 'completed' | 'pending' | 'rejected' | 'scheduled' | 'cancelled';
+  topic?: string;
+  rejectionReason?: string;
   ratePerMin: number;
   messages: IConsultationMessage[];
-  startedAt: Date;
+  startedAt?: Date;
   endedAt?: Date;
+  connectedAt?: Date;
+  lastDeductionTime?: Date;
+  isAccepted?: boolean;
+  roomId?: string;
+  agoraAppId?: string;
+  agoraChannel?: string;
+  callEndedReason?: string;
   totalMinutes?: number;
   totalBilled?: number;
+  scheduledDate?: string;
+  scheduledTimeSlot?: string;
+  scheduledFor?: Date;
+  astrologerRepliedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -81,9 +94,17 @@ const consultationSessionSchema = new Schema<IConsultationSession>(
     },
     status: {
       type: String,
-      enum: ['active', 'completed', 'pending'],
-      default: 'active',
+      enum: ['active', 'completed', 'pending', 'rejected', 'scheduled', 'cancelled'],
+      default: 'pending',
       index: true,
+    },
+    topic: {
+      type: String,
+      default: 'General Janam Kundli Guidance',
+    },
+    rejectionReason: {
+      type: String,
+      default: '',
     },
     ratePerMin: {
       type: Number,
@@ -92,10 +113,35 @@ const consultationSessionSchema = new Schema<IConsultationSession>(
     messages: [consultationMessageSchema],
     startedAt: {
       type: Date,
-      default: Date.now,
     },
     endedAt: {
       type: Date,
+    },
+    connectedAt: {
+      type: Date,
+    },
+    lastDeductionTime: {
+      type: Date,
+    },
+    isAccepted: {
+      type: Boolean,
+      default: false,
+    },
+    roomId: {
+      type: String,
+      default: '',
+    },
+    agoraAppId: {
+      type: String,
+      default: '',
+    },
+    agoraChannel: {
+      type: String,
+      default: '',
+    },
+    callEndedReason: {
+      type: String,
+      default: '',
     },
     totalMinutes: {
       type: Number,
@@ -104,6 +150,20 @@ const consultationSessionSchema = new Schema<IConsultationSession>(
     totalBilled: {
       type: Number,
       default: 0,
+    },
+    scheduledDate: {
+      type: String,
+      default: '',
+    },
+    scheduledTimeSlot: {
+      type: String,
+      default: '',
+    },
+    scheduledFor: {
+      type: Date,
+    },
+    astrologerRepliedAt: {
+      type: Date,
     },
   },
   { timestamps: true }

@@ -2,7 +2,10 @@ import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { AstrologerAccount } from '../models/astrologerAccount.model';
 import { Astrologer } from '../models/astrologer.model';
+import UserProfile from '../models/userProfile.model';
+import { inMemoryDevotees } from './userAuth.controller';
 import { sendSuccess, sendError } from '../utils/apiResponse';
+import { uploadBufferToS3 } from '../utils/s3';
 
 export const inMemoryAstrologerAccounts = new Map<string, any>();
 
@@ -79,6 +82,44 @@ export async function sendAstrologerOtp(req: Request, res: Response): Promise<vo
     if (!identifier) {
       sendError(res, 400, 'Please enter registered mobile number or email.');
       return;
+    }
+
+    const digits = identifier.replace(/[^0-9]/g, '');
+    const last10 = digits.slice(-10);
+
+    // Check if this number already belongs to a Devotee account (and not an Astrologer account)
+    if (last10.length >= 10) {
+      let hasAstro = false;
+      for (const acc of inMemoryAstrologerAccounts.values()) {
+        const accDigits = String(acc?.phone || '').replace(/[^0-9]/g, '').slice(-10);
+        if (accDigits && accDigits === last10) {
+          hasAstro = true;
+          break;
+        }
+      }
+
+      let hasDevotee = inMemoryDevotees.has(identifier) || inMemoryDevotees.has(last10);
+
+      if (mongoose.connection.readyState === 1) {
+        try {
+          if (!hasAstro) {
+            const astroDoc = await AstrologerAccount.findOne({ phone: { $regex: last10 } }).lean();
+            if (astroDoc) hasAstro = true;
+          }
+          if (!hasDevotee) {
+            const devDoc = await UserProfile.findOne({ mobileNumber: { $regex: last10 } }).lean();
+            if (devDoc) hasDevotee = true;
+          }
+        } catch {}
+      }
+
+      if (hasDevotee && !hasAstro) {
+        sendSuccess(res, 200, 'Account exists as a Devotee', {
+          identifier,
+          existsAsRole: 'devotee',
+        });
+        return;
+      }
     }
 
     sendSuccess(res, 200, `OTP sent successfully to ${identifier}`, {
@@ -266,6 +307,170 @@ export async function updateAstrologerAvailability(req: Request, res: Response):
   }
 }
 
+export async function updateAstrologerProfile(req: Request, res: Response): Promise<void> {
+  try {
+    const {
+      astrologerId,
+      email,
+      name,
+      displayName,
+      phone,
+      profilePhoto,
+      avatarUrl,
+      experience,
+      primarySpecialization,
+      specializations,
+      pricing,
+      payoutUpiId,
+      bio,
+    } = req.body;
+
+    let finalPhoto = profilePhoto || avatarUrl;
+    if (finalPhoto && finalPhoto.startsWith('data:')) {
+      try {
+        const match = finalPhoto.match(/^data:([^;]+);base64,(.+)$/);
+        if (match) {
+          const mimeType = match[1];
+          const buffer = Buffer.from(match[2], 'base64');
+          const uploaded = await uploadBufferToS3({
+            buffer,
+            originalName: `astrologer_avatar_${Date.now()}.${mimeType.split('/')[1] || 'jpg'}`,
+            mimeType,
+            folder: 'astrologers',
+          });
+          if (uploaded?.url) {
+            finalPhoto = uploaded.url;
+          }
+        }
+      } catch (uploadErr) {
+        console.warn('S3 avatar upload in updateAstrologerProfile fallback:', uploadErr);
+      }
+    }
+
+    const matchConditions: any[] = [];
+    if (astrologerId && /^[0-9a-fA-F]{24}$/.test(String(astrologerId))) {
+      matchConditions.push({ _id: astrologerId });
+    }
+    if (phone) {
+      const cleanPhone = String(phone).replace(/[^0-9]/g, '');
+      if (cleanPhone.length >= 10) {
+        matchConditions.push({ phone: { $regex: cleanPhone.slice(-10) } });
+      } else {
+        matchConditions.push({ phone });
+      }
+    }
+    if (email) matchConditions.push({ email: String(email).toLowerCase() });
+    if (displayName) {
+      matchConditions.push({ displayName }, { name: displayName });
+    }
+    if (name) {
+      matchConditions.push({ name }, { displayName: name });
+    }
+
+    let query: any = matchConditions.length > 0 ? { $or: matchConditions } : {};
+    if (matchConditions.length === 0) {
+      const latest = await AstrologerAccount.findOne().sort({ updatedAt: -1 });
+      if (latest) query = { _id: latest._id };
+    }
+
+    const updateFields: any = {};
+    if (name) updateFields.name = name;
+    if (displayName) updateFields.displayName = displayName;
+    if (phone) updateFields.phone = phone;
+    if (finalPhoto) {
+      updateFields.avatarUrl = finalPhoto;
+      updateFields.profilePhoto = finalPhoto;
+    }
+    if (experience !== undefined) updateFields.experience = Number(experience);
+    if (primarySpecialization) updateFields.primarySpecialization = primarySpecialization;
+    if (specializations) updateFields.specializations = Array.isArray(specializations) ? specializations : [specializations];
+    if (pricing) {
+      updateFields.pricing = {
+        chatRate: Number(pricing.chatRate) || 25,
+        callRate: Number(pricing.callRate) || 35,
+        videoRate: Number(pricing.videoRate) || 50,
+      };
+    }
+    if (payoutUpiId !== undefined) updateFields.payoutUpiId = payoutUpiId;
+    if (bio !== undefined) updateFields.bio = bio;
+
+    let updatedAccount: any = null;
+    if (mongoose.connection.readyState === 1) {
+      try {
+        updatedAccount = await AstrologerAccount.findOneAndUpdate(
+          query,
+          { $set: updateFields },
+          { new: true, upsert: false }
+        ).lean();
+
+        if (!updatedAccount) {
+          // Fallback to latest account if query didn't match
+          const latestAcc = await AstrologerAccount.findOne().sort({ updatedAt: -1 });
+          if (latestAcc) {
+            updatedAccount = await AstrologerAccount.findOneAndUpdate(
+              { _id: latestAcc._id },
+              { $set: updateFields },
+              { new: true }
+            ).lean();
+          }
+        }
+
+        if (updatedAccount) {
+          const targetName = updatedAccount.displayName || updatedAccount.name || displayName || name;
+          const astroUpdate: any = {};
+          if (targetName) astroUpdate.name = targetName;
+          if (finalPhoto) astroUpdate.avatarUrl = finalPhoto;
+          if (updatedAccount.experience) astroUpdate.experienceYears = updatedAccount.experience;
+          if (updatedAccount.pricing?.chatRate) astroUpdate.pricePerMin = updatedAccount.pricing.chatRate;
+          if (updatedAccount.specializations) astroUpdate.skills = updatedAccount.specializations;
+          if (updatedAccount.bio) astroUpdate.bio = updatedAccount.bio;
+
+          await Astrologer.findOneAndUpdate(
+            {
+              $or: [
+                { name: targetName },
+                { name: updatedAccount.name },
+                { name: updatedAccount.displayName },
+                ...(updatedAccount._id ? [{ _id: updatedAccount._id }] : []),
+              ],
+            },
+            { $set: astroUpdate },
+            { new: true }
+          );
+        }
+      } catch (dbErr) {
+        console.warn('Profile DB update error:', dbErr);
+      }
+    }
+
+    // Also update in-memory cache
+    for (const [accEmail, accData] of inMemoryAstrologerAccounts.entries()) {
+      if (
+        accEmail === email ||
+        accData._id === astrologerId ||
+        accData.name === name ||
+        (!email && !astrologerId && !name)
+      ) {
+        Object.assign(accData, updateFields);
+        if (!updatedAccount) updatedAccount = accData;
+      }
+    }
+
+    if (!updatedAccount) {
+      updatedAccount = {
+        _id: astrologerId || 'astro_' + Date.now(),
+        ...updateFields,
+      };
+    }
+
+    sendSuccess(res, 200, 'Astrologer partner profile updated successfully', {
+      astrologer: updatedAccount,
+    });
+  } catch (error: any) {
+    sendError(res, 500, error.message || 'Failed to update partner profile');
+  }
+}
+
 export async function forgotPassword(req: Request, res: Response): Promise<void> {
   try {
     const { email } = req.body;
@@ -288,34 +493,125 @@ export async function applyAstrologer(req: Request, res: Response): Promise<void
   try {
     const app = req.body;
 
-    const email = app.email
-      ? String(app.email).trim().toLowerCase()
-      : `applicant_${Date.now()}@rudhvi.in`;
+    // Do NOT generate random fake applicant email if user didn't supply one
+    const rawEmail = app.email ? String(app.email).trim() : '';
+    const email = rawEmail && !rawEmail.startsWith('applicant_') ? rawEmail.toLowerCase() : '';
+
     const name = app.name || app.fullName || app.displayName || 'Acharya Applicant';
     const displayName = app.displayName || name;
     const phone = app.phone || app.mobileNumber || '';
-    const experience = Number(app.experience || app.experienceYears) || 5;
+    const whatsappNumber = app.whatsappNumber || '';
+    const experience = Number(app.experience || app.experienceYears) || 0;
+    let avatarUrl = app.avatarUrl || app.profilePhotoUri || app.profilePhoto || '';
+    const dob = app.dob || '';
+    let certificateUrl = app.certificateUrl || app.certificateUri || '';
+    const certificateName = app.certificateName || '';
+    let idDocumentUrl = app.idDocumentUrl || app.idDocumentUri || app.aadhaarFrontUrl || '';
+    const idDocumentName = app.idDocumentName || app.aadhaarFrontName || '';
+    let idDocumentBackUrl = app.idDocumentBackUrl || app.idDocumentBackUri || app.aadhaarBackUrl || '';
+    const idDocumentBackName = app.idDocumentBackName || app.aadhaarBackName || '';
+    let aadhaarFrontUrl = app.aadhaarFrontUrl || idDocumentUrl;
+    let aadhaarBackUrl = app.aadhaarBackUrl || idDocumentBackUrl;
+
+    // If incoming photos are dataUri base64, persist them to AWS S3
+    if (avatarUrl && avatarUrl.startsWith('data:')) {
+      try {
+        const match = avatarUrl.match(/^data:([^;]+);base64,(.+)$/);
+        if (match) {
+          const mimeType = match[1];
+          const buffer = Buffer.from(match[2], 'base64');
+          const uploaded = await uploadBufferToS3({
+            buffer,
+            originalName: `astrologer_avatar_${Date.now()}.${mimeType.split('/')[1] || 'jpg'}`,
+            mimeType,
+            folder: 'astrologers',
+          });
+          if (uploaded?.url) {
+            avatarUrl = uploaded.url;
+          }
+        }
+      } catch (uploadErr) {
+        console.warn('S3 avatar upload in applyAstrologer fallback:', uploadErr);
+      }
+    }
+
+    if (certificateUrl && certificateUrl.startsWith('data:')) {
+      try {
+        const match = certificateUrl.match(/^data:([^;]+);base64,(.+)$/);
+        if (match) {
+          const mimeType = match[1];
+          const buffer = Buffer.from(match[2], 'base64');
+          const uploaded = await uploadBufferToS3({
+            buffer,
+            originalName: certificateName || `certificate_${Date.now()}.${mimeType.split('/')[1] || 'jpg'}`,
+            mimeType,
+            folder: 'certificates',
+          });
+          if (uploaded?.url) certificateUrl = uploaded.url;
+        }
+      } catch (err) {}
+    }
+
+    if (idDocumentUrl && idDocumentUrl.startsWith('data:')) {
+      try {
+        const match = idDocumentUrl.match(/^data:([^;]+);base64,(.+)$/);
+        if (match) {
+          const mimeType = match[1];
+          const buffer = Buffer.from(match[2], 'base64');
+          const uploaded = await uploadBufferToS3({
+            buffer,
+            originalName: idDocumentName || `id_doc_${Date.now()}.${mimeType.split('/')[1] || 'jpg'}`,
+            mimeType,
+            folder: 'kyc-documents',
+          });
+          if (uploaded?.url) {
+            idDocumentUrl = uploaded.url;
+            aadhaarFrontUrl = uploaded.url;
+          }
+        }
+      } catch (err) {}
+    }
+
+    if (idDocumentBackUrl && idDocumentBackUrl.startsWith('data:')) {
+      try {
+        const match = idDocumentBackUrl.match(/^data:([^;]+);base64,(.+)$/);
+        if (match) {
+          const mimeType = match[1];
+          const buffer = Buffer.from(match[2], 'base64');
+          const uploaded = await uploadBufferToS3({
+            buffer,
+            originalName: idDocumentBackName || `id_back_${Date.now()}.${mimeType.split('/')[1] || 'jpg'}`,
+            mimeType,
+            folder: 'kyc-documents',
+          });
+          if (uploaded?.url) {
+            idDocumentBackUrl = uploaded.url;
+            aadhaarBackUrl = uploaded.url;
+          }
+        }
+      } catch (err) {}
+    }
 
     const specializations = Array.isArray(app.specializations)
       ? app.specializations
       : Array.isArray(app.systemsKnown)
       ? app.systemsKnown
-      : ['Vedic Astrology'];
+      : [];
 
     const languages = Array.isArray(app.languages)
       ? app.languages
       : Array.isArray(app.languagesSpoken)
       ? app.languagesSpoken
-      : ['Hindi', 'English'];
+      : [];
 
     const consultationCategories = Array.isArray(app.consultationCategories)
       ? app.consultationCategories
-      : ['Love & Relationships', 'Career & Business'];
+      : [];
 
     const pricing = {
-      chatRate: Number(app.pricing?.chatRate || app.chatRate || app.pricingPerMinute) || 25,
-      callRate: Number(app.pricing?.callRate || app.audioRate) || 35,
-      videoRate: Number(app.pricing?.videoRate || app.videoRate) || 50,
+      chatRate: Number(app.pricing?.chatRate || app.chatRate || app.pricingPerMinute) || 0,
+      callRate: Number(app.pricing?.callRate || app.audioRate) || 0,
+      videoRate: Number(app.pricing?.videoRate || app.videoRate) || 0,
     };
 
     const fallbackAccount = {
@@ -324,26 +620,45 @@ export async function applyAstrologer(req: Request, res: Response): Promise<void
       name,
       displayName,
       phone,
-      gender: app.gender || 'Male',
+      whatsappNumber,
+      avatarUrl,
+      profilePhoto: avatarUrl,
+      dob,
+      gender: app.gender || '',
       experience,
       city: app.city || '',
+      district: app.district || '',
       state: app.state || '',
       country: app.country || 'India',
       pincode: app.pincode || '',
       specializations,
       languages,
       consultationCategories,
-      primarySpecialization: app.primarySpecialization || specializations[0] || 'Vedic',
-      primaryLanguage: app.primaryLanguage || languages[0] || 'Hindi',
+      primarySpecialization: app.primarySpecialization || specializations[0] || '',
+      primaryLanguage: app.primaryLanguage || languages[0] || '',
       learningBackground: app.learningBackground || '',
+      guruInstitute: app.guruInstitute || '',
+      educationQualification: app.educationQualification || '',
+      workedOnOtherPlatform: Boolean(app.workedOnOtherPlatform),
+      platformName: app.platformName || '',
+      certificateName,
+      certificateUrl,
+      idDocumentName,
+      idDocumentUrl,
+      idDocumentBackName,
+      idDocumentBackUrl,
+      aadhaarFrontUrl,
+      aadhaarBackUrl,
       bio: app.bio || '',
       idType: app.idType || 'Aadhaar Card',
       idNumber: app.idNumber || '',
-      idProofUploaded: true,
+      idProofUploaded: Boolean(idDocumentUrl || app.idProofUploaded),
       payoutUpiId: app.upiId || app.payoutUpiId || '',
       bankAccountNumber: app.bankAccountNumber || '',
       bankIfscCode: app.bankIfscCode || '',
       accountHolder: app.accountHolder || name,
+      selectedSlots: Array.isArray(app.selectedSlots) ? app.selectedSlots : [],
+      maxHoursPerDay: app.maxHoursPerDay || '',
       pricing,
       isVerified: false,
       isOnline: false,
@@ -351,82 +666,104 @@ export async function applyAstrologer(req: Request, res: Response): Promise<void
       status: 'submitted',
       createdAt: new Date(),
     };
-    inMemoryAstrologerAccounts.set(email, fallbackAccount);
+
+    const memKey = phone || email || fallbackAccount._id;
+    inMemoryAstrologerAccounts.set(memKey, fallbackAccount);
 
     let createdAccount: any = null;
     let createdAstrologer: any = null;
 
     if (mongoose.connection.readyState === 1) {
       try {
+        const queryFilter: any = phone ? { phone } : (email ? { email } : { name });
         createdAccount = await AstrologerAccount.findOneAndUpdate(
-        { email },
-        {
-          $set: {
-            email,
-            name,
-            displayName,
-            phone,
-            gender: app.gender || 'Male',
-            experience,
-            city: app.city || '',
-            state: app.state || '',
-            country: app.country || 'India',
-            pincode: app.pincode || '',
-            specializations,
-            languages,
-            consultationCategories,
-            primarySpecialization: app.primarySpecialization || specializations[0] || 'Vedic',
-            primaryLanguage: app.primaryLanguage || languages[0] || 'Hindi',
-            learningBackground: app.learningBackground || '',
-            bio: app.bio || '',
-            idType: app.idType || 'Aadhaar Card',
-            idNumber: app.idNumber || '',
-            idProofUploaded: true,
-            payoutUpiId: app.upiId || app.payoutUpiId || '',
-            bankAccountNumber: app.bankAccountNumber || '',
-            bankIfscCode: app.bankIfscCode || '',
-            accountHolder: app.accountHolder || name,
-            pricing,
-            isVerified: false,
-            isOnline: false,
-            kycStatus: 'Uploaded',
-            status: 'submitted',
+          queryFilter,
+          {
+            $set: {
+              email,
+              name,
+              displayName,
+              phone,
+              whatsappNumber,
+              avatarUrl,
+              profilePhoto: avatarUrl,
+              dob,
+              gender: app.gender || '',
+              experience,
+              city: app.city || '',
+              district: app.district || '',
+              state: app.state || '',
+              country: app.country || 'India',
+              pincode: app.pincode || '',
+              specializations,
+              languages,
+              consultationCategories,
+              primarySpecialization: app.primarySpecialization || specializations[0] || '',
+              primaryLanguage: app.primaryLanguage || languages[0] || '',
+              learningBackground: app.learningBackground || '',
+              guruInstitute: app.guruInstitute || '',
+              educationQualification: app.educationQualification || '',
+              workedOnOtherPlatform: Boolean(app.workedOnOtherPlatform),
+              platformName: app.platformName || '',
+              certificateName,
+              certificateUrl,
+              idDocumentName,
+              idDocumentUrl,
+              idDocumentBackName,
+              idDocumentBackUrl,
+              aadhaarFrontUrl,
+              aadhaarBackUrl,
+              bio: app.bio || '',
+              idType: app.idType || 'Aadhaar Card',
+              idNumber: app.idNumber || '',
+              idProofUploaded: Boolean(idDocumentUrl || app.idProofUploaded),
+              payoutUpiId: app.upiId || app.payoutUpiId || '',
+              bankAccountNumber: app.bankAccountNumber || '',
+              bankIfscCode: app.bankIfscCode || '',
+              accountHolder: app.accountHolder || name,
+              selectedSlots: Array.isArray(app.selectedSlots) ? app.selectedSlots : [],
+              maxHoursPerDay: app.maxHoursPerDay || '',
+              pricing,
+              isVerified: false,
+              isOnline: false,
+              kycStatus: 'Uploaded',
+              status: 'submitted',
+            },
           },
-        },
-        { upsert: true, new: true }
-      ).lean();
+          { upsert: true, new: true }
+        ).lean();
 
-      createdAstrologer = await Astrologer.findOneAndUpdate(
-        { name },
-        {
-          $set: {
-            name,
-            prefix: 'Acharya',
-            type: 'verified',
-            avatarUrl: '/assets/astrologers/verified_acharya.jpg',
-            isVerified: false,
-            isTopRated: false,
-            isOnline: false,
-            skills: specializations,
-            categories: consultationCategories,
-            languages,
-            experienceYears: experience,
-            rating: 5.0,
-            reviewCount: 0,
-            pricePerMin: pricing.chatRate,
-            isFree: false,
-            callEnabled: true,
-            chatEnabled: true,
-            bio: app.bio || 'Vedic astrologer partner awaiting verification.',
-            waitMinutes: 0,
+        createdAstrologer = await Astrologer.findOneAndUpdate(
+          { name },
+          {
+            $set: {
+              name,
+              prefix: 'Acharya',
+              type: 'verified',
+              avatarUrl: avatarUrl || '/assets/astrologers/verified_acharya.jpg',
+              isVerified: false,
+              isTopRated: false,
+              isOnline: false,
+              skills: specializations.length ? specializations : ['Vedic Astrology'],
+              categories: consultationCategories,
+              languages: languages.length ? languages : ['Hindi', 'English'],
+              experienceYears: experience,
+              rating: 5.0,
+              reviewCount: 0,
+              pricePerMin: pricing.chatRate || 21,
+              isFree: false,
+              callEnabled: true,
+              chatEnabled: true,
+              bio: app.bio || 'Vedic astrologer partner awaiting verification.',
+              waitMinutes: 0,
+            },
           },
-        },
-        { upsert: true, new: true }
-      ).lean();
-    } catch (dbErr) {
-      console.warn('Astrologer onboarding DB error fallback:', dbErr);
+          { upsert: true, new: true }
+        ).lean();
+      } catch (dbErr) {
+        console.warn('Astrologer onboarding DB error fallback:', dbErr);
+      }
     }
-  }
 
     sendSuccess(
       res,
@@ -440,5 +777,92 @@ export async function applyAstrologer(req: Request, res: Response): Promise<void
     );
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to submit application');
+  }
+}
+
+export async function getAstrologerApplicationStatus(req: Request, res: Response): Promise<void> {
+  try {
+    const { identifier, email, phone } = req.query;
+    const queryId = String(identifier || email || phone || '').trim();
+
+    if (!queryId) {
+      sendError(res, 400, 'Please provide email or phone to check application status.');
+      return;
+    }
+
+    const cleanPhone = queryId.replace(/[^0-9]/g, '');
+    let account: any = null;
+
+    if (mongoose.connection.readyState === 1) {
+      try {
+        if (cleanPhone.length >= 10) {
+          account = await AstrologerAccount.findOne({
+            $or: [
+              { phone: { $regex: cleanPhone.slice(-10) } },
+              { email: queryId.toLowerCase() },
+            ],
+          }).lean();
+        } else {
+          account = await AstrologerAccount.findOne({
+            email: queryId.toLowerCase(),
+          }).lean();
+        }
+      } catch {
+        account = null;
+      }
+    }
+
+    if (!account) {
+      for (const val of inMemoryAstrologerAccounts.values()) {
+        const p = val.phone ? String(val.phone).replace(/[^0-9]/g, '') : '';
+        if (
+          (cleanPhone && p.includes(cleanPhone.slice(-10))) ||
+          (val.email && val.email.toLowerCase() === queryId.toLowerCase())
+        ) {
+          account = val;
+          break;
+        }
+      }
+    }
+
+    if (!account) {
+      sendError(res, 404, 'No application found for this mobile number or email.');
+      return;
+    }
+
+    let statusCategory: 'approved' | 'rejected' | 'pending' = 'pending';
+    if (
+      account.status === 'rejected' ||
+      account.status === 'suspended' ||
+      account.kycStatus === 'Rejected'
+    ) {
+      statusCategory = 'rejected';
+    } else if (account.status === 'approved' && account.isVerified !== false) {
+      statusCategory = 'approved';
+    } else {
+      statusCategory = 'pending';
+    }
+
+    sendSuccess(res, 200, 'Application status retrieved', {
+      status: statusCategory,
+      rawStatus: account.status || 'submitted',
+      isVerified: statusCategory === 'approved',
+      name: account.name,
+      displayName: account.displayName || account.name,
+      email: account.email,
+      phone: account.phone,
+      avatarUrl: account.avatarUrl || account.profilePhoto || '',
+      profilePhoto: account.profilePhoto || account.avatarUrl || '',
+      idType: account.idType || 'Aadhaar Card',
+      idNumber: account.idNumber || '',
+      idProofUploaded: Boolean(account.idProofUploaded),
+      idDocumentUrl: account.idDocumentUrl || '',
+      idDocumentName: account.idDocumentName || '',
+      certificateUrl: account.certificateUrl || '',
+      certificateName: account.certificateName || '',
+      appliedAt: account.createdAt || new Date(),
+    });
+  } catch (error: any) {
+    sendError(res, 500, error.message || 'Failed to check status');
   }
 }

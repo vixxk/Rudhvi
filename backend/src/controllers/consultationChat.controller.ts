@@ -1,56 +1,304 @@
 import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { ConsultationSession, IConsultationSession } from '../models/consultationChat.model';
+import UserProfile from '../models/userProfile.model';
+import { Kundli } from '../models/kundli.model';
+import WalletTransaction from '../models/walletTransaction.model';
+import Notification from '../models/notification.model';
+import AstrologerAccount from '../models/astrologerAccount.model';
 import { sendSuccess, sendError } from '../utils/apiResponse';
+import sseService from '../services/sseService';
 
 export const inMemoryConsultations = new Map<string, any>();
 
-// Seed a sample active consultation for immediate live testing between Priya S. and Acharya Arjun
-const demoConsultationId = 'CHAT-10482';
-inMemoryConsultations.set(demoConsultationId, {
-  consultationId: demoConsultationId,
-  userId: 'user_priya_s',
-  userName: 'Priya S.',
-  astrologerId: 'astro_partner_arjun',
-  astrologerName: 'Acharya Arjun',
-  astrologerAvatar: '/assets/astrologers/verified_acharya.jpg',
-  channel: 'chat',
-  status: 'active',
-  ratePerMin: 25,
-  messages: [
-    {
-      id: 'msg-1',
-      senderId: 'astro_partner_arjun',
-      senderRole: 'astrologer',
-      senderName: 'Acharya Arjun',
-      text: 'Namaste Priya ji 🙏 I have analyzed your Janam Kundli and Dasha transitions. You are currently in an auspicious Jupiter sub-period.',
-      time: '04:28 PM',
-      timestamp: new Date(Date.now() - 1000 * 60 * 10),
-    },
-    {
-      id: 'msg-2',
-      senderId: 'user_priya_s',
-      senderRole: 'user',
-      senderName: 'Priya S.',
-      text: 'Namaste Acharya ji. I wanted to understand if this is a favorable time for starting my new venture.',
-      time: '04:30 PM',
-      timestamp: new Date(Date.now() - 1000 * 60 * 8),
-    },
-    {
-      id: 'msg-3',
-      senderId: 'astro_partner_arjun',
-      senderRole: 'astrologer',
-      senderName: 'Acharya Arjun',
-      text: 'Yes! The 10th house is well supported. The period after next Shukla Paksha (bright fortnight) is particularly blessed for sacred beginnings.',
-      time: '04:31 PM',
-      timestamp: new Date(Date.now() - 1000 * 60 * 6),
-    },
-  ],
-  startedAt: new Date(Date.now() - 1000 * 60 * 15),
-  totalMinutes: 15,
-  totalBilled: 375,
-  createdAt: new Date(),
-});
+// Seed sample consultations (Chats, Audio Calls, Video Calls) with realistic conversation transcripts
+const seedConsultationsList = [
+  {
+    consultationId: 'CHAT-10482',
+    userId: 'user_priya_s',
+    userName: 'Priya Sharma',
+    userAvatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80',
+    astrologerId: 'astro_partner_arjun',
+    astrologerName: 'Acharya Arjun',
+    astrologerAvatar: '/assets/astrologers/verified_acharya.jpg',
+    channel: 'chat',
+    status: 'active',
+    ratePerMin: 25,
+    topic: 'Career Transition & Jupiter Sub-period Guidance',
+    messages: [
+      {
+        id: 'msg-1',
+        senderId: 'astro_partner_arjun',
+        senderRole: 'astrologer',
+        senderName: 'Acharya Arjun',
+        text: 'Namaste Priya ji 🙏 I have analyzed your Janam Kundli and Dasha transitions. You are currently in an auspicious Jupiter sub-period.',
+        time: '04:28 PM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 10),
+      },
+      {
+        id: 'msg-2',
+        senderId: 'user_priya_s',
+        senderRole: 'user',
+        senderName: 'Priya Sharma',
+        text: 'Namaste Acharya ji. I wanted to understand if this is a favorable time for starting my new venture.',
+        time: '04:30 PM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 8),
+      },
+      {
+        id: 'msg-3',
+        senderId: 'astro_partner_arjun',
+        senderRole: 'astrologer',
+        senderName: 'Acharya Arjun',
+        text: 'Yes! The 10th house is well supported. The period after next Shukla Paksha (bright fortnight) is particularly blessed for sacred beginnings.',
+        time: '04:31 PM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 6),
+      },
+      {
+        id: 'msg-4',
+        senderId: 'user_priya_s',
+        senderRole: 'user',
+        senderName: 'Priya Sharma',
+        text: 'Should I also wear a Yellow Sapphire (Pukhraj)?',
+        time: '04:33 PM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 4),
+      },
+      {
+        id: 'msg-5',
+        senderId: 'astro_partner_arjun',
+        senderRole: 'astrologer',
+        senderName: 'Acharya Arjun',
+        text: 'Before gemstones, perform a simple Brihaspati stotra every Thursday morning. A 5-carat natural yellow sapphire energized with Guru mantra will indeed amplify your decision clarity.',
+        time: '04:35 PM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 2),
+      },
+    ],
+    startedAt: new Date(Date.now() - 1000 * 60 * 15),
+    totalMinutes: 15,
+    totalBilled: 375,
+    createdAt: new Date(Date.now() - 1000 * 60 * 15),
+  },
+  {
+    consultationId: 'CALL-48192',
+    userId: 'user_rajesh_k',
+    userName: 'Rajesh Kumar',
+    userAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
+    astrologerId: 'astro_partner_ravi',
+    astrologerName: 'Pt. Ravi Gupta',
+    astrologerAvatar: '/assets/astrologers/mentor_hero.jpg',
+    channel: 'audio',
+    status: 'completed',
+    ratePerMin: 50,
+    topic: 'Career Promotion & Rahu Mahadasha Shanti',
+    messages: [
+      {
+        id: 'msg-call-1',
+        senderId: 'system',
+        senderRole: 'astrologer',
+        senderName: 'Agora Voice Server',
+        text: 'Audio call connected via Agora RTC Channel: rudhvi_call_48192 (Codec Opus 48kHz, Low Latency HD).',
+        time: '02:15 PM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 120),
+      },
+      {
+        id: 'msg-call-2',
+        senderId: 'astro_partner_ravi',
+        senderRole: 'astrologer',
+        senderName: 'Pt. Ravi Gupta',
+        text: 'Devotee confirmed birth time 06:45 AM Varanasi. Rahu is posited in the 11th house; recommended Rahu beeja mantra for 40 days.',
+        time: '02:25 PM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 110),
+      },
+      {
+        id: 'msg-call-3',
+        senderId: 'user_rajesh_k',
+        senderRole: 'user',
+        senderName: 'Rajesh Kumar',
+        text: 'Thank you Pandit ji for the clear remedy and guidance.',
+        time: '02:37 PM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 98),
+      },
+    ],
+    startedAt: new Date(Date.now() - 1000 * 60 * 120),
+    endedAt: new Date(Date.now() - 1000 * 60 * 98),
+    totalMinutes: 22,
+    totalBilled: 1100,
+    createdAt: new Date(Date.now() - 1000 * 60 * 120),
+  },
+  {
+    consultationId: 'VID-29104',
+    userId: 'user_sunita_v',
+    userName: 'Sunita Verma',
+    userAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
+    astrologerId: 'astro_partner_nandita',
+    astrologerName: 'Jyotish Nandita',
+    astrologerAvatar: '/assets/astrologers/ai_guru.jpg',
+    channel: 'video',
+    status: 'completed',
+    ratePerMin: 18,
+    topic: 'Kundli Milan (Ashtakoot Guna 28/36) & Manglik Remedy',
+    messages: [
+      {
+        id: 'msg-vid-1',
+        senderId: 'system',
+        senderRole: 'astrologer',
+        senderName: 'Agora Video Server',
+        text: 'Live video call initiated with 720p HD streaming. Channel: rudhvi_vid_29104.',
+        time: '11:00 AM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 240),
+      },
+      {
+        id: 'msg-vid-2',
+        senderId: 'astro_partner_nandita',
+        senderRole: 'astrologer',
+        senderName: 'Jyotish Nandita',
+        text: 'Screen sharing kundli wheel showing 28 out of 36 Gunas matched. Both charts show high mental compatibility (Maitri 5/5).',
+        time: '11:15 AM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 225),
+      },
+      {
+        id: 'msg-vid-3',
+        senderId: 'user_sunita_v',
+        senderRole: 'user',
+        senderName: 'Sunita Verma',
+        text: 'Understood. We will schedule the Kumbh Vivah ritual before the wedding dates.',
+        time: '11:32 AM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 208),
+      },
+    ],
+    startedAt: new Date(Date.now() - 1000 * 60 * 240),
+    endedAt: new Date(Date.now() - 1000 * 60 * 205),
+    totalMinutes: 35,
+    totalBilled: 630,
+    createdAt: new Date(Date.now() - 1000 * 60 * 240),
+  },
+  {
+    consultationId: 'CHAT-28190',
+    userId: 'user_amit_j',
+    userName: 'Amit Joshi',
+    userAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&q=80',
+    astrologerId: 'astro_partner_arya',
+    astrologerName: 'Arya Sharma',
+    astrologerAvatar: '/assets/astrologers/mentor_hero.jpg',
+    channel: 'chat',
+    status: 'completed',
+    ratePerMin: 25,
+    topic: 'Tarot 3-Card Spread for Relocation & Investment',
+    messages: [
+      {
+        id: 'msg-aj-1',
+        senderId: 'user_amit_j',
+        senderRole: 'user',
+        senderName: 'Amit Joshi',
+        text: 'Pranam Arya ji, should I proceed with buying property in Bangalore this quarter?',
+        time: '01:10 PM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 180),
+      },
+      {
+        id: 'msg-aj-2',
+        senderId: 'astro_partner_arya',
+        senderRole: 'astrologer',
+        senderName: 'Arya Sharma',
+        text: 'Card drawn: The Empress & 4 of Pentacles. Financial stability is very strong, but do not rush the registry before Diwali.',
+        time: '01:14 PM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 176),
+      },
+      {
+        id: 'msg-aj-3',
+        senderId: 'user_amit_j',
+        senderRole: 'user',
+        senderName: 'Amit Joshi',
+        text: 'Noted with thanks. I will delay the final paperwork until auspicious dates in Kartik month.',
+        time: '01:25 PM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 165),
+      },
+    ],
+    startedAt: new Date(Date.now() - 1000 * 60 * 180),
+    endedAt: new Date(Date.now() - 1000 * 60 * 162),
+    totalMinutes: 18,
+    totalBilled: 450,
+    createdAt: new Date(Date.now() - 1000 * 60 * 180),
+  },
+  {
+    consultationId: 'CALL-59218',
+    userId: 'user_vikram_s',
+    userName: 'Vikram Singh',
+    userAvatar: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?auto=format&fit=crop&w=200&q=80',
+    astrologerId: 'astro_partner_somesh',
+    astrologerName: 'Acharya Somesh',
+    astrologerAvatar: '/assets/astrologers/verified_acharya.jpg',
+    channel: 'audio',
+    status: 'completed',
+    ratePerMin: 20,
+    topic: 'Vastu Direction & Griha Pravesh Auspicious Muhurat',
+    messages: [
+      {
+        id: 'msg-call-s1',
+        senderId: 'system',
+        senderRole: 'astrologer',
+        senderName: 'Agora Voice Server',
+        text: 'Agora audio connection established with low jitter (12ms). Channel: rudhvi_call_59218.',
+        time: '09:30 AM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 360),
+      },
+      {
+        id: 'msg-call-s2',
+        senderId: 'astro_partner_somesh',
+        senderRole: 'astrologer',
+        senderName: 'Acharya Somesh',
+        text: 'Calculated favorable Abhijit Muhurat on Shukla Panchami between 11:42 AM to 12:30 PM. North-East entrance purified with Ganga jal.',
+        time: '09:40 AM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 350),
+      },
+    ],
+    startedAt: new Date(Date.now() - 1000 * 60 * 360),
+    endedAt: new Date(Date.now() - 1000 * 60 * 348),
+    totalMinutes: 12,
+    totalBilled: 240,
+    createdAt: new Date(Date.now() - 1000 * 60 * 360),
+  },
+  {
+    consultationId: 'VID-31094',
+    userId: 'user_deepa_n',
+    userName: 'Deepa Nair',
+    userAvatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&q=80',
+    astrologerId: 'astro_partner_nisha',
+    astrologerName: 'Nisha Kapoor',
+    astrologerAvatar: '/assets/astrologers/verified_acharya.jpg',
+    channel: 'video',
+    status: 'completed',
+    ratePerMin: 60,
+    topic: 'Chaldean Numerology & Business Brand Spelling Analysis',
+    messages: [
+      {
+        id: 'msg-vid-n1',
+        senderId: 'system',
+        senderRole: 'astrologer',
+        senderName: 'Agora Video Server',
+        text: 'Live video call initiated with 1080p stream. Channel: rudhvi_vid_31094.',
+        time: '03:00 PM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 420),
+      },
+      {
+        id: 'msg-vid-n2',
+        senderId: 'astro_partner_nisha',
+        senderRole: 'astrologer',
+        senderName: 'Nisha Kapoor',
+        text: 'Name compound analyzed: current vibration is 28 (struggle). Adding one letter raises the vibration to compound 37 (luck and success).',
+        time: '03:18 PM',
+        timestamp: new Date(Date.now() - 1000 * 60 * 402),
+      },
+    ],
+    startedAt: new Date(Date.now() - 1000 * 60 * 420),
+    endedAt: new Date(Date.now() - 1000 * 60 * 392),
+    totalMinutes: 28,
+    totalBilled: 1680,
+    createdAt: new Date(Date.now() - 1000 * 60 * 420),
+  },
+];
+
+for (const consult of seedConsultationsList) {
+  inMemoryConsultations.set(consult.consultationId, consult);
+}
 
 export async function startOrGetConsultation(req: Request, res: Response): Promise<void> {
   try {
@@ -78,13 +326,88 @@ export async function startOrGetConsultation(req: Request, res: Response): Promi
     }
 
     if (!session) {
+      // Resolve authoritative rate and avatar set by the astrologer for this channel
+      let resolvedRate = Number(ratePerMin) || (channel === 'video' ? 50 : channel === 'audio' ? 35 : 25);
+      let resolvedAstroAvatar = '/assets/astrologers/verified_acharya.jpg';
+      if (mongoose.connection.readyState === 1) {
+        try {
+          const isObjId = astrologerId && String(astrologerId).match(/^[0-9a-fA-F]{24}$/);
+          const astroAcc = await AstrologerAccount.findOne({
+            $or: [
+              ...(isObjId ? [{ _id: astrologerId }] : []),
+              ...(astrologerName ? [{ name: new RegExp(`^${astrologerName}$`, 'i') }, { displayName: new RegExp(`^${astrologerName}$`, 'i') }] : []),
+            ],
+          }).lean();
+          if (astroAcc?.profilePhoto || astroAcc?.avatarUrl) {
+            resolvedAstroAvatar = astroAcc.profilePhoto || astroAcc.avatarUrl || resolvedAstroAvatar;
+          }
+          if (astroAcc?.pricing) {
+            const channelPrice =
+              channel === 'video'
+                ? astroAcc.pricing.videoRate
+                : channel === 'audio'
+                ? astroAcc.pricing.callRate
+                : astroAcc.pricing.chatRate;
+            if (Number(channelPrice) > 0) {
+              resolvedRate = Number(channelPrice);
+            }
+          }
+        } catch {}
+      }
+
+      const minCredits = resolvedRate;
+
+      // Devotee profile verification & completeness check
+      let devoteeProfile: any = null;
+      if (mongoose.connection.readyState === 1 && userId) {
+        try {
+          devoteeProfile = await UserProfile.findOne({ userId }).lean();
+        } catch {}
+      }
+
+      const hasFullName = Boolean(devoteeProfile?.fullName && devoteeProfile.fullName.trim());
+      const hasGender = Boolean(devoteeProfile?.gender && devoteeProfile.gender.trim());
+      const hasDob = Boolean(devoteeProfile?.dateOfBirth && devoteeProfile.dateOfBirth.trim());
+      const hasBirthTime = Boolean(devoteeProfile?.birthTime && devoteeProfile.birthTime.trim());
+      const hasBirthCity = Boolean(devoteeProfile?.birthPlace?.city && devoteeProfile.birthPlace.city.trim());
+
+      if (!hasFullName || !hasGender || !hasDob || !hasBirthTime || !hasBirthCity) {
+        sendError(
+          res,
+          422,
+          'Please complete your profile details (Full Name, Gender, Date of Birth, Birth Time, and Birth Place) before starting a consultation so the astrologer can prepare your Janam Kundli.',
+          {
+            code: 'PROFILE_INCOMPLETE',
+            missing: {
+              fullName: !hasFullName,
+              gender: !hasGender,
+              dateOfBirth: !hasDob,
+              birthTime: !hasBirthTime,
+              birthPlaceCity: !hasBirthCity,
+            },
+          }
+        );
+        return;
+      }
+
+      // Devotee credit balance pre-check (Mingo credit logic)
+      if (devoteeProfile && (devoteeProfile.walletBalance || 0) < minCredits) {
+        sendError(
+          res,
+          402,
+          `Insufficient credits (${devoteeProfile.walletBalance || 0} credits available). Minimum ${minCredits} credits required to start this consultation. Please recharge.`,
+          { minCreditsRequired: minCredits, currentCredits: devoteeProfile.walletBalance || 0 }
+        );
+        return;
+      }
+
       const consultationId = 'CHAT-' + Math.floor(10000 + Math.random() * 90000);
-      const initialGreeting = {
-        id: 'msg_' + Date.now(),
-        senderId: astrologerId,
-        senderRole: 'astrologer' as const,
-        senderName: astrologerName,
-        text: `Namaste ${userName} 🙏\nI am ${astrologerName}. I have your planetary details in front of me. What sacred question or guidance would you like to explore today?`,
+      const initialNotice = {
+        id: 'sys_' + Date.now(),
+        senderId: 'system',
+        senderRole: 'system' as any,
+        senderName: 'System',
+        text: `Consultation session connected with ${astrologerName}. Ask your question below — timer and billing will begin once ${astrologerName} sends the first reply.`,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         timestamp: new Date(),
       };
@@ -92,17 +415,20 @@ export async function startOrGetConsultation(req: Request, res: Response): Promi
       const newSessionPayload = {
         consultationId,
         userId,
-        userName,
+        userName: devoteeProfile.fullName || userName,
+        userAvatar: devoteeProfile.avatarUrl || '',
+        devoteeDetails: devoteeProfile,
         astrologerId,
         astrologerName,
-        astrologerAvatar: '/assets/astrologers/verified_acharya.jpg',
+        astrologerAvatar: resolvedAstroAvatar,
         channel,
         status: 'active',
-        ratePerMin: Number(ratePerMin) || 25,
-        messages: [initialGreeting],
+        ratePerMin: resolvedRate,
+        messages: [initialNotice],
         startedAt: new Date(),
-        totalMinutes: 1,
-        totalBilled: Number(ratePerMin) || 25,
+        totalMinutes: 0,
+        totalBilled: 0,
+        astrologerRepliedAt: undefined,
         createdAt: new Date(),
       };
 
@@ -122,6 +448,365 @@ export async function startOrGetConsultation(req: Request, res: Response): Promi
     sendSuccess(res, 200, 'Consultation chat session active', session);
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to start consultation session');
+  }
+}
+
+export async function requestConsultation(req: Request, res: Response): Promise<void> {
+  try {
+    const {
+      userId = 'default_user',
+      userName = 'Devotee',
+      userAvatar = '',
+      astrologerId = 'astro_partner_default',
+      astrologerName = 'Acharya Arjun',
+      astrologerAvatar = '/assets/astrologers/verified_acharya.jpg',
+      channel = 'chat',
+      ratePerMin = 25,
+      topic = 'General Janam Kundli Guidance',
+    } = req.body;
+
+    const rate = Number(ratePerMin) || 25;
+
+    // Devotee profile verification & completeness check
+    let devoteeProfile: any = null;
+    if (mongoose.connection.readyState === 1 && userId) {
+      try {
+        devoteeProfile = await UserProfile.findOne({ userId }).lean();
+      } catch {}
+    }
+
+    const hasFullName = Boolean(devoteeProfile?.fullName && devoteeProfile.fullName.trim());
+    const hasGender = Boolean(devoteeProfile?.gender && devoteeProfile.gender.trim());
+    const hasDob = Boolean(devoteeProfile?.dateOfBirth && devoteeProfile.dateOfBirth.trim());
+    const hasBirthTime = Boolean(devoteeProfile?.birthTime && devoteeProfile.birthTime.trim());
+    const hasBirthCity = Boolean(devoteeProfile?.birthPlace?.city && devoteeProfile.birthPlace.city.trim());
+
+    if (!hasFullName || !hasGender || !hasDob || !hasBirthTime || !hasBirthCity) {
+      sendError(
+        res,
+        422,
+        'Please complete your profile details (Full Name, Gender, Date of Birth, Birth Time, and Birth Place) before starting a consultation so the astrologer can prepare your Janam Kundli.',
+        {
+          code: 'PROFILE_INCOMPLETE',
+          missing: {
+            fullName: !hasFullName,
+            gender: !hasGender,
+            dateOfBirth: !hasDob,
+            birthTime: !hasBirthTime,
+            birthPlaceCity: !hasBirthCity,
+          },
+        }
+      );
+      return;
+    }
+
+    // Devotee credit balance pre-check (Mingo credit logic)
+    if (devoteeProfile && (devoteeProfile.walletBalance || 0) < rate) {
+      sendError(
+        res,
+        402,
+        `Insufficient credits (${devoteeProfile.walletBalance || 0} credits available). Minimum ${rate} credits required to request consultation. Please recharge.`,
+        { minCreditsRequired: rate, currentCredits: devoteeProfile.walletBalance || 0 }
+      );
+      return;
+    }
+
+    const consultationId = 'REQ-' + Math.floor(10000 + Math.random() * 90000);
+    const initialMessage = {
+      id: 'msg_' + Date.now(),
+      senderId: userId,
+      senderRole: 'user' as const,
+      senderName: devoteeProfile.fullName || userName,
+      text: `Namaste Acharya ji 🙏\nI have requested a ${channel} consultation on "${topic}". Please accept to begin.`,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      timestamp: new Date(),
+    };
+
+    const newSessionPayload = {
+      consultationId,
+      userId,
+      userName: devoteeProfile.fullName || userName,
+      userAvatar: devoteeProfile.avatarUrl || userAvatar,
+      devoteeDetails: devoteeProfile,
+      astrologerId,
+      astrologerName,
+      astrologerAvatar,
+      channel,
+      status: 'pending',
+      topic,
+      ratePerMin: rate,
+      messages: [initialMessage],
+      startedAt: undefined,
+      totalMinutes: 0,
+      totalBilled: 0,
+      createdAt: new Date(),
+    };
+
+    let session: any = null;
+    if (mongoose.connection.readyState === 1) {
+      try {
+        session = await ConsultationSession.create(newSessionPayload);
+        // Dispatch in-app notification to astrologer
+        await Notification.create({
+          userId: astrologerId,
+          title: `New Consultation Request 🌟`,
+          message: `${userName} has requested a ${channel} consultation on: "${topic}" (₹${rate}/min).`,
+          type: 'consultation',
+          isRead: false,
+          actionRoute: 'astrologer_dashboard',
+          iconName: 'chatbubble-ellipses-outline',
+          iconColor: '#D4AF37',
+        }).catch(() => null);
+      } catch {}
+    }
+
+    if (!session) {
+      session = newSessionPayload;
+    }
+
+    inMemoryConsultations.set(consultationId, session);
+
+    // Notify astrologer in real time via SSE
+    sseService.notifyUser(astrologerId, {
+      type: 'incoming_request',
+      consultationId,
+      userName,
+      channel,
+      topic,
+      ratePerMin: rate,
+    }).catch(() => null);
+
+    sendSuccess(res, 201, 'Consultation request sent to astrologer', session);
+  } catch (error: any) {
+    sendError(res, 500, error.message || 'Failed to submit consultation request');
+  }
+}
+
+export async function scheduleConsultation(req: Request, res: Response): Promise<void> {
+  try {
+    const {
+      userId = 'default_user',
+      userName = 'Devotee',
+      userAvatar = '',
+      astrologerId = 'astro_partner_default',
+      astrologerName = 'Acharya Arjun',
+      astrologerAvatar = '/assets/astrologers/verified_acharya.jpg',
+      channel = 'chat',
+      ratePerMin = 25,
+      topic = 'Janam Kundli & Planetary Guidance',
+      scheduledDate,
+      scheduledTimeSlot,
+    } = req.body;
+
+    // Devotee profile verification
+    let devoteeProfile: any = null;
+    if (mongoose.connection.readyState === 1 && userId) {
+      try {
+        devoteeProfile = await UserProfile.findOne({ userId }).lean();
+      } catch {}
+    }
+
+    const hasFullName = Boolean(devoteeProfile?.fullName && devoteeProfile.fullName.trim());
+    const hasGender = Boolean(devoteeProfile?.gender && devoteeProfile.gender.trim());
+    const hasDob = Boolean(devoteeProfile?.dateOfBirth && devoteeProfile.dateOfBirth.trim());
+    const hasBirthTime = Boolean(devoteeProfile?.birthTime && devoteeProfile.birthTime.trim());
+    const hasBirthCity = Boolean(devoteeProfile?.birthPlace?.city && devoteeProfile.birthPlace.city.trim());
+
+    if (!hasFullName || !hasGender || !hasDob || !hasBirthTime || !hasBirthCity) {
+      sendError(
+        res,
+        422,
+        'Please complete your profile details (Full Name, Gender, Date of Birth, Birth Time, and Birth Place) before scheduling a consultation so the astrologer can prepare your Janam Kundli.',
+        {
+          code: 'PROFILE_INCOMPLETE',
+          missing: {
+            fullName: !hasFullName,
+            gender: !hasGender,
+            dateOfBirth: !hasDob,
+            birthTime: !hasBirthTime,
+            birthPlaceCity: !hasBirthCity,
+          },
+        }
+      );
+      return;
+    }
+
+    const consultationId = 'SCHED-' + Math.floor(10000 + Math.random() * 90000);
+    const scheduledPayload = {
+      consultationId,
+      userId,
+      userName: devoteeProfile.fullName || userName,
+      userAvatar: devoteeProfile.avatarUrl || userAvatar,
+      devoteeDetails: devoteeProfile,
+      astrologerId,
+      astrologerName,
+      astrologerAvatar,
+      channel,
+      status: 'scheduled' as const,
+      topic,
+      ratePerMin: Number(ratePerMin) || 25,
+      scheduledDate: scheduledDate || new Date().toISOString().split('T')[0],
+      scheduledTimeSlot: scheduledTimeSlot || '10:00 AM - 10:30 AM',
+      scheduledFor: new Date(),
+      messages: [
+        {
+          id: 'msg_' + Date.now(),
+          senderId: 'system',
+          senderRole: 'astrologer' as const,
+          senderName: 'System',
+          text: `Sacred ${channel} consultation successfully scheduled for ${scheduledDate || 'selected date'} at ${scheduledTimeSlot || 'selected slot'}.`,
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          timestamp: new Date(),
+        },
+      ],
+      startedAt: undefined,
+      totalMinutes: 0,
+      totalBilled: 0,
+      createdAt: new Date(),
+    };
+
+    let session: any = null;
+    if (mongoose.connection.readyState === 1) {
+      try {
+        session = await ConsultationSession.create(scheduledPayload);
+        // Create in-app notification for astrologer
+        await Notification.create({
+          notificationId: 'notif_' + Date.now(),
+          userId: astrologerId,
+          title: `Scheduled Consultation: ${userName} 📅`,
+          message: `${userName} scheduled a ${channel} consultation on ${scheduledDate || 'upcoming date'} (${scheduledTimeSlot || 'time slot'}).`,
+          type: 'consultation',
+          isRead: false,
+          actionRoute: 'astrologer_dashboard',
+          iconName: 'calendar-outline',
+          iconColor: '#D4AF37',
+        }).catch(() => null);
+      } catch {}
+    }
+
+    if (!session) {
+      session = scheduledPayload;
+    }
+    inMemoryConsultations.set(consultationId, session);
+
+    sseService.notifyUser(astrologerId, {
+      type: 'scheduled_consultation',
+      consultationId,
+      userName,
+      scheduledDate,
+      scheduledTimeSlot,
+    }).catch(() => null);
+
+    sendSuccess(res, 201, 'Consultation session scheduled successfully', session);
+  } catch (error: any) {
+    sendError(res, 500, error.message || 'Failed to schedule consultation');
+  }
+}
+
+export async function respondToConsultation(req: Request, res: Response): Promise<void> {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : (req.params.id || '');
+    const { decision, reason = '' } = req.body; // 'accepted' | 'rejected'
+
+    if (!['accepted', 'rejected'].includes(decision)) {
+      sendError(res, 400, 'Invalid decision. Must be "accepted" or "rejected"');
+      return;
+    }
+
+    let session: any = null;
+    if (mongoose.connection.readyState === 1) {
+      try {
+        session = await ConsultationSession.findOne({
+          $or: [{ consultationId: id }, { _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }],
+        });
+      } catch {}
+    }
+
+    if (!session) {
+      session = inMemoryConsultations.get(id);
+      if (!session) {
+        for (const val of inMemoryConsultations.values()) {
+          if (val.consultationId === id) {
+            session = val;
+            break;
+          }
+        }
+      }
+    }
+
+    if (!session) {
+      sendError(res, 404, 'Consultation session not found');
+      return;
+    }
+
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    if (decision === 'accepted') {
+      session.status = 'active';
+      session.startedAt = now;
+
+      const welcomeMsg = {
+        id: 'msg_' + Date.now(),
+        senderId: session.astrologerId,
+        senderRole: 'astrologer' as const,
+        senderName: session.astrologerName,
+        text: `Namaste ${session.userName} 🙏\nI have accepted your consultation on "${session.topic || 'Vedic Guidance'}". Your chart is open in front of me. How may I guide you?`,
+        time: timeStr,
+        timestamp: now,
+      };
+
+      if (!session.messages) session.messages = [];
+      session.messages.push(welcomeMsg);
+
+      if (mongoose.connection.readyState === 1) {
+        await Notification.create({
+          userId: session.userId,
+          title: `Consultation Accepted! 🌟`,
+          message: `${session.astrologerName} has accepted your request. Your live consultation is now active.`,
+          type: 'consultation',
+          isRead: false,
+          actionRoute: 'consultation_chat',
+          iconName: 'chatbubbles-outline',
+          iconColor: '#2E7D32',
+        }).catch(() => null);
+      }
+    } else {
+      session.status = 'rejected';
+      session.rejectionReason = reason || 'Acharya is currently occupied in rituals. Please try again shortly.';
+      session.endedAt = now;
+
+      if (mongoose.connection.readyState === 1) {
+        await Notification.create({
+          userId: session.userId,
+          title: `Consultation Declined`,
+          message: `${session.astrologerName} was unable to accept your request at this time: ${session.rejectionReason}`,
+          type: 'consultation',
+          isRead: false,
+          actionRoute: 'verified_astrologers',
+          iconName: 'close-circle-outline',
+          iconColor: '#C62828',
+        }).catch(() => null);
+      }
+    }
+
+    if (session.save) {
+      await session.save().catch(() => null);
+    }
+    inMemoryConsultations.set(session.consultationId, session);
+
+    // Real-time SSE alert to devotee
+    sseService.notifyUser(session.userId, {
+      type: 'consultation_response',
+      decision,
+      consultationId: session.consultationId,
+      astrologerName: session.astrologerName,
+      channel: session.channel,
+    }).catch(() => null);
+
+    sendSuccess(res, 200, `Consultation ${decision} successfully`, session);
+  } catch (error: any) {
+    sendError(res, 500, error.message || 'Failed to update consultation response');
   }
 }
 
@@ -157,6 +842,23 @@ export async function getConsultationById(req: Request, res: Response): Promise<
       return;
     }
 
+    session = { ...session };
+    if (session.userId) {
+      try {
+        if (mongoose.connection.readyState === 1) {
+          const userProfile = await UserProfile.findOne({ userId: session.userId }).lean();
+          if (userProfile) {
+            session.userAvatar = session.userAvatar || userProfile.avatarUrl || '';
+            session.devoteeDetails = userProfile;
+          }
+          const kundli = await Kundli.findOne({ userId: session.userId }).lean();
+          if (kundli) {
+            session.devoteeKundli = kundli;
+          }
+        }
+      } catch {}
+    }
+
     sendSuccess(res, 200, 'Consultation details retrieved', session);
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to fetch consultation');
@@ -166,10 +868,10 @@ export async function getConsultationById(req: Request, res: Response): Promise<
 export async function sendMessage(req: Request, res: Response): Promise<void> {
   try {
     const id = Array.isArray(req.params.id) ? req.params.id[0] : (req.params.id || '');
-    const { senderId, senderRole, senderName, text } = req.body;
+    const { senderId, senderRole, senderName, text, imageUrl } = req.body;
 
-    if (!text || String(text).trim().length === 0) {
-      sendError(res, 400, 'Message text is required');
+    if ((!text || String(text).trim().length === 0) && !imageUrl) {
+      sendError(res, 400, 'Message text or image is required');
       return;
     }
 
@@ -181,20 +883,35 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
       senderId: senderId || 'user_anon',
       senderRole: (senderRole === 'astrologer' ? 'astrologer' : 'user') as 'user' | 'astrologer',
       senderName: senderName || 'Devotee',
-      text: String(text).trim(),
+      text: String(text || '').trim(),
+      imageUrl: imageUrl || '',
       time: timeStr,
       timestamp: now,
+      isRead: false,
     };
 
     let session: any = null;
+
+    const updateDoc: any = { $push: { messages: newMsg } };
+    if (senderRole === 'astrologer') {
+      updateDoc.$setOnInsert = { astrologerRepliedAt: now };
+    }
 
     if (mongoose.connection.readyState === 1) {
       try {
         session = await ConsultationSession.findOneAndUpdate(
           { $or: [{ consultationId: id }, { _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }] },
-          { $push: { messages: newMsg } },
+          updateDoc,
           { new: true }
         ).lean();
+
+        if (session && senderRole === 'astrologer' && !session.astrologerRepliedAt) {
+          session = await ConsultationSession.findOneAndUpdate(
+            { consultationId: session.consultationId },
+            { $set: { astrologerRepliedAt: now } },
+            { new: true }
+          ).lean();
+        }
       } catch {}
     }
 
@@ -212,13 +929,62 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
       if (session) {
         if (!Array.isArray(session.messages)) session.messages = [];
         session.messages.push(newMsg);
+        if (senderRole === 'astrologer' && !session.astrologerRepliedAt) {
+          session.astrologerRepliedAt = now;
+        }
         inMemoryConsultations.set(session.consultationId, session);
       }
     }
 
     if (!session) {
-      sendError(res, 404, 'Consultation session not found');
-      return;
+      // Auto-create session so messages are never dropped
+      const autoSession = {
+        consultationId: id,
+        userId: senderRole === 'user' ? (senderId || 'default_user') : 'default_user',
+        userName: senderRole === 'user' ? (senderName || 'Devotee') : 'Devotee',
+        astrologerId: senderRole === 'astrologer' ? (senderId || 'astro_partner_default') : 'astro_partner_default',
+        astrologerName: senderRole === 'astrologer' ? (senderName || 'Acharya') : 'Acharya Arjun',
+        channel: 'chat' as const,
+        status: 'active' as const,
+        ratePerMin: 25,
+        messages: [newMsg],
+        startedAt: now,
+        totalMinutes: 0,
+        totalBilled: 0,
+        astrologerRepliedAt: senderRole === 'astrologer' ? now : undefined,
+      };
+      if (mongoose.connection.readyState === 1) {
+        try {
+          session = await ConsultationSession.create(autoSession);
+        } catch {}
+      }
+      if (!session) {
+        session = autoSession;
+      }
+      inMemoryConsultations.set(id, session);
+    }
+
+    // Real-time SSE alert to both parties so neither side ever misses a message
+    const notificationPayload = {
+      type: 'new_message',
+      sessionId: session.consultationId,
+      senderId: newMsg.senderId,
+      senderName: newMsg.senderName,
+      senderRole: newMsg.senderRole,
+      text: newMsg.text,
+      imageUrl: newMsg.imageUrl,
+      time: newMsg.time,
+      channel: session.channel,
+    };
+
+    if (session.userId) {
+      sseService.notifyUser(session.userId, notificationPayload).catch(() => null);
+    }
+    if (session.astrologerId) {
+      sseService.notifyUser(session.astrologerId, notificationPayload).catch(() => null);
+    }
+    if (session.astrologerName && session.astrologerName !== session.astrologerId) {
+      sseService.notifyUser(session.astrologerName, notificationPayload).catch(() => null);
     }
 
     sendSuccess(res, 200, 'Message sent successfully', {
@@ -298,27 +1064,463 @@ export async function endConsultation(req: Request, res: Response): Promise<void
 
     if (!session) {
       session = inMemoryConsultations.get(id);
-    }
-
-    if (session) {
-      const start = new Date(session.startedAt || now).getTime();
-      const elapsedMin = Math.max(1, Math.ceil((now.getTime() - start) / (1000 * 60)));
-      const rate = session.ratePerMin || 25;
-      const billed = elapsedMin * rate;
-
-      session.status = 'completed';
-      session.endedAt = now;
-      session.totalMinutes = elapsedMin;
-      session.totalBilled = billed;
-
-      if (session.save) {
-        await session.save().catch(() => null);
+      if (!session) {
+        for (const val of inMemoryConsultations.values()) {
+          if (val.consultationId === id) {
+            session = val;
+            break;
+          }
+        }
       }
-      inMemoryConsultations.set(session.consultationId, session);
     }
 
-    sendSuccess(res, 200, 'Consultation session concluded', session);
+    if (!session) {
+      sendError(res, 404, 'Consultation session not found');
+      return;
+    }
+
+    if (session.status === 'completed') {
+      sendSuccess(res, 200, 'Consultation session was already concluded', session);
+      return;
+    }
+
+    let elapsedMin = 0;
+    let totalSessionCost = 0;
+    const rate = Number(session.ratePerMin) || 25;
+
+    if (session.channel === 'chat') {
+      if (session.astrologerRepliedAt) {
+        const start = new Date(session.astrologerRepliedAt).getTime();
+        const elapsedSec = Math.max(0, Math.floor((now.getTime() - start) / 1000));
+        elapsedMin = elapsedSec > 0 ? Math.max(1, Math.ceil(elapsedSec / 60)) : 1;
+        totalSessionCost = elapsedMin * rate;
+      } else {
+        // Astrologer NEVER replied! 0 minutes, 0 billed.
+        elapsedMin = 0;
+        totalSessionCost = 0;
+      }
+    } else {
+      const start = new Date(session.startedAt || now).getTime();
+      const elapsedSec = Math.max(0, Math.floor((now.getTime() - start) / 1000));
+      elapsedMin = elapsedSec > 0 ? Math.max(1, Math.ceil(elapsedSec / 60)) : 1;
+      totalSessionCost = elapsedMin * rate;
+    }
+
+    // Only bill the remaining unbilled amount (avoid double-billing minutes already deducted via deductConsultationMinute)
+    const alreadyBilled = Math.max(0, Number(session.totalBilled) || 0);
+    const remainingToBill = Math.max(0, totalSessionCost - alreadyBilled);
+    let actualRemainingDebit = remainingToBill;
+
+    session.status = 'completed';
+    session.endedAt = now;
+    session.totalMinutes = elapsedMin;
+
+    // 1. Cut remaining unbilled amount from devotee wallet ONLY if remainingToBill > 0 (never negative)
+    if (remainingToBill > 0 && mongoose.connection.readyState === 1 && session.userId) {
+      try {
+        const currentUser = await UserProfile.findOne({ userId: session.userId }).lean();
+        const availableBal = Math.max(0, Number(currentUser?.walletBalance) || 0);
+        actualRemainingDebit = Math.min(remainingToBill, availableBal);
+
+        if (actualRemainingDebit > 0) {
+          const user = await UserProfile.findOneAndUpdate(
+            { userId: session.userId, walletBalance: { $gte: actualRemainingDebit } },
+            { $inc: { walletBalance: -actualRemainingDebit } },
+            { new: true }
+          );
+
+          const finalBal = Math.max(0, user?.walletBalance ?? (availableBal - actualRemainingDebit));
+          const txId = `TXN_CONSULT_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+          await WalletTransaction.create({
+            transactionId: txId,
+            userId: session.userId,
+            type: 'debit',
+            amount: actualRemainingDebit,
+            balanceAfter: finalBal,
+            title: `Consultation Fee: ${session.astrologerName}`,
+            description: `${session.channel || 'Chat'} consultation • ${elapsedMin} min @ ₹${rate}/min`,
+            category: 'consultation',
+            status: 'completed',
+          }).catch(() => null);
+        }
+      } catch (err) {
+        console.warn('Devotee debit error:', err);
+      }
+    } else if (mongoose.connection.readyState !== 1) {
+      actualRemainingDebit = remainingToBill;
+    }
+
+    const billed = alreadyBilled + actualRemainingDebit;
+    session.totalBilled = billed;
+
+    if (billed > 0 && mongoose.connection.readyState === 1 && session.userId) {
+      await Notification.create({
+        notificationId: `NOTIF_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        userId: session.userId,
+        title: 'Consultation Complete & Billed 🙏',
+        message: `₹${billed} debited for your ${elapsedMin}-minute consultation with ${session.astrologerName}.`,
+        type: 'consultation',
+        isRead: false,
+        actionRoute: 'recharge',
+        iconName: 'wallet-outline',
+        iconColor: '#7B1FA2',
+      }).catch(() => null);
+    }
+
+    // 2. Credit remaining unbilled amount to astrologer & record earnings transaction
+    if (billed > 0 && mongoose.connection.readyState === 1) {
+      try {
+        const updatedAstro = await AstrologerAccount.findOneAndUpdate(
+          {
+            $or: [
+              { _id: session.astrologerId?.match(/^[0-9a-fA-F]{24}$/) ? session.astrologerId : null },
+              { name: new RegExp(session.astrologerName, 'i') },
+              { displayName: new RegExp(session.astrologerName, 'i') },
+            ],
+          },
+          {
+            $inc: {
+              walletBalance: actualRemainingDebit,
+              totalEarnings: actualRemainingDebit,
+              completedConsultations: 1,
+            },
+          },
+          { new: true }
+        ).catch(() => null);
+
+        // Record full session credit transaction for astrologer (debitConsultationMinute only increments balance without creating a Dakshina ledger row)
+        const astroTxId = `TXN_DAKSHINA_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+        const astroUserId = session.astrologerId || session.astrologerName;
+        await WalletTransaction.create({
+          transactionId: astroTxId,
+          userId: astroUserId,
+          type: 'credit',
+          amount: billed,
+          balanceAfter: updatedAstro?.walletBalance || billed,
+          title: `Consultation Dakshina: ${session.userName}`,
+          description: `${(session.channel || 'Chat').toUpperCase()} consultation • ${elapsedMin} min @ ₹${rate}/min`,
+          category: 'consultation',
+          status: 'completed',
+        }).catch(() => null);
+
+        await Notification.create({
+          notificationId: `NOTIF_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+          userId: session.astrologerId,
+          title: 'Earnings Credited! 💰',
+          message: `₹${billed} has been credited to your payout wallet for consultation with ${session.userName}.`,
+          type: 'consultation',
+          isRead: false,
+          actionRoute: 'astrologer_dashboard',
+          iconName: 'cash-outline',
+          iconColor: '#2E7D32',
+        }).catch(() => null);
+      } catch (err) {
+        console.warn('Astrologer credit error:', err);
+      }
+    }
+
+    if (session.save) {
+      await session.save().catch(() => null);
+    }
+    inMemoryConsultations.set(session.consultationId, session);
+
+    sendSuccess(res, 200, 'Consultation session concluded, amount debited from devotee and credited to astrologer', {
+      session,
+      billingSummary: {
+        totalMinutes: elapsedMin,
+        ratePerMin: rate,
+        totalBilled: billed,
+        debitedFromDevotee: billed,
+        creditedToAstrologer: billed,
+      },
+    });
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to end consultation');
+  }
+}
+
+export async function getAllConsultationsAdmin(req: Request, res: Response): Promise<void> {
+  try {
+    const { channel, status, search, astrologerName } = req.query;
+    let list: any[] = [];
+
+    if (mongoose.connection.readyState === 1) {
+      try {
+        const query: any = {};
+        if (channel && channel !== 'all') {
+          query.channel = channel;
+        }
+        if (status && status !== 'all') {
+          query.status = status;
+        }
+        if (astrologerName) {
+          query.astrologerName = new RegExp(String(astrologerName), 'i');
+        }
+        list = await ConsultationSession.find(query).sort({ createdAt: -1 }).lean();
+      } catch {}
+    } else {
+      list = Array.from(inMemoryConsultations.values());
+    }
+
+    // Apply in-memory filters
+    if (channel && channel !== 'all') {
+      list = list.filter((it) => it.channel === channel);
+    }
+    if (status && status !== 'all') {
+      list = list.filter((it) => it.status === status);
+    }
+    if (astrologerName) {
+      const an = String(astrologerName).toLowerCase();
+      list = list.filter((it) => it.astrologerName && it.astrologerName.toLowerCase().includes(an));
+    }
+    if (search) {
+      const q = String(search).toLowerCase();
+      list = list.filter(
+        (it) =>
+          (it.consultationId && it.consultationId.toLowerCase().includes(q)) ||
+          (it.userName && it.userName.toLowerCase().includes(q)) ||
+          (it.astrologerName && it.astrologerName.toLowerCase().includes(q)) ||
+          (it.topic && it.topic.toLowerCase().includes(q)) ||
+          (Array.isArray(it.messages) && it.messages.some((m: any) => m.text && m.text.toLowerCase().includes(q)))
+      );
+    }
+
+    // Sort newest first
+    list.sort(
+      (a, b) =>
+        new Date(b.createdAt || b.startedAt || 0).getTime() -
+        new Date(a.createdAt || a.startedAt || 0).getTime()
+    );
+
+    const metrics = {
+      totalConsultations: list.length,
+      activeSessions: list.filter((c) => c.status === 'active').length,
+      totalChats: list.filter((c) => c.channel === 'chat').length,
+      totalAudioCalls: list.filter((c) => c.channel === 'audio').length,
+      totalVideoCalls: list.filter((c) => c.channel === 'video').length,
+      totalMinutes: list.reduce((acc, curr) => acc + (Number(curr.totalMinutes) || 0), 0),
+      totalBilled: list.reduce((acc, curr) => acc + (Number(curr.totalBilled) || 0), 0),
+    };
+
+    sendSuccess(res, 200, 'Consultations retrieved successfully for admin portal', {
+      metrics,
+      consultations: list,
+    });
+  } catch (error: any) {
+    sendError(res, 500, error.message || 'Failed to fetch admin consultations');
+  }
+}
+
+/**
+ * Real-time call / chat minute deduction (Mingo inspired billing logic)
+ * Deducts ratePerMin credits from devotee and credits to astrologer account.
+ * Auto-ends session if devotee credits deplete.
+ */
+export async function deductConsultationMinute(req: Request, res: Response): Promise<void> {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : (req.params.id || '');
+    let session: any = null;
+
+    if (mongoose.connection.readyState === 1) {
+      try {
+        session = await ConsultationSession.findOne({
+          $or: [{ consultationId: id }, { _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }],
+        });
+      } catch {}
+    }
+
+    if (!session) {
+      session = inMemoryConsultations.get(id);
+      if (!session) {
+        for (const val of inMemoryConsultations.values()) {
+          if (val.consultationId === id) {
+            session = val;
+            break;
+          }
+        }
+      }
+    }
+
+    if (!session || session.status !== 'active') {
+      sendError(res, 400, 'Session is not active for minute credit debit');
+      return;
+    }
+
+    // Chat timing & billing only starts after first reply from astrologer
+    if (session.channel === 'chat' && !session.astrologerRepliedAt) {
+      sendSuccess(res, 200, 'Astrologer has not replied yet; timing and billing paused', {
+        status: 'waiting_for_reply',
+        totalMinutes: session.totalMinutes || 0,
+        totalBilled: session.totalBilled || 0,
+      });
+      return;
+    }
+
+    const rate =
+      Number(session.ratePerMin) ||
+      (session.channel === 'video' ? 50 : session.channel === 'audio' ? 35 : 25);
+
+    let devoteeBal = 0;
+
+    if (mongoose.connection.readyState === 1 && session.userId) {
+      try {
+        const user = await UserProfile.findOne({ userId: session.userId });
+        devoteeBal = user?.walletBalance || 0;
+
+        if (devoteeBal < rate) {
+          // Devotee ran out of credits - terminate session
+          session.status = 'completed';
+          session.endedAt = new Date();
+          if (session.save) await session.save().catch(() => null);
+          inMemoryConsultations.set(session.consultationId, session);
+
+          sseService.notifyUser(session.userId, {
+            type: 'insufficient_credits',
+            reason: 'call_ended',
+            sessionId: session.consultationId,
+          }).catch(() => null);
+
+          sseService.notifyUser(session.astrologerId, {
+            type: 'call_ended',
+            reason: 'devotee_credits_depleted',
+            sessionId: session.consultationId,
+          }).catch(() => null);
+
+          sendError(res, 402, 'Devotee credits depleted. Session auto-concluded.', {
+            status: 'completed',
+            sessionId: session.consultationId,
+          });
+          return;
+        }
+
+        // Atomically deduct rate from devotee ONLY if walletBalance >= rate (never negative)
+        const updatedDevotee = await UserProfile.findOneAndUpdate(
+          { userId: session.userId, walletBalance: { $gte: rate } },
+          { $inc: { walletBalance: -rate } },
+          { new: true }
+        );
+        if (!updatedDevotee) {
+          session.status = 'completed';
+          session.endedAt = new Date();
+          if (session.save) await session.save().catch(() => null);
+          inMemoryConsultations.set(session.consultationId, session);
+          sendError(res, 402, 'Devotee credits depleted. Session auto-concluded.', {
+            status: 'completed',
+            sessionId: session.consultationId,
+          });
+          return;
+        }
+        devoteeBal = Math.max(0, updatedDevotee.walletBalance || 0);
+
+        // Record debit transaction for devotee
+        const txId = `TXN_CONSULT_DEBIT_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+        await WalletTransaction.create({
+          transactionId: txId,
+          userId: session.userId,
+          type: 'debit',
+          amount: rate,
+          balanceAfter: devoteeBal,
+          title: `Consultation Minute: ${session.astrologerName}`,
+          description: `${(session.channel || 'chat').toUpperCase()} consultation minute • ${rate} credits`,
+          category: 'consultation',
+          status: 'completed',
+          metadata: { sessionId: session.consultationId, channel: session.channel },
+        }).catch(() => null);
+
+        // Credit astrologer earnings
+        await AstrologerAccount.findOneAndUpdate(
+          {
+            $or: [
+              { _id: session.astrologerId?.match(/^[0-9a-fA-F]{24}$/) ? session.astrologerId : null },
+              { name: new RegExp(session.astrologerName, 'i') },
+              { displayName: new RegExp(session.astrologerName, 'i') },
+            ],
+          },
+          { $inc: { walletBalance: rate, totalEarnings: rate } }
+        ).catch(() => null);
+      } catch (err) {
+        console.warn('[ConsultationBilling] Debit/Credit error:', err);
+      }
+    }
+
+    session.totalMinutes = (session.totalMinutes || 0) + 1;
+    session.totalBilled = (session.totalBilled || 0) + rate;
+
+    if (session.save) {
+      await session.save().catch(() => null);
+    }
+    inMemoryConsultations.set(session.consultationId, session);
+
+    // Notify low balance warning if devotee has 1 or fewer minutes left
+    if (devoteeBal <= rate) {
+      sseService.notifyUser(session.userId, {
+        type: 'low_balance_warning',
+        sessionId: session.consultationId,
+        remainingCredits: devoteeBal,
+        creditsPerMin: rate,
+      }).catch(() => null);
+    }
+
+    sendSuccess(res, 200, 'Consultation minute debited successfully', {
+      deducted: rate,
+      totalMinutes: session.totalMinutes,
+      totalBilled: session.totalBilled,
+      remainingCredits: devoteeBal,
+    });
+  } catch (error: any) {
+    sendError(res, 500, error.message || 'Failed to debit consultation minute');
+  }
+}
+
+/**
+ * Server-Sent Events (SSE) endpoint for real-time unread messages & incoming consultation alerts
+ */
+export async function sseUnreadCount(req: Request, res: Response): Promise<void> {
+  try {
+    const userId =
+      (req.query.userId as string) ||
+      (req.headers['x-user-id'] as string) ||
+      'default_user';
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    sseService.addClient(userId, res);
+    await sseService.sendUnreadCount(userId, res);
+
+    const keepAlive = setInterval(() => {
+      try {
+        res.write(': keep-alive\n\n');
+      } catch {
+        clearInterval(keepAlive);
+      }
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      sseService.removeClient(userId, res);
+      res.end();
+    });
+  } catch (err: any) {
+    console.error('[SSE] Endpoint error:', err);
+    if (!res.headersSent) {
+      sendError(res, 500, 'SSE stream error');
+    }
+  }
+}
+
+export async function getUnreadCountRest(req: Request, res: Response): Promise<void> {
+  try {
+    const userId =
+      (req.query.userId as string) ||
+      (req.headers['x-user-id'] as string) ||
+      'default_user';
+    const data = await import('../services/sseService').then(m => m.buildUnreadData(userId));
+    sendSuccess(res, 200, 'Unread count fetched successfully', data);
+  } catch (err: any) {
+    sendError(res, 500, err.message || 'Failed to fetch unread count');
   }
 }

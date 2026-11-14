@@ -38,8 +38,16 @@ export interface IUserProfile extends Document {
   birthPeriod: 'AM' | 'PM';
   birthPlace: IBirthPlace;
   gotra: string;
+  maritalStatus?: string;
+  occupation?: string;
+  rashi?: string;
+  nakshatra?: string;
+  lagna?: string;
+  manglikStatus?: string;
+  primaryConcern?: string;
   deliveryAddress: IDeliveryAddress;
   walletBalance: number;
+  pushToken?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -126,6 +134,34 @@ const userProfileSchema = new Schema<IUserProfile>(
       trim: true,
       default: '',
     },
+    maritalStatus: {
+      type: String,
+      default: '',
+    },
+    occupation: {
+      type: String,
+      default: '',
+    },
+    rashi: {
+      type: String,
+      default: '',
+    },
+    nakshatra: {
+      type: String,
+      default: '',
+    },
+    lagna: {
+      type: String,
+      default: '',
+    },
+    manglikStatus: {
+      type: String,
+      default: '',
+    },
+    primaryConcern: {
+      type: String,
+      default: '',
+    },
     deliveryAddress: {
       fullName: { type: String, default: '' },
       addressLine1: { type: String, default: '' },
@@ -140,6 +176,10 @@ const userProfileSchema = new Schema<IUserProfile>(
     walletBalance: {
       type: Number,
       default: 0,
+    },
+    pushToken: {
+      type: String,
+      default: '',
     },
   },
   {

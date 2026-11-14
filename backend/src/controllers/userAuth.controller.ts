@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
 import UserProfile from '../models/userProfile.model';
+import AstrologerAccount from '../models/astrologerAccount.model';
+import { inMemoryAstrologerAccounts } from './astrologerAuth.controller';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 
 const userOtpCache = new Map<string, string>();
@@ -38,6 +40,43 @@ export const sendUserOtp = async (req: Request, res: Response, next: NextFunctio
     }
 
     const cleanNumber = String(mobileNumber).trim();
+    const digits = cleanNumber.replace(/[^0-9]/g, '');
+    const last10 = digits.slice(-10);
+
+    // Check if this number already belongs to an Astrologer account (and not a Devotee account)
+    if (last10.length >= 10) {
+      let hasDevotee = inMemoryDevotees.has(cleanNumber) || inMemoryDevotees.has(last10);
+      let hasAstro = false;
+
+      for (const acc of inMemoryAstrologerAccounts.values()) {
+        const accDigits = String(acc?.phone || '').replace(/[^0-9]/g, '').slice(-10);
+        if (accDigits && accDigits === last10) {
+          hasAstro = true;
+          break;
+        }
+      }
+
+      if (mongoose.connection.readyState === 1) {
+        try {
+          if (!hasDevotee) {
+            const devDoc = await UserProfile.findOne({ mobileNumber: { $regex: last10 } }).lean();
+            if (devDoc) hasDevotee = true;
+          }
+          if (!hasAstro) {
+            const astroDoc = await AstrologerAccount.findOne({ phone: { $regex: last10 } }).lean();
+            if (astroDoc) hasAstro = true;
+          }
+        } catch {}
+      }
+
+      if (hasAstro && !hasDevotee) {
+        return sendSuccess(res, 200, 'Account exists as an Astrologer', {
+          mobileNumber: cleanNumber,
+          existsAsRole: 'astrologer',
+        });
+      }
+    }
+
     const mockOtp = '1234';
     userOtpCache.set(cleanNumber, mockOtp);
 
@@ -128,6 +167,29 @@ export const signupUserWithOtp = async (req: Request, res: Response, next: NextF
 
     if (!dateOfBirth || String(dateOfBirth).trim().length === 0) {
       return sendError(res, 400, 'Date of Birth is required');
+    }
+
+    const dobParts = String(dateOfBirth).trim().split(/[\/-]/);
+    if (dobParts.length === 3) {
+      let d = parseInt(dobParts[0], 10);
+      let m = parseInt(dobParts[1], 10);
+      let y = parseInt(dobParts[2], 10);
+      if (dobParts[0].length === 4) {
+        y = parseInt(dobParts[0], 10);
+        m = parseInt(dobParts[1], 10);
+        d = parseInt(dobParts[2], 10);
+      }
+      if (isNaN(d) || isNaN(m) || isNaN(y) || m < 1 || m > 12 || d < 1 || d > 31) {
+        return sendError(res, 400, 'Invalid Date of Birth. Day must be 01-31 and Month must be 01-12.');
+      }
+      const daysInMonth = new Date(y, m, 0).getDate();
+      if (d > daysInMonth) {
+        return sendError(res, 400, `Invalid Date of Birth. Day cannot exceed ${daysInMonth} for month ${m}.`);
+      }
+      const bDate = new Date(y, m - 1, d);
+      if (bDate > new Date()) {
+        return sendError(res, 400, 'Date of Birth cannot be in the future.');
+      }
     }
 
     if (!mobileNumber || String(mobileNumber).trim().length < 4) {

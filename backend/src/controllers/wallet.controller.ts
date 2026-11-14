@@ -37,10 +37,32 @@ export const getWalletBalance = async (req: Request, res: Response, next: NextFu
 
     if (mongoose.connection.readyState === 1) {
       const user = await UserProfile.findOne({ userId }).lean();
-      balance = user?.walletBalance ?? 0;
-      transactions = await WalletTransaction.find({ userId })
+      if (user) {
+        balance = user.walletBalance ?? 0;
+      } else {
+        // Check if userId is an Astrologer
+        const isObjectId = mongoose.Types.ObjectId.isValid(userId);
+        const astro = await mongoose.connection.collection('astrologeraccounts').findOne({
+          $or: [
+            ...(isObjectId ? [{ _id: new mongoose.Types.ObjectId(userId) }] : []),
+            { email: userId },
+            { name: new RegExp(`^${userId}$`, 'i') },
+            { displayName: new RegExp(`^${userId}$`, 'i') },
+          ],
+        });
+        if (astro) {
+          balance = astro.walletBalance ?? astro.totalEarnings ?? 0;
+        }
+      }
+
+      transactions = await WalletTransaction.find({
+        $or: [
+          { userId },
+          { userId: new RegExp(userId, 'i') },
+        ],
+      })
         .sort({ createdAt: -1 })
-        .limit(20)
+        .limit(100)
         .lean();
     }
 
