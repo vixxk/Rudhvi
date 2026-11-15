@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { Order } from '../models/order.model';
 import { Product } from '../models/product.model';
+import { Cart } from '../models/cart.model';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 
 export const inMemoryOrders = new Map<string, any>();
@@ -36,8 +37,8 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
       paymentStatus: data.paymentStatus || 'Paid',
       paymentMethod: data.paymentMethod || 'UPI',
       fulfilmentStatus: 'Packing',
-      awbTracking: 'BD' + Math.floor(10000000 + Math.random() * 90000000) + 'IN',
-      courierPartner: 'BlueDart Sacred Express',
+      awbTracking: data.awbTracking || '',
+      courierPartner: data.courierPartner || '',
       notes: data.notes || 'Items energized with Vedic mantras prior to dispatch.',
     };
 
@@ -52,6 +53,21 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
             $inc: { stockCount: -item.quantity },
           }).catch(() => null);
         }
+      }
+
+      // Mark user's active cart as converted to order
+      if (orderPayload.userId) {
+        await Cart.updateMany(
+          { userId: orderPayload.userId, convertedToOrder: false },
+          {
+            $set: {
+              convertedToOrder: true,
+              convertedOrderId: orderId,
+              status: 'converted',
+              updatedAt: new Date(),
+            },
+          }
+        ).catch(() => null);
       }
     } catch {
       saved = {
@@ -72,12 +88,20 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
 export async function getUserOrders(req: Request, res: Response): Promise<void> {
   try {
     const userId = (req.query.userId as string) || 'default_user';
+    const rawPhone = typeof req.query.phone === 'string' ? req.query.phone.replace(/\D/g, '') : '';
+    const last10Phone = rawPhone.length >= 10 ? rawPhone.slice(-10) : rawPhone;
     let orders: any[] = [];
 
     try {
-      orders = await Order.find({ userId }).sort({ createdAt: -1 }).lean();
+      const orConditions: any[] = [{ userId }];
+      if (last10Phone) {
+        orConditions.push({ customerPhone: new RegExp(`${last10Phone}$`) });
+      }
+      orders = await Order.find({ $or: orConditions }).sort({ createdAt: -1 }).lean();
     } catch {
-      orders = [];
+      orders = Array.from(inMemoryOrders.values())
+        .filter((o) => o.userId === userId)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
 
     sendSuccess(res, 200, 'Orders retrieved successfully', orders);

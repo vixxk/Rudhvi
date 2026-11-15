@@ -30,7 +30,26 @@ export interface IPujaBooking extends Document {
   };
   optionalSevas: IOptionalSeva[];
   totalAmount: number;
+  deliveryAddress?: {
+    id?: string;
+    label?: string;
+    fullName?: string;
+    phoneNumber?: string;
+    addressLine1: string;
+    addressLine2?: string;
+    city: string;
+    state: string;
+    pincode: string;
+  };
+  requiresShipping?: boolean;
   status: 'pending' | 'confirmed' | 'completed';
+  pujaSlot?: string;
+  panditName?: string;
+  gatewayRef?: string;
+  proofVideoUrl?: string;
+  proofUploadedAt?: Date;
+  sentOnWhatsapp?: boolean;
+  sentOnWhatsappAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -82,10 +101,51 @@ const pujaBookingSchema = new Schema<IPujaBooking>(
       type: Number,
       default: 499,
     },
+    deliveryAddress: {
+      id: { type: String, default: '' },
+      label: { type: String, default: 'Home' },
+      fullName: { type: String, default: '' },
+      phoneNumber: { type: String, default: '' },
+      addressLine1: { type: String, default: '' },
+      addressLine2: { type: String, default: '' },
+      city: { type: String, default: '' },
+      state: { type: String, default: '' },
+      pincode: { type: String, default: '' },
+    },
+    requiresShipping: {
+      type: Boolean,
+      default: false,
+    },
     status: {
       type: String,
       enum: ['pending', 'confirmed', 'completed'],
       default: 'confirmed',
+    },
+    pujaSlot: {
+      type: String,
+      default: '',
+    },
+    panditName: {
+      type: String,
+      default: '',
+    },
+    gatewayRef: {
+      type: String,
+      default: '',
+    },
+    proofVideoUrl: {
+      type: String,
+      default: '',
+    },
+    proofUploadedAt: {
+      type: Date,
+    },
+    sentOnWhatsapp: {
+      type: Boolean,
+      default: false,
+    },
+    sentOnWhatsappAt: {
+      type: Date,
     },
   },
   {

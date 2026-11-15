@@ -12,6 +12,10 @@ export interface IPujaSlot {
   id: string;
   date: string;
   time: string;
+  pujaStartDate?: string;
+  pujaStartTime?: string;
+  bookingEndDate?: string;
+  bookingEndTime?: string;
   capacity: string;
   pandit: string;
   state: 'Open' | 'Full';
@@ -31,6 +35,10 @@ export interface IPujaConfig extends Document {
   subtitle: string;
   category?: string;
   cover?: string;
+  images?: string[];
+  inclusions?: string;
+  supportWhatsApp?: string;
+  associatedPandit?: string;
   devoteeTypes?: string;
   startsFrom?: number;
   nextSlot?: string;
@@ -60,6 +68,10 @@ const pujaSlotSchema = new Schema<IPujaSlot>({
   id: { type: String, required: true },
   date: { type: String, required: true },
   time: { type: String, required: true },
+  pujaStartDate: { type: String, default: '' },
+  pujaStartTime: { type: String, default: '' },
+  bookingEndDate: { type: String, default: '' },
+  bookingEndTime: { type: String, default: '' },
   capacity: { type: String, required: true },
   pandit: { type: String, default: 'Verified pandit' },
   state: { type: String, enum: ['Open', 'Full'], default: 'Open' },
@@ -80,6 +92,10 @@ const pujaConfigSchema = new Schema<IPujaConfig>(
     subtitle: { type: String, default: 'Step 2-3: Sell the correct devotee package and map available service capacity.' },
     category: { type: String, default: 'Sacred ritual' },
     cover: { type: String, default: '/pujas/maa_tara.jpg' },
+    images: { type: [String], default: [] },
+    inclusions: { type: String, default: '' },
+    supportWhatsApp: { type: String, default: '' },
+    associatedPandit: { type: String, default: '' },
     devoteeTypes: { type: String, default: 'Single • Couple • Family' },
     startsFrom: { type: Number, default: 499 },
     nextSlot: { type: String, default: '18 Nov • 10:30 AM' },

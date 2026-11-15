@@ -37,12 +37,20 @@ export async function createPujaBooking(req: Request, res: Response): Promise<vo
 export async function getUserPujaBookings(req: Request, res: Response): Promise<void> {
   try {
     const userId = (req.query.userId as string) || 'default_user';
+    const rawPhone = typeof req.query.phone === 'string' ? req.query.phone.replace(/\D/g, '') : '';
+    const last10Phone = rawPhone.length >= 10 ? rawPhone.slice(-10) : rawPhone;
     let bookings: any[] = [];
 
     try {
-      bookings = await PujaBooking.find({ userId }).sort({ createdAt: -1 }).lean();
+      const orConditions: any[] = [{ userId }];
+      if (last10Phone) {
+        orConditions.push({ 'contactDetails.phone': new RegExp(`${last10Phone}$`) });
+      }
+      bookings = await PujaBooking.find({ $or: orConditions }).sort({ createdAt: -1 }).lean();
     } catch {
-      bookings = [];
+      bookings = Array.from(inMemoryPujaBookings.values())
+        .filter((b) => b.userId === userId)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
 
     sendSuccess(res, 200, 'Puja bookings retrieved', bookings);

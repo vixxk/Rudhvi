@@ -28,12 +28,18 @@ export interface IOrder extends Document {
   discount: number;
   deliveryFee: number;
   totalAmount: number;
-  paymentStatus: 'Paid' | 'Pending' | 'Refund';
+  paymentStatus: 'Paid' | 'Pending';
   paymentMethod: string;
-  fulfilmentStatus: 'Packing' | 'Shipped' | 'Out for Delivery' | 'Completed' | 'Return Review';
+  fulfilmentStatus: 'Packing' | 'Shipped' | 'Out for Delivery' | 'Completed';
   awbTracking?: string;
   courierPartner?: string;
+  trackingLink?: string;
   notes?: string;
+  auditActivity?: Array<{
+    title: string;
+    timestamp: Date;
+    actor?: string;
+  }>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -87,7 +93,7 @@ const orderSchema = new Schema<IOrder>(
     totalAmount: { type: Number, required: true },
     paymentStatus: {
       type: String,
-      enum: ['Paid', 'Pending', 'Refund'],
+      enum: ['Paid', 'Pending'],
       default: 'Paid',
     },
     paymentMethod: {
@@ -96,7 +102,7 @@ const orderSchema = new Schema<IOrder>(
     },
     fulfilmentStatus: {
       type: String,
-      enum: ['Packing', 'Shipped', 'Out for Delivery', 'Completed', 'Return Review'],
+      enum: ['Packing', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Completed'],
       default: 'Packing',
     },
     awbTracking: {
@@ -105,12 +111,23 @@ const orderSchema = new Schema<IOrder>(
     },
     courierPartner: {
       type: String,
-      default: 'BlueDart Sacred Express',
+      default: '',
+    },
+    trackingLink: {
+      type: String,
+      default: '',
     },
     notes: {
       type: String,
       default: 'Energized with Vedic mantras prior to dispatch.',
     },
+    auditActivity: [
+      {
+        title: { type: String, required: true },
+        timestamp: { type: Date, default: Date.now },
+        actor: { type: String, default: 'System' },
+      },
+    ],
   },
   { timestamps: true }
 );

@@ -1,17 +1,18 @@
 import { Request, Response } from 'express';
 import { Banner } from '../models/banner.model';
 import { sendSuccess, sendError } from '../utils/apiResponse';
+import { activePromotionalBanners } from './adminPuja.controller';
 
 export async function getPublicBanners(req: Request, res: Response): Promise<void> {
   try {
-    const { placement } = req.query;
-    const query: any = { enabled: true };
-    if (placement) {
-      query.placement = new RegExp(String(placement), 'i');
+    let banners: any[] = [];
+    try {
+      banners = await Banner.find({ enabled: true }).sort({ sortOrder: 1 }).lean();
+    } catch {
+      banners = [];
     }
 
-    const banners = await Banner.find(query).sort({ sortOrder: 1 }).lean();
-    sendSuccess(res, 200, 'Active banners retrieved', banners);
+    sendSuccess(res, 200, 'Active promotional banners retrieved', banners);
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to fetch banners');
   }
