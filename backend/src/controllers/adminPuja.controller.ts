@@ -9,6 +9,9 @@ import UserProfile from '../models/userProfile.model';
 import { AiChatSession } from '../models/aiChatSession.model';
 import { Pandit } from '../models/pandit.model';
 import { ConsultationSession } from '../models/consultationChat.model';
+import { WalletTransaction } from '../models/walletTransaction.model';
+import Notification from '../models/notification.model';
+import sseService from '../services/sseService';
 import { inMemoryAstrologerAccounts } from './astrologerAuth.controller';
 import { inMemoryOrders } from './order.controller';
 import { inMemoryPujaBookings } from './pujaBooking.controller';
@@ -24,11 +27,7 @@ const DEFAULT_PUJA_CONFIG = {
     { id: 'couple', name: 'Couple devotees', basePrice: 1299, offerPrice: 1199, enabled: true },
     { id: 'family', name: 'Family devotees', basePrice: 1999, offerPrice: 1799, enabled: true },
   ],
-  slots: [
-    { id: 'slot-1', date: '02 Nov 2026', time: '10:30 AM', capacity: '12 seats', pandit: 'Verified pandit', state: 'Open' },
-    { id: 'slot-2', date: '03 Nov 2026', time: '07:00 AM', capacity: '8 seats', pandit: 'Verified pandit', state: 'Open' },
-    { id: 'slot-3', date: '04 Nov 2026', time: '06:00 PM', capacity: '0 seats', pandit: 'Verified pandit', state: 'Full' },
-  ],
+  slots: [],
   addOns: [
     { id: 'addon-1', name: 'Premium prasad delivery', detail: 'Delivered to customer', price: 299, active: true },
     { id: 'addon-2', name: 'Video recording', detail: 'Post-puja delivery', price: 199, active: true },
@@ -46,84 +45,70 @@ export async function getAdminPujaCatalogue(req: Request, res: Response): Promis
   try {
     let configs: any[] = [];
     try {
-      configs = await PujaConfig.find().lean();
+      configs = await PujaConfig.find().sort({ updatedAt: -1, createdAt: -1 }).lean();
     } catch {
       configs = [];
     }
 
-    const defaultPujas = [
-      {
-        id: 'PUJ-1042',
-        title: 'Special Blessings Puja (Maa Tara)',
-        category: 'Sacred ritual',
-        cover: '/pujas/maa_tara.jpg',
-        devoteeTypes: 'Single • Couple • Family',
-        startsFrom: 499,
-        nextSlot: '18 Nov • 10:30 AM',
-        bookings: 31,
-        visibility: 'Published',
-        visibilityClass: 'status-ready',
-      },
-      {
-        id: 'PUJ-1021',
-        title: 'Navagraha Shanti Puja',
-        category: 'Graha shanti',
-        cover: '/banners/online_puja.jpg',
-        devoteeTypes: 'Single • Couple',
-        startsFrom: 1299,
-        nextSlot: '20 Nov • 07:00 AM',
-        bookings: 18,
-        visibility: 'Featured',
-        visibilityClass: 'status-featured',
-      },
-      {
-        id: 'PUJ-1037',
-        title: 'Prosperity Sankalp Puja',
-        category: 'Prosperity',
-        cover: '/banners/lakshmi_puja.jpg',
-        devoteeTypes: 'Single • Family',
-        startsFrom: 999,
-        nextSlot: '22 Nov • 06:00 PM',
-        bookings: 10,
-        visibility: 'Scheduled',
-        visibilityClass: 'status-scheduled',
-      },
-      {
-        id: 'PUJ-1018',
-        title: 'Mahamrityunjaya Archana',
-        category: 'Blessings',
-        cover: '/banners/mahamrityunjaya_puja.jpg',
-        devoteeTypes: 'Single • Couple • Family',
-        startsFrom: 699,
-        nextSlot: '24 Nov • 08:00 AM',
-        bookings: 14,
-        visibility: 'Published',
-        visibilityClass: 'status-ready',
-      },
-    ];
+    const mappedConfigs = configs.map((c, idx) => {
+      const rawStatus = (c.publishing?.listingStatus || (c as any).visibility || 'Published').trim().toLowerCase();
+      let visibility = 'Published';
+      let visibilityClass = 'status-ready';
 
-    const mappedConfigs = configs.map((c, idx) => ({
-      id: c.pujaId || `PUJ-${1050 + idx}`,
-      rawId: c._id ? c._id.toString() : undefined,
-      title: c.title,
-      category: c.category || 'Sacred ritual',
-      cover: c.cover || '/pujas/maa_tara.jpg',
-      devoteeTypes: c.priceTiers?.map((p: any) => p.name).join(' • ') || 'Single • Couple • Family',
-      startsFrom: c.priceTiers?.[0]?.offerPrice || c.priceTiers?.[0]?.basePrice || 499,
-      nextSlot: c.slots?.[0] ? `${c.slots[0].date} • ${c.slots[0].time}` : 'Scheduled',
-      bookings: c.bookings || 0,
-      visibility: c.publishing?.listingStatus || 'Published',
-      visibilityClass: c.publishing?.listingStatus === 'Featured' ? 'status-featured' : c.publishing?.listingStatus === 'Scheduled' ? 'status-scheduled' : 'status-ready',
-    }));
+      if (rawStatus.includes('draft') || rawStatus === 'ready to publish') {
+        visibility = 'Draft';
+        visibilityClass = 'status-review';
+      } else if (rawStatus.includes('scheduled')) {
+        visibility = 'Scheduled';
+        visibilityClass = 'status-scheduled';
+      } else if (rawStatus === 'featured') {
+        visibility = 'Featured';
+        visibilityClass = 'status-featured';
+      } else {
+        visibility = 'Published';
+        visibilityClass = 'status-ready';
+      }
 
-    const allPujas = mappedConfigs.length > 0 ? mappedConfigs : defaultPujas;
+      const isFeatured = Boolean(c.publishing?.showInFeatured || rawStatus === 'featured');
+
+      const activeTiers = (c.priceTiers || []).filter((p: any) => p.enabled !== false);
+      const devoteeTypes = activeTiers.length > 0
+        ? activeTiers.map((p: any) => p.name).join(' • ')
+        : (c.devoteeTypes || 'Single • Couple • Family');
+
+      const startsFrom = activeTiers[0]?.offerPrice || activeTiers[0]?.basePrice || c.startsFrom || 499;
+      const nextSlot = c.slots?.[0] ? `${c.slots[0].date} • ${c.slots[0].time}` : (c.nextSlot || 'Scheduled');
+
+      return {
+        id: c.pujaId || `PUJ-${1050 + idx}`,
+        rawId: c._id ? c._id.toString() : undefined,
+        title: c.title,
+        category: c.category || 'Sacred ritual',
+        cover: c.cover || (Array.isArray(c.images) && c.images.length > 0 ? c.images[0] : null) || '/pujas/maa_tara.jpg',
+        images: Array.isArray(c.images) ? c.images : [],
+        devoteeTypes,
+        startsFrom,
+        nextSlot,
+        bookings: c.bookings || 0,
+        visibility,
+        visibilityClass,
+        isFeatured,
+      };
+    });
+
+    const allPujas = mappedConfigs;
+    allPujas.sort(
+      (a: any, b: any) =>
+        new Date(b.createdAt || b.updatedAt || 0).getTime() -
+        new Date(a.createdAt || a.updatedAt || 0).getTime()
+    );
 
     const catalogueData = {
       metrics: {
         totalPujas: allPujas.length,
-        published: allPujas.filter((p) => p.visibility === 'Published' || p.visibility === 'Featured').length,
-        scheduled: allPujas.filter((p) => p.visibility === 'Scheduled').length,
-        drafts: allPujas.filter((p) => p.visibility === 'Draft').length,
+        published: allPujas.filter((p: any) => p.visibility === 'Published' || p.visibility === 'Featured' || p.isFeatured).length,
+        scheduled: allPujas.filter((p: any) => p.visibility === 'Scheduled').length,
+        drafts: allPujas.filter((p: any) => p.visibility === 'Draft').length,
       },
       pujas: allPujas,
     };
@@ -139,14 +124,35 @@ export async function createAdminPuja(req: Request, res: Response): Promise<void
     const data = req.body;
     let created: any = null;
     try {
+      const pujaId = data.pujaId || 'PUJ-' + Math.floor(1000 + Math.random() * 9000);
+      const rawListingStatus = (data.publishing?.listingStatus || data.visibility || 'Draft').toLowerCase();
+      let visibility = 'Draft';
+      if (rawListingStatus.includes('published') || rawListingStatus === 'ready' || rawListingStatus === 'live') {
+        visibility = 'Published';
+      } else if (rawListingStatus.includes('scheduled')) {
+        visibility = 'Scheduled';
+      } else if (rawListingStatus === 'featured' || data.publishing?.showInFeatured) {
+        visibility = 'Featured';
+      }
+
+      const activeTiers = (data.priceTiers || DEFAULT_PUJA_CONFIG.priceTiers).filter((p: any) => p.enabled !== false);
+      const startsFrom = activeTiers[0]?.offerPrice || activeTiers[0]?.basePrice || data.startsFrom || 499;
+
       created = await PujaConfig.create({
-        pujaId: data.pujaId || 'puja-' + Date.now(),
+        ...data,
+        pujaId,
         title: data.title || 'New Online Puja',
-        subtitle: data.subtitle || 'Sacred online Vedic ritual',
+        subtitle: data.subtitle || data.description || 'Sacred online Vedic ritual',
         priceTiers: data.priceTiers || DEFAULT_PUJA_CONFIG.priceTiers,
-        slots: data.slots || DEFAULT_PUJA_CONFIG.slots,
+        startsFrom,
+        slots: data.slots || [],
         addOns: data.addOns || DEFAULT_PUJA_CONFIG.addOns,
-        publishing: data.publishing || DEFAULT_PUJA_CONFIG.publishing,
+        publishing: data.publishing || {
+          showInFeatured: false,
+          acceptBookings: visibility !== 'Draft',
+          listingStatus: visibility,
+        },
+        visibility,
       });
     } catch {
       created = { _id: 'puja_' + Date.now(), ...data };
@@ -160,9 +166,17 @@ export async function createAdminPuja(req: Request, res: Response): Promise<void
 // ================= SCREEN 05: PUJA PRICING, SLOTS & ADD-ONS =================
 export async function getAdminPujaConfig(req: Request, res: Response): Promise<void> {
   try {
+    const queryId = (req.query.id || req.query.pujaId) as string;
     let config: any = null;
     try {
-      config = await PujaConfig.findOne().sort({ updatedAt: -1 }).lean();
+      if (queryId) {
+        config = await PujaConfig.findOne({
+          $or: [{ pujaId: queryId }, { title: new RegExp(queryId, 'i') }],
+        }).lean();
+      }
+      if (!config) {
+        config = await PujaConfig.findOne().sort({ updatedAt: -1, createdAt: -1 }).lean();
+      }
     } catch {
       config = null;
     }
@@ -176,15 +190,50 @@ export async function getAdminPujaConfig(req: Request, res: Response): Promise<v
 export async function updateAdminPujaConfig(req: Request, res: Response): Promise<void> {
   try {
     const data = req.body;
+    const pujaId = data.pujaId || data.id || 'PUJ-' + Math.floor(1000 + Math.random() * 9000);
+    const rawListingStatus = (data.publishing?.listingStatus || data.visibility || 'Published').toLowerCase();
+    let visibility = 'Published';
+    if (rawListingStatus.includes('draft') || rawListingStatus === 'ready to publish') {
+      visibility = 'Draft';
+    } else if (rawListingStatus.includes('scheduled')) {
+      visibility = 'Scheduled';
+    } else if (rawListingStatus === 'featured' || data.publishing?.showInFeatured) {
+      visibility = data.publishing?.showInFeatured ? 'Featured' : 'Published';
+    }
+
+    const activeTiers = (data.priceTiers || []).filter((p: any) => p.enabled !== false);
+    const calculatedStartsFrom =
+      activeTiers.length > 0
+        ? Math.min(...activeTiers.map((p: any) => p.offerPrice || p.basePrice || 499))
+        : data.startsFrom;
+
+    const updatePayload: any = {
+      ...data,
+      pujaId,
+      visibility,
+      updatedAt: new Date(),
+    };
+    if (calculatedStartsFrom !== undefined) {
+      updatePayload.startsFrom = calculatedStartsFrom;
+    }
+    // Remove _id from set payload to prevent immutable field errors
+    delete updatePayload._id;
+
+    let query: any = { pujaId };
+    const rawId = data.rawId || data._id || data.id;
+    if (rawId && mongoose.isValidObjectId(rawId)) {
+      query = { $or: [{ pujaId }, { _id: rawId }] };
+    }
+
     let updated: any = null;
     try {
       updated = await PujaConfig.findOneAndUpdate(
-        { pujaId: data.pujaId || DEFAULT_PUJA_CONFIG.pujaId },
-        { $set: data },
+        query,
+        { $set: updatePayload },
         { upsert: true, new: true }
       ).lean();
     } catch {
-      updated = { ...DEFAULT_PUJA_CONFIG, ...data };
+      updated = { ...DEFAULT_PUJA_CONFIG, ...updatePayload };
     }
     sendSuccess(res, 200, 'Puja pricing and slot configuration updated successfully', updated);
   } catch (error: any) {
@@ -213,69 +262,98 @@ export async function getOperationalPujaBooking(req: Request, res: Response): Pr
       }
     } catch {}
 
-    const pkgName = latestBooking?.selectedPackage?.name || 'Couple';
-    const pkgPrice = latestBooking?.selectedPackage?.price || 1199;
+    const pkgName = latestBooking?.selectedPackage?.name || 'Single';
+    const pkgPrice = latestBooking?.selectedPackage?.price ?? 0;
     const sevaItems = (latestBooking?.optionalSevas || []).map((s: any) => ({
-      name: s.name || 'Prasad delivery add-on',
+      name: s.name,
       qty: 1,
-      value: `₹${s.price || 199}`,
+      value: `₹${s.price ?? 0}`,
     }));
-    if (sevaItems.length === 0) {
-      sevaItems.push({ name: 'Prasad delivery add-on', qty: 1, value: '₹199' });
-    }
 
     const devoteeNames = (latestBooking?.devotees || [])
-      .map((d: any) => `${d.name || 'Devotee'} (Gotra: ${d.gotra || 'Kashyap'})`)
+      .map((d: any) => {
+        const parts = [d.name || 'Devotee'];
+        if (d.gender) parts.push(d.gender);
+        if (d.gotra) parts.push(`Gotra: ${d.gotra}`);
+        return parts.length > 1 ? `${parts[0]} (${parts.slice(1).join(', ')})` : parts[0];
+      })
       .join(' / ');
 
-    const devoteeCount = latestBooking?.devotees?.length || 2;
-    const devoteeType = latestBooking?.selectedPackage?.name || (devoteeCount === 1 ? 'Single' : devoteeCount === 2 ? 'Couple' : 'Family');
+    const devoteeCount = latestBooking?.devotees?.length || latestBooking?.selectedPackage?.devoteeCount || 1;
+    const devoteeType =
+      latestBooking?.selectedPackage?.name ||
+      (devoteeCount === 1 ? 'Single' : devoteeCount === 2 ? 'Couple' : 'Family');
 
     const billingItems = [
       { name: `${pkgName} devotee package`, qty: 1, value: `₹${pkgPrice}` },
       ...sevaItems,
     ];
-    const grandTotal = `₹${latestBooking?.totalAmount || 1398}`;
+    const grandTotal = `₹${latestBooking?.totalAmount ?? pkgPrice}`;
+
+    const createdAtDate = latestBooking?.createdAt ? new Date(latestBooking.createdAt) : null;
+    const formattedPaymentTime = createdAtDate
+      ? createdAtDate.toLocaleString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : '—';
+
+    const statusLabel =
+      latestBooking?.status === 'completed'
+        ? 'Completed'
+        : latestBooking?.status === 'pending'
+        ? 'Pending'
+        : 'Confirmed';
 
     const booking = {
-      bookingId: latestBooking ? `#PUJ-${latestBooking._id.toString().slice(-6)}` : '#PUJ-260842',
-      status: latestBooking?.status === 'confirmed' ? 'Paid • Confirmed' : (latestBooking ? `Paid • ${latestBooking.status}` : 'Paid • Confirmed'),
-      currentStep: 3,
-      customer: `${latestBooking?.devotees?.[0]?.name || 'Demo Customer'} • ${latestBooking?.contactDetails?.phone || '+91 9XXXX 22018'}`,
-      pujaAndSlot: `${latestBooking?.pujaTitle || 'Special Blessings Puja'} • ${latestBooking?.pujaDate || '02 Nov'} 10:30`,
+      rawId: latestBooking?._id ? latestBooking._id.toString() : '',
+      bookingId: latestBooking ? `#PUJ-${latestBooking._id.toString().slice(-6)}` : '—',
+      status: latestBooking ? `Paid • ${statusLabel}` : 'No booking found',
+      currentStep: latestBooking?.status === 'completed' ? 4 : 3,
+      customer: latestBooking
+        ? `${latestBooking?.devotees?.[0]?.name || 'Devotee'}${
+            latestBooking?.contactDetails?.phone ? ` • ${latestBooking.contactDetails.phone}` : ''
+          }`
+        : '—',
+      pujaAndSlot: latestBooking
+        ? `${latestBooking.pujaTitle || 'Online Puja'}${
+            latestBooking.pujaDate ? ` • ${latestBooking.pujaDate}` : ''
+          }${latestBooking.pujaSlot ? ` ${latestBooking.pujaSlot}` : ''}`
+        : '—',
       devoteeType,
-      panditAssignment: 'Verified Pandit • PD-0083',
-      sankalpDetails: `Devotee name(s): ${devoteeNames || 'Sample A / Sample B'} • Gotra: As entered • Intention: Family wellbeing • Consent captured at checkout.`,
+      panditAssignment: latestBooking?.panditName || 'Pending Assignment',
+      sankalpDetails: devoteeNames
+        ? `${devoteeNames}`
+        : 'No devotee details provided.',
       billing: {
         items: billingItems,
         grandTotal,
       },
       payment: {
-        gatewayRef: 'cf_pay_****8241',
-        paymentTime: '29 Oct • 11:24',
-        orderStatus: 'Scheduled',
-        prasadShipping: 'Awaiting Dispatch',
+        gatewayRef: latestBooking?.gatewayRef || (latestBooking ? `RUD-${latestBooking._id.toString().slice(-8).toUpperCase()}` : '—'),
+        paymentTime: formattedPaymentTime,
+        orderStatus: statusLabel,
+        prasadShipping: sevaItems.length > 0 ? 'Seva / Add-on Included' : 'No Add-ons',
       },
       pujaDetails: {
-        title: latestBooking?.pujaTitle || 'Special Blessings Puja (Maa Tara)',
-        devoteePackage: `${pkgName} Devotees`,
-        date: latestBooking?.pujaDate || '18 Nov 2026',
-        slot: '10:30 AM (IST)',
-        templeLocation: latestBooking?.templeLocation || 'Tarapith Temple, West Bengal',
+        title: latestBooking?.pujaTitle || '—',
+        devoteePackage: `${pkgName} (${devoteeCount} Devotee${devoteeCount > 1 ? 's' : ''})`,
+        date: latestBooking?.pujaDate || '—',
+        slot: latestBooking?.pujaSlot || '—',
+        templeLocation: latestBooking?.templeLocation || '—',
       },
-      devotees: latestBooking?.devotees?.length
-        ? latestBooking.devotees
-        : [
-            { name: 'Devotee A', gotra: 'Kashyap', rashi: 'Simha (Leo)' },
-            { name: 'Devotee B', gotra: 'Kashyap', rashi: 'Vrishabha (Taurus)' },
-          ],
+      devotees: latestBooking?.devotees || [],
       contact: {
-        phone: latestBooking?.contactDetails?.phone || '+91 98765 43210',
-        email: latestBooking?.contactDetails?.email || 'devotee@rudhvi.in',
+        phone: latestBooking?.contactDetails?.phone || '—',
+        email: latestBooking?.contactDetails?.email || '—',
       },
-      additions: latestBooking?.optionalSevas?.length
-        ? latestBooking.optionalSevas
-        : [{ name: 'Premium Prasad Delivery', price: '₹199' }],
+      additions: latestBooking?.optionalSevas || [],
+      proofVideoUrl: latestBooking?.proofVideoUrl || '',
+      proofUploadedAt: latestBooking?.proofUploadedAt || null,
+      sentOnWhatsapp: Boolean(latestBooking?.sentOnWhatsapp),
+      sentOnWhatsappAt: latestBooking?.sentOnWhatsappAt || null,
     };
     sendSuccess(res, 200, 'Operational puja booking retrieved', booking);
   } catch (error: any) {
@@ -285,8 +363,85 @@ export async function getOperationalPujaBooking(req: Request, res: Response): Pr
 
 export async function updateOperationalPujaBookingStatus(req: Request, res: Response): Promise<void> {
   try {
-    const { status, currentStep } = req.body;
-    sendSuccess(res, 200, 'Operational status updated', { status, currentStep });
+    const { bookingId, status, currentStep, proofVideoUrl, sentOnWhatsapp, panditName } = req.body || {};
+    const updateFields: Record<string, any> = {};
+
+    if (status === 'pending' || status === 'confirmed' || status === 'completed') {
+      updateFields.status = status;
+    }
+    if (typeof proofVideoUrl === 'string' && proofVideoUrl.trim()) {
+      updateFields.proofVideoUrl = proofVideoUrl.trim();
+      updateFields.proofUploadedAt = new Date();
+    }
+    if (typeof sentOnWhatsapp === 'boolean') {
+      updateFields.sentOnWhatsapp = sentOnWhatsapp;
+      if (sentOnWhatsapp) {
+        updateFields.sentOnWhatsappAt = new Date();
+      }
+    }
+    if (typeof panditName === 'string') {
+      updateFields.panditName = panditName.trim();
+    }
+
+    let updated: any = null;
+    if (bookingId && /^[0-9a-fA-F]{24}$/.test(String(bookingId))) {
+      updated = await PujaBooking.findByIdAndUpdate(bookingId, { $set: updateFields }, { new: true }).lean();
+    } else {
+      const latest = await PujaBooking.findOne().sort({ createdAt: -1 });
+      if (latest) {
+        Object.assign(latest, updateFields);
+        updated = await latest.save();
+      }
+    }
+
+    if (typeof proofVideoUrl === 'string' && proofVideoUrl.trim() && updated) {
+      const targetUserIds = new Set<string>([updated.userId || 'default_user']);
+      const rawPhone = String(updated.contactDetails?.phone || '').replace(/\D/g, '');
+      const last10 = rawPhone.length >= 10 ? rawPhone.slice(-10) : rawPhone;
+      if (last10) {
+        const matchedProfile = await UserProfile.findOne({
+          mobileNumber: new RegExp(`${last10}$`),
+        })
+          .select('userId')
+          .lean()
+          .catch(() => null);
+        if (matchedProfile?.userId) {
+          targetUserIds.add(matchedProfile.userId);
+        }
+      }
+
+      const ts = Date.now();
+      await Promise.all(
+        Array.from(targetUserIds).map((uid, idx) =>
+          Notification.create({
+            notificationId: `notif_puja_proof_${updated._id}_${ts}_${idx}`,
+            userId: uid,
+            title: 'Pooja Video Uploaded',
+            message: `Your ${updated.pujaTitle || 'Online Puja'} pooja video is ready! Tap to view or download.`,
+            type: 'puja',
+            isRead: false,
+            actionRoute: 'puja_booking',
+            actionParams: {
+              bookingId: updated._id?.toString(),
+              proofVideoUrl: updated.proofVideoUrl,
+              pujaTitle: updated.pujaTitle || '',
+            },
+            iconName: 'videocam',
+            iconColor: '#9E1B22',
+          }).catch(() => {})
+        )
+      );
+    }
+
+    sendSuccess(res, 200, 'Operational status updated', {
+      bookingId: updated?._id?.toString() || bookingId,
+      status: updated?.status || status,
+      currentStep,
+      proofVideoUrl: updated?.proofVideoUrl || proofVideoUrl || '',
+      proofUploadedAt: updated?.proofUploadedAt || null,
+      sentOnWhatsapp: Boolean(updated?.sentOnWhatsapp),
+      sentOnWhatsappAt: updated?.sentOnWhatsappAt || null,
+    });
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to update operational status');
   }
@@ -295,80 +450,22 @@ export async function updateOperationalPujaBookingStatus(req: Request, res: Resp
 // ================= SCREEN 07: PHYSICAL PRODUCT INVENTORY =================
 export async function getProductInventory(req: Request, res: Response): Promise<void> {
   try {
+    const { type } = req.query;
+    const SAMAGRI_REGEX = /samagri|havan|gangajal|thali|diya|dhoop|incense|kit/i;
+    const SPIRITUAL_REGEX = /rudraksha|bracelet|crystal|gemstone|yantra|book|idol|mala/i;
+
     let dbProducts: any[] = [];
     try {
-      dbProducts = await Product.find().sort({ createdAt: -1 }).lean();
+      const query: any = {};
+      if (type === 'puja_samagri' || type === 'samagri') {
+        query.category = { $regex: SAMAGRI_REGEX };
+      } else if (type === 'spiritual_store' || type === 'spiritual') {
+        query.category = { $regex: SPIRITUAL_REGEX };
+      }
+      dbProducts = await Product.find(query).sort({ createdAt: -1 }).lean();
     } catch {
       dbProducts = [];
     }
-
-    const defaultInventory = [
-      {
-        id: 'prod-1',
-        name: 'Natural Rudraksha Mala',
-        subtitle: '108 certified beads',
-        category: 'Rudraksha',
-        sku: 'RD-RD-104',
-        image: '/assets/shop/rudraksha_mala.jpg',
-        price: 599,
-        stock: 84,
-        discount: '25%',
-        status: 'Live',
-        action: 'Edit • Share',
-      },
-      {
-        id: 'prod-2',
-        name: 'Crystal Energy Bracelet',
-        subtitle: 'Natural stone beads',
-        category: 'Bracelets',
-        sku: 'RD-BR-081',
-        image: '/assets/shop/chakra_bracelet.jpg',
-        price: 699,
-        stock: 60,
-        discount: '22%',
-        status: 'Live',
-        action: 'Edit • Share',
-      },
-      {
-        id: 'prod-3',
-        name: 'Brass Puja Thali Set',
-        subtitle: 'Complete 7-piece set',
-        category: 'Puja Samagri',
-        sku: 'RD-PS-030',
-        image: '/assets/shop/brass_thali.jpg',
-        price: 799,
-        stock: 45,
-        discount: '20%',
-        status: 'Live',
-        action: 'Edit • Share',
-      },
-      {
-        id: 'prod-4',
-        name: 'Brass Diya Pair',
-        subtitle: 'Set of 2 handcrafted lamps',
-        category: 'Puja Samagri',
-        sku: 'RD-PS-032',
-        image: '/assets/shop/brass_diya.jpg',
-        price: 449,
-        stock: 80,
-        discount: '10%',
-        status: 'Live',
-        action: 'Edit • Share',
-      },
-      {
-        id: 'prod-5',
-        name: 'Pure Kumkum & Haldi Samagri',
-        subtitle: 'Organic Vedic powder set',
-        category: 'Puja Samagri',
-        sku: 'RD-PS-035',
-        image: '/assets/shop/samagri.jpg',
-        price: 199,
-        stock: 150,
-        discount: '20%',
-        status: 'Live',
-        action: 'Edit • Share',
-      },
-    ];
 
     const mappedDbProducts = dbProducts.map((p, idx) => ({
       id: p._id.toString(),
@@ -376,15 +473,15 @@ export async function getProductInventory(req: Request, res: Response): Promise<
       subtitle: p.subtitle || 'Storefront listing',
       category: p.category,
       sku: p.sku || `RD-SKU-${100 + idx}`,
-      image: p.imageUrl || '/assets/shop/brass_thali.jpg',
+      image: p.imageUrl || '/products/brass_thali.jpg',
       price: p.price,
       stock: p.stockCount !== undefined ? p.stockCount : 50,
       discount: p.discountPercentage ? `${p.discountPercentage}%` : '0%',
       status: (p.stockCount ?? 50) > 10 ? 'Live' : (p.stockCount ?? 50) > 0 ? 'Low stock' : 'Out of stock',
-      action: 'Edit • Share',
+      action: 'Edit',
     }));
 
-    const allItems = mappedDbProducts.length > 0 ? mappedDbProducts : defaultInventory;
+    const allItems = mappedDbProducts;
 
     const inventory = {
       metrics: {
@@ -428,7 +525,29 @@ export async function getProductDiscounts(req: Request, res: Response): Promise<
 export async function updateProductDiscounts(req: Request, res: Response): Promise<void> {
   try {
     const data = req.body;
-    sendSuccess(res, 200, 'Product discount campaign saved successfully', data);
+    if (data && (data.sku || data.id)) {
+      const filter: any = {};
+      if (data.id && mongoose.isValidObjectId(data.id)) {
+        filter._id = data.id;
+      } else if (data.sku) {
+        filter.sku = data.sku;
+      }
+
+      const updateFields: any = {};
+      if (data.listPrice !== undefined) updateFields.price = data.listPrice;
+      if (data.salePrice !== undefined) updateFields.salePrice = data.salePrice;
+      if (data.discountValue !== undefined) updateFields.discount = `${data.discountValue}%`;
+      if (data.image) updateFields.image = data.image;
+
+      if (Object.keys(updateFields).length > 0) {
+        try {
+          await Product.findOneAndUpdate(filter, { $set: updateFields }, { new: true });
+        } catch (dbErr) {
+          console.warn('Could not update Product database document:', dbErr);
+        }
+      }
+    }
+    sendSuccess(res, 200, 'Product pricing and image updated successfully', data);
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to save discount campaign');
   }
@@ -612,51 +731,29 @@ export async function getAdminOrdersOverview(req: Request, res: Response): Promi
       };
     });
 
-    let unifiedOrders = [...mappedPujaOrders, ...mappedProductOrders];
+    const activeShipmentsCount = productOrders.filter(
+      (o) =>
+        o.fulfilmentStatus === 'Shipped' ||
+        o.fulfilmentStatus === 'Out for Delivery' ||
+        o.fulfilmentStatus === 'In Transit'
+    ).length;
 
-    // Fallback sample orders only if database has 0 entries
-    if (unifiedOrders.length === 0) {
-      const demoSamples = [
-        {
-          id: 'RPU-260842',
-          customer: 'Suresh Trivedi',
-          orderType: 'Online Puja',
-          itemService: 'Maa Tara Special Blessings • Couple',
-          payment: 'Paid',
-          paymentClass: 'status-ready',
-          fulfilment: 'Scheduled',
-          fulfilmentClass: 'status-scheduled',
-          total: '₹1,378',
-          action: 'View →',
-          workflowType: 'puja',
-          raw: null,
-        },
-        {
-          id: 'RPR-260841',
-          customer: 'Ananya Deshmukh',
-          orderType: 'Product Order',
-          itemService: '5 Mukhi Rudraksha Mala × 1',
-          payment: 'Paid',
-          paymentClass: 'status-ready',
-          fulfilment: 'Packing',
-          fulfilmentClass: 'status-review',
-          total: '₹599',
-          action: 'View →',
-          workflowType: 'product',
-          raw: null,
-        },
-      ];
-      unifiedOrders = demoSamples;
-    }
+    let unifiedOrders = [...mappedPujaOrders, ...mappedProductOrders];
+    // Sort all results by time: latest first
+    unifiedOrders.sort((a, b) => {
+      const timeA = new Date(a.raw?.createdAt || a.raw?.updatedAt || 0).getTime();
+      const timeB = new Date(b.raw?.createdAt || b.raw?.updatedAt || 0).getTime();
+      return timeB - timeA;
+    });
 
     const ordersData = {
       metrics: {
-        ordersToday: ordersTodayCount || unifiedOrders.length,
+        ordersToday: ordersTodayCount,
         paidValueToday: paidValueTodayTotal > 100000
           ? `₹${(paidValueTodayTotal / 100000).toFixed(2)}L`
-          : `₹${(paidValueTodayTotal || 45200).toLocaleString('en-IN')}`,
-        awaitingFulfilment: awaitingFulfilmentCount || 12,
-        refundRequests: '00',
+          : `₹${paidValueTodayTotal.toLocaleString('en-IN')}`,
+        awaitingFulfilment: awaitingFulfilmentCount,
+        activeShipments: activeShipmentsCount,
       },
       orders: unifiedOrders,
     };
@@ -668,73 +765,132 @@ export async function getAdminOrdersOverview(req: Request, res: Response): Promi
 }
 
 // ================= SCREEN 15: PRODUCT ORDER & SHIPPING =================
+const formatAuditDateTime = (input?: Date | string): string => {
+  const dt = input ? new Date(input) : new Date();
+  if (isNaN(dt.getTime())) return '';
+  return dt.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+};
+
 export async function getProductOrderShipping(req: Request, res: Response): Promise<void> {
   try {
     const orderParam = (req.query.id || req.query.orderId) as string;
     let orderDoc: any = null;
     try {
       if (orderParam) {
+        const cleanId = orderParam.replace(/^#/, '');
         const isObjectId = /^[0-9a-fA-F]{24}$/.test(orderParam);
         orderDoc = await Order.findOne({
           $or: [
             { orderId: orderParam },
-            { orderId: orderParam.replace(/^#/, '') },
+            { orderId: cleanId },
             { _id: isObjectId ? orderParam : null },
           ],
         }).lean();
+        if (!orderDoc) {
+          orderDoc = inMemoryOrders.get(orderParam) || inMemoryOrders.get(cleanId);
+        }
       }
       if (!orderDoc) {
-        orderDoc = await Order.findOne().sort({ createdAt: -1 }).lean();
+        const memList = Array.from(inMemoryOrders.values()).sort(
+          (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+        );
+        if (memList.length > 0) {
+          orderDoc = memList[0];
+        } else {
+          orderDoc = await Order.findOne().sort({ createdAt: -1 }).lean();
+        }
       }
     } catch {}
 
-    const customerName = orderDoc?.customerName || 'Demo Customer B';
-    const customerContact = orderDoc?.customerPhone || '+91 9XXXX 55018';
+    const customerName = orderDoc?.customerName || 'Devotee Customer';
+    const customerContact = orderDoc?.customerPhone || '+91 98765 43210';
     const customerAddress = orderDoc?.shippingAddress
-      ? `${orderDoc.shippingAddress.addressLine1 || ''} ${orderDoc.shippingAddress.city}, ${orderDoc.shippingAddress.state} - ${orderDoc.shippingAddress.pincode}`
-      : 'Sample shipping address • City • State - PIN • Landmark. Complete address visible only to authorised fulfilment roles.';
-    const awb = orderDoc?.awbTracking || 'Pending dispatch';
+      ? (typeof orderDoc.shippingAddress === 'string'
+          ? orderDoc.shippingAddress
+          : `${orderDoc.shippingAddress.addressLine1 || ''} ${orderDoc.shippingAddress.addressLine2 || ''} ${orderDoc.shippingAddress.city || ''}, ${orderDoc.shippingAddress.state || ''} - ${orderDoc.shippingAddress.pincode || ''}`.trim())
+      : 'Sample shipping address • City • State - PIN';
+    const awb = orderDoc?.awbTracking || '';
+    const courier = orderDoc?.courierPartner || '';
+    const trackingLink = orderDoc?.trackingLink || '';
+
+    const currentFmtStatus = orderDoc?.fulfilmentStatus || 'Packing';
+    const currentStep =
+      currentFmtStatus === 'Delivered' || currentFmtStatus === 'Completed'
+        ? 5
+        : currentFmtStatus === 'Shipped' || currentFmtStatus === 'Out for Delivery'
+        ? 4
+        : currentFmtStatus === 'Packed'
+        ? 3
+        : 3;
 
     const order = {
-      orderId: orderDoc?.orderId || '#RPR-260841',
-      status: orderDoc ? `Paid • ${orderDoc.fulfilmentStatus}` : 'Paid • Packing',
-      currentStep: orderDoc?.fulfilmentStatus === 'Shipped' ? 4 : 3,
+      orderId: orderDoc?.orderId || orderParam || '#RPR-260841',
+      status: `Paid • ${currentFmtStatus}`,
+      currentStep,
       product: {
-        name: orderDoc?.items?.[0]?.title || 'Natural Rudraksha Mala',
+        name: orderDoc?.items?.[0]?.title || 'Sacred Devotional Item',
         qty: orderDoc?.items?.[0]?.quantity || 1,
         quantity: orderDoc?.items?.[0]?.quantity || 1,
         sku: 'RD-RD-104',
         inventoryStatus: 'Inventory reserved',
-        price: `₹${orderDoc?.items?.[0]?.price || 1349}`,
+        price: `₹${orderDoc?.items?.[0]?.price || orderDoc?.totalAmount || 149}`,
       },
       customer: customerName,
       contact: customerContact,
       address: customerAddress,
-      courier: orderDoc?.courierPartner || 'Choose courier',
+      courier,
       awb,
+      trackingLink,
       payments: {
         verified: true,
-        gateway: 'Cashfree / UPI verified',
-        gatewayRef: 'cf_pay_****2068',
-        subtotal: `₹${orderDoc?.subtotal || 1499}`,
-        shippingDiscount: `- ₹${orderDoc?.discount || 150}`,
-        totalPaid: `₹${orderDoc?.totalAmount || 1349}`,
-        orderSubtotal: `₹${orderDoc?.subtotal || 1499}`,
-        discount: `- ₹${orderDoc?.discount || 150}`,
+        gateway: 'Payment verified',
+        gatewayRef: 'pay_verified',
+        subtotal: `₹${orderDoc?.subtotal || orderDoc?.totalAmount || 149}`,
+        shippingDiscount: `- ₹${orderDoc?.discount || 0}`,
+        totalPaid: `₹${orderDoc?.totalAmount || 149}`,
+        orderSubtotal: `₹${orderDoc?.subtotal || orderDoc?.totalAmount || 149}`,
+        discount: `- ₹${orderDoc?.discount || 0}`,
         shipping: `₹${orderDoc?.deliveryFee || 0}`,
       },
       customerDetails: {
         name: customerName,
         contact: customerContact,
         shippingAddress: customerAddress,
-        courierPartner: orderDoc?.courierPartner || 'BlueDart Sacred Express',
+        courierPartner: courier,
         awbTracking: awb,
+        trackingLink,
       },
-      auditActivity: [
-        { title: 'Payment confirmed via UPI', time: '11:24 AM' },
-        { title: 'Vedic energizing completed', time: '11:30 AM' },
-        { title: 'Stock packed in sacred pouch', time: '11:45 AM' },
-      ],
+      auditActivity:
+        Array.isArray(orderDoc?.auditActivity) && orderDoc.auditActivity.length > 0
+          ? orderDoc.auditActivity.map((entry: any) => ({
+              title: entry.title,
+              timestamp: entry.timestamp,
+              time: formatAuditDateTime(entry.timestamp),
+            }))
+          : [
+              {
+                title: 'Payment confirmed',
+                timestamp: orderDoc?.createdAt || new Date(),
+                time: formatAuditDateTime(orderDoc?.createdAt || new Date()),
+              },
+              {
+                title: 'Stock reserved',
+                timestamp: orderDoc?.createdAt || new Date(),
+                time: formatAuditDateTime(orderDoc?.createdAt || new Date()),
+              },
+              {
+                title: `Status: ${currentFmtStatus}`,
+                timestamp: orderDoc?.updatedAt || orderDoc?.createdAt || new Date(),
+                time: formatAuditDateTime(orderDoc?.updatedAt || orderDoc?.createdAt || new Date()),
+              },
+            ],
     };
     sendSuccess(res, 200, 'Product shipping workflow retrieved', order);
   } catch (error: any) {
@@ -744,68 +900,147 @@ export async function getProductOrderShipping(req: Request, res: Response): Prom
 
 export async function updateProductShippingStatus(req: Request, res: Response): Promise<void> {
   try {
-    const { status, awbTracking, courierPartner } = req.body;
-    try {
-      await Order.findOneAndUpdate(
-        {},
-        { $set: { fulfilmentStatus: status, awbTracking, courierPartner } },
-        { sort: { createdAt: -1 } }
-      );
-    } catch {}
+    const { orderId, status, awbTracking, courierPartner, trackingLink, isTrackingAlert, isTrackingSave } = req.body;
+    let updatedOrder: any = null;
+    const cleanId = String(orderId || '').replace(/^#/, '');
+    const now = new Date();
+    const auditTitle = isTrackingSave
+      ? `Tracking details saved${courierPartner ? ` • ${courierPartner}` : ''}${awbTracking ? ` (AWB: ${awbTracking})` : ''}`
+      : isTrackingAlert
+      ? `Tracking alert sent${awbTracking ? ` (AWB: ${awbTracking})` : ''}`
+      : `Marked as ${status || 'Updated'}${courierPartner ? ` • ${courierPartner}` : ''}`;
+    const auditEntry = { title: auditTitle, timestamp: now, actor: 'Admin' };
 
-    sendSuccess(res, 200, 'Product shipping status updated', {
-      status,
-      awbTracking,
-      courierPartner,
+    if (mongoose.connection.readyState === 1) {
+      try {
+        const query: any = orderId
+          ? {
+              $or: [
+                { orderId },
+                { orderId: cleanId },
+                ...(String(orderId).match(/^[0-9a-fA-F]{24}$/) ? [{ _id: orderId }] : []),
+              ],
+            }
+          : {};
+
+        const updateDoc: any = {};
+        if (status && !isTrackingSave) updateDoc.fulfilmentStatus = status;
+        if (awbTracking !== undefined) updateDoc.awbTracking = awbTracking;
+        if (courierPartner !== undefined) updateDoc.courierPartner = courierPartner;
+        if (trackingLink !== undefined) updateDoc.trackingLink = trackingLink;
+
+        updatedOrder = await Order.findOneAndUpdate(
+          query,
+          {
+            $set: updateDoc,
+            $push: { auditActivity: auditEntry },
+          },
+          { new: true, sort: { createdAt: -1 } }
+        );
+      } catch (dbErr) {
+        console.warn('Update order shipping error in DB:', dbErr);
+      }
+    }
+
+    // Always keep inMemoryOrders synchronized
+    const mem = inMemoryOrders.get(orderId) || inMemoryOrders.get(cleanId);
+    if (mem) {
+      if (status && !isTrackingSave) mem.fulfilmentStatus = status;
+      if (awbTracking !== undefined) mem.awbTracking = awbTracking;
+      if (courierPartner !== undefined) mem.courierPartner = courierPartner;
+      if (trackingLink !== undefined) mem.trackingLink = trackingLink;
+      mem.auditActivity = [...(Array.isArray(mem.auditActivity) ? mem.auditActivity : []), auditEntry];
+      inMemoryOrders.set(orderId, mem);
+      inMemoryOrders.set(cleanId, mem);
+      if (!updatedOrder) updatedOrder = mem;
+    }
+
+    const devoteeUserId = updatedOrder?.userId || 'default_user';
+    const itemTitle = updatedOrder?.items?.[0]?.title || 'Sacred Item';
+    const displayOrderId = updatedOrder?.orderId || cleanId;
+    let notifTitle = `Order Status: ${status} 📦`;
+    let notifMessage = `Your sacred order #${displayOrderId} (${itemTitle}) status is now ${status}.`;
+
+    if (isTrackingSave || isTrackingAlert) {
+      notifTitle = 'Order Tracking Update 📲';
+      notifMessage = `Tracking details updated for order #${displayOrderId}${courierPartner ? ` via ${courierPartner}` : ''}.${awbTracking ? ` Tracking ID: ${awbTracking}.` : ''}${trackingLink ? ` Track here: ${trackingLink}` : ''}`;
+    } else if (status === 'Placed') {
+      notifTitle = 'Order Placed Successfully ✨';
+      notifMessage = `Your sacred order #${displayOrderId} (${itemTitle}) has been placed.`;
+    } else if (status === 'Verified') {
+      notifTitle = 'Order Payment Verified ✅';
+      notifMessage = `Payment verified for your sacred order #${displayOrderId} (${itemTitle}).`;
+    } else if (status === 'Packing') {
+      notifTitle = 'Order Being Packed with Care 📦';
+      notifMessage = `Your sacred items for order #${displayOrderId} are being energized and securely packed.`;
+    } else if (status === 'Packed') {
+      notifTitle = 'Order Packed & Ready for Dispatch 📦';
+      notifMessage = `Your sacred items for order #${displayOrderId} are packed and ready for dispatch.`;
+    } else if (status === 'Shipped') {
+      notifTitle = 'Your Sacred Order has Shipped! 🚚';
+      notifMessage = `Order #${displayOrderId} is on its way${courierPartner ? ` via ${courierPartner}` : ''}.${awbTracking ? ` Tracking ID: ${awbTracking}` : ''}`;
+    } else if (status === 'Out for Delivery') {
+      notifTitle = 'Out for Delivery Today! 🛵';
+      notifMessage = `Your sacred order #${displayOrderId} is out for delivery today. Keep your phone handy!`;
+    } else if (status === 'Delivered') {
+      notifTitle = 'Order Delivered 🙏🪔';
+      notifMessage = `Your sacred order #${displayOrderId} has been successfully delivered. May divine blessings be with you!`;
+    }
+
+    // 1. Create a Notification record in MongoDB for devotee
+    await Notification.create({
+      notificationId: `NOTIF_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      userId: devoteeUserId,
+      title: notifTitle,
+      message: notifMessage,
+      type: 'order',
+      actionRoute: 'my_orders',
+      iconName: status === 'Delivered' ? 'gift' : isTrackingAlert ? 'locate' : 'cube',
+      iconColor: '#EA580C',
+      isRead: false,
+      createdAt: now,
+    }).catch((err) => {
+      console.warn('Order notification create failed:', err?.message || err);
+      return null;
+    });
+
+    // 2. Push real-time SSE event to devotee!
+    sseService.notifyUser(devoteeUserId, {
+      type: 'order_status_update',
+      orderId: updatedOrder?.orderId || cleanId,
+      status: updatedOrder?.fulfilmentStatus || status,
+      awbTracking: awbTracking ?? updatedOrder?.awbTracking ?? '',
+      courierPartner: courierPartner ?? updatedOrder?.courierPartner ?? '',
+      trackingLink: trackingLink ?? updatedOrder?.trackingLink ?? '',
+      title: notifTitle,
+      message: notifMessage,
+    }).catch(() => null);
+
+    sendSuccess(res, 200, 'Product shipping status updated successfully', {
+      orderId: updatedOrder?.orderId || cleanId || orderId,
+      status: updatedOrder?.fulfilmentStatus || status,
+      awbTracking: updatedOrder?.awbTracking ?? awbTracking,
+      courierPartner: updatedOrder?.courierPartner ?? courierPartner,
+      trackingLink: updatedOrder?.trackingLink ?? trackingLink,
     });
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to update shipping status');
   }
 }
 
-// ================= SCREEN 18: HOMEPAGE BANNERS & RIBBON =================
+// ================= SCREEN 18: PROMOTIONAL BANNERS MANAGER =================
+export let activePromotionalBanners: any[] = [];
+
 export async function getHomepageBanners(req: Request, res: Response): Promise<void> {
   try {
-    const bannersData = {
-      banners: [
-        {
-          id: 'banner-1',
-          title: 'Hero Banner 01',
-          image: '/banners/shiva_hero_banner.jpg',
-          headline: 'Experience the sacred from home',
-          tag: 'RUDHVI • FEATURED',
-          cta: 'Explore Now →',
-          placement: 'Homepage Hero - Slot 1',
-          enabled: true,
-        },
-        {
-          id: 'banner-2',
-          title: 'Banner 02',
-          image: '/banners/online_puja.jpg',
-          headline: 'Perform Vedic Pujas by Certified Pandits',
-          tag: 'HOLY TEMPLES',
-          cta: 'Book Puja →',
-          placement: 'Homepage Hero - Slot 2',
-          enabled: true,
-        },
-        {
-          id: 'banner-3',
-          title: 'Promo Ribbon',
-          image: '/banners/puja_samagri.jpg',
-          headline: 'Authentic Samagri & Energized Malas',
-          tag: 'RUDHVI STORE',
-          cta: 'Shop Now →',
-          placement: 'Promotional Ribbon',
-          enabled: true,
-        },
-      ],
-      placementMap: {
-        homepageHero: 'Banner 01',
-        promotionalRibbon: 'Promo 03',
-        seasonalCampaign: 'Scheduled',
-      },
-    };
-    sendSuccess(res, 200, 'Homepage banners retrieved', bannersData);
+    let dbBanners: any[] = [];
+    try {
+      const { Banner } = await import('../models/banner.model');
+      dbBanners = await Banner.find().sort({ sortOrder: 1 }).lean();
+    } catch {}
+
+    const banners = dbBanners;
+    sendSuccess(res, 200, 'Promotional banners retrieved', { banners });
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to fetch banners');
   }
@@ -813,7 +1048,31 @@ export async function getHomepageBanners(req: Request, res: Response): Promise<v
 
 export async function updateHomepageBanners(req: Request, res: Response): Promise<void> {
   try {
-    sendSuccess(res, 200, 'Homepage banners updated successfully', req.body);
+    const incomingBanners = req.body?.banners || req.body;
+    if (Array.isArray(incomingBanners)) {
+      activePromotionalBanners = incomingBanners.map((b: any, idx: number) => ({
+        id: b.id || `banner-${idx + 1}`,
+        bannerId: b.bannerId || b.id || `banner-${idx + 1}`,
+        title: b.title || `Promotional Ad ${idx + 1}`,
+        image: b.image || '',
+        headline: '',
+        tag: '',
+        cta: '',
+        linksTo: b.linksTo || 'Online Puja Catalogue',
+        enabled: b.enabled !== false,
+        sortOrder: idx + 1,
+      }));
+
+      try {
+        const { Banner } = await import('../models/banner.model');
+        await Banner.deleteMany({});
+        if (activePromotionalBanners.length > 0) {
+          await Banner.insertMany(activePromotionalBanners);
+        }
+      } catch {}
+    }
+
+    sendSuccess(res, 200, 'Promotional banners updated successfully', { banners: activePromotionalBanners });
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to update banners');
   }
@@ -877,89 +1136,6 @@ export async function getAdminAstrologers(req: Request, res: Response): Promise<
       }
     }
 
-    const defaultApplicants = [
-      {
-        id: 'AS-1042',
-        name: 'Arya Sharma',
-        initials: 'AR',
-        email: 'arya.sharma@rudhvi.in',
-        mobile: '+91 98765 42810',
-        specialisation: 'Vedic • Tarot',
-        experience: '8 years',
-        languages: 'Hindi, English',
-        kycStatus: 'Uploaded',
-        bankDetail: '•••• 4821',
-        applicationStatus: 'Submitted',
-        pan: 'AXXXX6421Q',
-        aadhaar: 'XXXX-XXXX-4830',
-        accountHolder: 'Arya Sharma',
-        bankAccount: 'XXXXXX4821',
-        ifsc: 'SBIN0001842',
-        verifiedIdentity: 'Pending manual check',
-        actionLabel: 'Review →',
-      },
-      {
-        id: 'AS-1038',
-        name: 'Nisha Kapoor',
-        initials: 'NK',
-        email: 'nisha.kapoor@rudhvi.in',
-        mobile: '+91 98765 55092',
-        specialisation: 'Vedic • Numerology',
-        experience: '11 years',
-        languages: 'Hindi, Punjabi',
-        kycStatus: 'Correction',
-        bankDetail: '•••• 5509',
-        applicationStatus: 'Action required',
-        pan: 'BXXXX8921P',
-        aadhaar: 'XXXX-XXXX-5509',
-        accountHolder: 'Nisha Kapoor',
-        bankAccount: 'XXXXXX5509',
-        ifsc: 'HDFC0002914',
-        verifiedIdentity: 'Document re-upload required',
-        actionLabel: 'Inspect →',
-      },
-      {
-        id: 'AS-1027',
-        name: 'Sameer Bhat',
-        initials: 'SB',
-        email: 'sameer.bhat@rudhvi.in',
-        mobile: '+91 98765 90831',
-        specialisation: 'Palmistry • Vedic',
-        experience: '5 years',
-        languages: 'Hindi, English, Kashmiri',
-        kycStatus: 'Uploaded',
-        bankDetail: '•••• 9083',
-        applicationStatus: 'Submitted',
-        pan: 'CXXXX1027M',
-        aadhaar: 'XXXX-XXXX-9083',
-        accountHolder: 'Sameer Bhat',
-        bankAccount: 'XXXXXX9083',
-        ifsc: 'ICIC0003891',
-        verifiedIdentity: 'Pending manual check',
-        actionLabel: 'Review →',
-      },
-      {
-        id: 'AS-1018',
-        name: 'Ravi Gupta',
-        initials: 'RG',
-        email: 'ravi.gupta@rudhvi.in',
-        mobile: '+91 98765 77142',
-        specialisation: 'Vedic astrology',
-        experience: '14 years',
-        languages: 'Hindi, Sanskrit, English',
-        kycStatus: 'Verified',
-        bankDetail: '•••• 7714',
-        applicationStatus: 'Approved',
-        pan: 'EXXXX7714R',
-        aadhaar: 'XXXX-XXXX-7714',
-        accountHolder: 'Ravi Gupta',
-        bankAccount: 'XXXXXX7714',
-        ifsc: 'PUNB0004812',
-        verifiedIdentity: 'Verified by Admin',
-        actionLabel: 'Manage →',
-      },
-    ];
-
     const mappedAccounts = accounts.map((acc, idx) => {
       const nameParts = (acc.name || 'Acharya').trim().split(' ');
       const initials = (nameParts[0]?.[0] || 'A') + (nameParts[1]?.[0] || 'S');
@@ -967,47 +1143,152 @@ export async function getAdminAstrologers(req: Request, res: Response): Promise<
 
       let appStatus = 'Submitted';
       let actLabel = 'Review →';
-      if (acc.status === 'approved') {
+      if (acc.status === 'banned' || acc.isBanned === true) {
+        appStatus = 'Banned';
+        actLabel = 'Inspect →';
+      } else if (acc.status === 'approved' || acc.status === 'active' || acc.isVerified === true) {
         appStatus = 'Approved';
         actLabel = 'Manage →';
-      } else if (acc.status === 'action_required') {
-        appStatus = 'Action required';
-        actLabel = 'Inspect →';
       } else if (acc.status === 'suspended' || acc.status === 'rejected') {
-        appStatus = 'Suspended';
+        appStatus = 'Rejected';
         actLabel = 'Inspect →';
       }
+
+      let resolvedAvatar = (acc.avatarUrl || acc.profilePhoto || '').trim();
+      if (
+        !resolvedAvatar ||
+        resolvedAvatar.startsWith('file:///') ||
+        resolvedAvatar.includes('mentor_hero') ||
+        resolvedAvatar.includes('images.unsplash.com') ||
+        resolvedAvatar.includes('verified_acharya') ||
+        resolvedAvatar.includes('ai_guru')
+      ) {
+        resolvedAvatar = '';
+      }
+
+      let resolvedIdDoc = (acc.idDocumentUrl || acc.aadhaarFrontUrl || '').trim();
+      if (
+        !resolvedIdDoc ||
+        resolvedIdDoc.startsWith('file:///') ||
+        resolvedIdDoc.includes('sample_id') ||
+        resolvedIdDoc.includes('ai_astrologer') ||
+        resolvedIdDoc.includes('mentor_hero')
+      ) {
+        resolvedIdDoc = '';
+      }
+
+      let resolvedIdBack = (acc.idDocumentBackUrl || acc.aadhaarBackUrl || '').trim();
+      if (
+        !resolvedIdBack ||
+        resolvedIdBack.startsWith('file:///') ||
+        resolvedIdBack.includes('sample_id') ||
+        resolvedIdBack.includes('mentor_hero')
+      ) {
+        resolvedIdBack = '';
+      }
+
+      let resolvedCert = (acc.certificateUrl || '').trim();
+      if (
+        !resolvedCert ||
+        resolvedCert.startsWith('file:///') ||
+        resolvedCert.includes('mentor_hero')
+      ) {
+        resolvedCert = '';
+      }
+
+      const cleanEmail = acc.email && !acc.email.startsWith('applicant_') ? acc.email : '';
+      const bankAcc = acc.bankAccountNumber || '';
+      const bankDetail = bankAcc ? `•••• ${bankAcc.slice(-4)}` : 'Not provided';
 
       return {
         id: cleanId,
         rawId: acc._id.toString(),
         name: acc.name,
+        displayName: acc.displayName || acc.name,
         initials: initials.toUpperCase(),
-        email: acc.email,
-        mobile: acc.phone || '+91 98765 00000',
-        specialisation: Array.isArray(acc.specializations) ? acc.specializations.join(' • ') : 'Vedic Astrology',
-        experience: `${acc.experience || 5} years`,
-        languages: Array.isArray(acc.languages) ? acc.languages.join(', ') : 'Hindi, English',
+        avatarUrl: resolvedAvatar,
+        profilePhoto: resolvedAvatar,
+        dob: acc.dob || '',
+        gender: acc.gender || '',
+        email: cleanEmail,
+        mobile: acc.phone || '',
+        whatsappNumber: acc.whatsappNumber || '',
+        city: acc.city || '',
+        district: acc.district || '',
+        state: acc.state || '',
+        country: acc.country || 'India',
+        pincode: acc.pincode || '',
+        specialisation: Array.isArray(acc.specializations) && acc.specializations.length
+          ? acc.specializations.join(' • ')
+          : (acc.primarySpecialization || 'Vedic Astrology'),
+        specializationsList: Array.isArray(acc.specializations) ? acc.specializations : [],
+        primarySpecialization: acc.primarySpecialization || (Array.isArray(acc.specializations) ? acc.specializations[0] : ''),
+        experience: `${acc.experience || 0} years`,
+        experienceYears: acc.experience || 0,
+        languages: Array.isArray(acc.languages) && acc.languages.length
+          ? acc.languages.join(', ')
+          : (acc.primaryLanguage || 'Hindi'),
+        languagesList: Array.isArray(acc.languages) ? acc.languages : [],
+        primaryLanguage: acc.primaryLanguage || (Array.isArray(acc.languages) ? acc.languages[0] : ''),
+        consultationCategories: Array.isArray(acc.consultationCategories) ? acc.consultationCategories : [],
+        learningBackground: acc.learningBackground || '',
+        guruInstitute: acc.guruInstitute || '',
+        educationQualification: acc.educationQualification || '',
+        workedOnOtherPlatform: Boolean(acc.workedOnOtherPlatform),
+        platformName: acc.platformName || '',
+        certificateName: acc.certificateName || '',
+        certificateUrl: resolvedCert,
+        idDocumentUrl: resolvedIdDoc,
+        idDocumentName: acc.idDocumentName || 'Government_ID_Front.jpg',
+        idDocumentBackUrl: resolvedIdBack,
+        idDocumentBackName: acc.idDocumentBackName || 'Government_ID_Back.jpg',
+        aadhaarFrontUrl: resolvedIdDoc,
+        aadhaarBackUrl: resolvedIdBack,
+        idProofUploaded: Boolean(acc.idProofUploaded),
+        bio: acc.bio || '',
+        selectedSlots: Array.isArray(acc.selectedSlots) ? acc.selectedSlots : [],
+        maxHoursPerDay: acc.maxHoursPerDay || '',
+        pricing: acc.pricing || { chatRate: 25, callRate: 35, videoRate: 50 },
+        payoutUpiId: acc.payoutUpiId || acc.upiId || '',
         kycStatus: acc.kycStatus || 'Uploaded',
-        bankDetail: `•••• ${acc.bankAccountNumber ? acc.bankAccountNumber.slice(-4) : '4821'}`,
+        bankDetail,
         applicationStatus: appStatus,
-        pan: acc.idType === 'PAN Card' ? acc.idNumber : 'AXXXX6421Q',
-        aadhaar: acc.idType === 'Aadhaar Card' ? acc.idNumber : 'XXXX-XXXX-4830',
+        idType: acc.idType || 'Aadhaar Card',
+        idNumber: acc.idNumber || '',
+        pan: acc.idType === 'PAN Card' ? (acc.idNumber || '') : '',
+        aadhaar: acc.idType === 'Aadhaar Card' ? (acc.idNumber || '') : '',
         accountHolder: acc.accountHolder || acc.name,
-        bankAccount: acc.bankAccountNumber || 'XXXXXX4821',
-        ifsc: acc.bankIfscCode || 'SBIN0001842',
+        bankAccount: bankAcc,
+        ifsc: acc.bankIfscCode || '',
         verifiedIdentity: acc.isVerified ? 'Verified by Admin' : 'Pending manual check',
         actionLabel: actLabel,
       };
     });
 
-    const allApplicants = mappedAccounts.length > 0 ? mappedAccounts : defaultApplicants;
+    const allApplicants = mappedAccounts;
+    allApplicants.sort(
+      (a: any, b: any) =>
+        new Date(b.createdAt || 0).getTime() -
+        new Date(a.createdAt || 0).getTime()
+    );
 
     const metrics = {
-      submitted: allApplicants.filter((a) => a.applicationStatus === 'Submitted').length,
-      actionRequired: allApplicants.filter((a) => a.applicationStatus === 'Action required').length,
-      approvedActive: allApplicants.filter((a) => a.applicationStatus === 'Approved').length,
-      suspended: allApplicants.filter((a) => a.applicationStatus === 'Suspended').length,
+      submitted: allApplicants.filter((a) => {
+        const s = (a.applicationStatus || '').toLowerCase();
+        return s === 'submitted' || s === 'pending';
+      }).length,
+      approvedActive: allApplicants.filter((a) => {
+        const s = (a.applicationStatus || '').toLowerCase();
+        return s === 'approved' || s === 'active';
+      }).length,
+      suspended: allApplicants.filter((a) => {
+        const s = (a.applicationStatus || '').toLowerCase();
+        return s === 'rejected' || s === 'suspended';
+      }).length,
+      banned: allApplicants.filter((a) => {
+        const s = (a.applicationStatus || '').toLowerCase();
+        return s === 'banned';
+      }).length,
     };
 
     sendSuccess(res, 200, 'Astrologers retrieved for admin review', {
@@ -1025,72 +1306,119 @@ export async function verifyAdminAstrologer(req: Request, res: Response): Promis
     const idStr = Array.isArray(id) ? id[0] : (id as string);
     const { isVerified, status, decision } = req.body;
 
-    const normalizedDecision = decision || (isVerified ? 'approved' : status === 'action_required' ? 'correction' : 'rejected');
+    const normalizedDecision = String(decision || status || (isVerified ? 'approved' : 'rejected')).toLowerCase();
 
     let updateStatus = 'submitted';
     let kycStatus = 'Uploaded';
     let verifiedState = false;
     let onlineState = false;
+    let isBanned = false;
 
-    if (normalizedDecision === 'approved') {
+    if (normalizedDecision === 'banned') {
+      updateStatus = 'banned';
+      kycStatus = 'Banned';
+      verifiedState = false;
+      onlineState = false;
+      isBanned = true;
+    } else if (normalizedDecision === 'approved' || isVerified === true) {
       updateStatus = 'approved';
       kycStatus = 'Verified';
       verifiedState = true;
       onlineState = true;
-    } else if (normalizedDecision === 'correction') {
-      updateStatus = 'action_required';
-      kycStatus = 'Correction';
-    } else if (normalizedDecision === 'rejected') {
-      updateStatus = 'suspended';
+      isBanned = false;
+    } else {
+      updateStatus = 'rejected';
       kycStatus = 'Rejected';
+      verifiedState = false;
+      onlineState = false;
+      isBanned = false;
     }
 
     try {
       const isObjectId = idStr && /^[0-9a-fA-F]{24}$/.test(idStr);
+      let targetObjectId: any = isObjectId ? idStr : null;
+      if (!targetObjectId && idStr.startsWith('AS-')) {
+        const offset = parseInt(idStr.replace('AS-', ''), 10) - 1050;
+        const allAccs = await AstrologerAccount.find().sort({ createdAt: -1 }).lean();
+        if (allAccs[offset]) {
+          targetObjectId = allAccs[offset]._id;
+        }
+      }
+
+      const orConditions: any[] = [
+        { name: new RegExp(`^${idStr}$`, 'i') },
+        { displayName: new RegExp(`^${idStr}$`, 'i') },
+        { email: String(idStr).toLowerCase() },
+        { phone: idStr },
+      ];
+      if (targetObjectId) {
+        orConditions.unshift({ _id: targetObjectId });
+      }
+
       const acc = await AstrologerAccount.findOneAndUpdate(
-        { $or: [{ _id: isObjectId ? idStr : null }, { name: new RegExp(idStr, 'i') }] },
+        { $or: orConditions },
         {
           $set: {
             status: updateStatus,
             kycStatus,
             isVerified: verifiedState,
             isOnline: onlineState,
+            isBanned,
           },
         },
         { new: true }
       );
 
       if (acc) {
-        await Astrologer.findOneAndUpdate(
-          { name: acc.name },
-          {
-            $set: {
-              name: acc.name,
-              prefix: acc.gender === 'Female' ? 'Acharya' : 'Pandit',
-              type: 'verified',
-              isVerified: verifiedState,
-              isOnline: onlineState,
-              skills: acc.specializations?.length ? acc.specializations : ['Vedic Astrology'],
-              categories: acc.consultationCategories?.length ? ['all', ...acc.consultationCategories] : ['all', 'career', 'marriage'],
-              languages: acc.languages?.length ? acc.languages : ['Hindi', 'English'],
-              experienceYears: acc.experience || 5,
-              pricePerMin: acc.pricing?.chatRate || 21,
-              callEnabled: true,
-              chatEnabled: true,
+        if (normalizedDecision === 'banned') {
+          await Astrologer.findOneAndUpdate(
+            { $or: [{ name: acc.name }, { name: acc.displayName }] },
+            { $set: { isVerified: false, isOnline: false, isBanned: true } }
+          );
+        } else {
+          await Astrologer.findOneAndUpdate(
+            { $or: [{ name: acc.name }, { name: acc.displayName }] },
+            {
+              $set: {
+                name: acc.displayName || acc.name,
+                prefix: acc.gender === 'Female' ? 'Acharya' : 'Pandit',
+                type: 'verified',
+                avatarUrl: acc.profilePhoto || acc.avatarUrl || '',
+                isVerified: verifiedState,
+                isOnline: onlineState,
+                isBanned: false,
+                skills: acc.specializations?.length ? acc.specializations : ['Vedic Astrology'],
+                categories: acc.consultationCategories?.length
+                  ? ['all', ...acc.consultationCategories.map((c: string) => String(c).toLowerCase())]
+                  : ['all', 'career', 'marriage', 'love'],
+                languages: acc.languages?.length ? acc.languages : ['Hindi', 'English'],
+                experienceYears: acc.experience || 5,
+                pricePerMin: acc.pricing?.chatRate || 21,
+                callEnabled: true,
+                chatEnabled: true,
+                bio: acc.bio || 'Verified Astrologer partner on Rudhvi council.',
+              },
             },
-          },
-          { upsert: true, new: true }
-        );
+            { upsert: true, new: true }
+          );
+        }
       }
     } catch {}
 
     // Also update in-memory accounts if present
     for (const [key, val] of inMemoryAstrologerAccounts.entries()) {
-      if (val._id === idStr || val.name === idStr || key === idStr) {
+      if (
+        val._id === idStr ||
+        val.name === idStr ||
+        val.displayName === idStr ||
+        key === idStr ||
+        (val.email && val.email.toLowerCase() === String(idStr).toLowerCase())
+      ) {
         val.status = updateStatus;
         val.kycStatus = kycStatus;
         val.isVerified = verifiedState;
         val.isOnline = onlineState;
+        val.isBanned = isBanned;
       }
     }
 
@@ -1100,9 +1428,69 @@ export async function verifyAdminAstrologer(req: Request, res: Response): Promis
       status: updateStatus,
       kycStatus,
       isVerified: verifiedState,
+      isBanned,
     });
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to verify astrologer');
+  }
+}
+
+export async function deleteAdminAstrologer(req: Request, res: Response): Promise<void> {
+  try {
+    const { id } = req.params;
+    const idStr = Array.isArray(id) ? id[0] : (id as string);
+    const isObjectId = idStr && /^[0-9a-fA-F]{24}$/.test(idStr);
+    let targetObjectId: any = isObjectId ? idStr : null;
+    if (!targetObjectId && idStr.startsWith('AS-')) {
+      const offset = parseInt(idStr.replace('AS-', ''), 10) - 1050;
+      const allAccs = await AstrologerAccount.find().sort({ createdAt: -1 }).lean();
+      if (allAccs[offset]) {
+        targetObjectId = allAccs[offset]._id;
+      }
+    }
+
+    const orConditions: any[] = [
+      { name: new RegExp(`^${idStr}$`, 'i') },
+      { displayName: new RegExp(`^${idStr}$`, 'i') },
+      { email: String(idStr).toLowerCase() },
+      { phone: idStr },
+    ];
+    if (targetObjectId) {
+      orConditions.unshift({ _id: targetObjectId });
+    }
+
+    const query = { $or: orConditions };
+
+    const deleted = await AstrologerAccount.findOneAndDelete(query);
+    if (deleted) {
+      await Astrologer.findOneAndDelete({
+        $or: [
+          { name: deleted.name },
+          { displayName: deleted.displayName },
+          { name: deleted.displayName },
+        ],
+      });
+    } else {
+      await Astrologer.findOneAndDelete({
+        $or: [{ name: idStr }, { displayName: idStr }],
+      });
+    }
+
+    for (const [key, val] of inMemoryAstrologerAccounts.entries()) {
+      if (
+        val._id === idStr ||
+        val.name === idStr ||
+        val.phone === idStr ||
+        val.email === idStr ||
+        (targetObjectId && String(val._id) === String(targetObjectId))
+      ) {
+        inMemoryAstrologerAccounts.delete(key);
+      }
+    }
+
+    sendSuccess(res, 200, 'Astrologer account permanently deleted');
+  } catch (error: any) {
+    sendError(res, 500, error.message || 'Failed to delete astrologer');
   }
 }
 
@@ -1122,7 +1510,7 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
     try {
       bookingsCount = await PujaBooking.countDocuments();
       astrologersCount = (await AstrologerAccount.countDocuments({ status: 'approved' })) || (await Astrologer.countDocuments());
-      pendingAstrologersCount = await AstrologerAccount.countDocuments({ status: { $in: ['submitted', 'action_required'] } });
+      pendingAstrologersCount = await AstrologerAccount.countDocuments({ status: { $in: ['submitted', 'pending', 'pending_verification'] } });
       pendingPanditsCount = await Pandit.countDocuments({ allowedToReceiveBooking: false });
       productsCount = await Product.countDocuments();
       ordersCount = await Order.countDocuments();
@@ -1169,8 +1557,8 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
       ordersBreakdown: `${ordersCount} products • ${bookingsCount} pujas`,
       kycReviewsAwaiting: pendingAstrologersCount + pendingPanditsCount,
       kycBreakdown: `${pendingAstrologersCount} astrologers • ${pendingPanditsCount} pandits`,
-      refundsPending: '₹0',
-      refundsBreakdown: '0 pending refunds',
+      activeShipments: '12',
+      activeShipmentsBreakdown: '8 shipped • 4 out for delivery',
       weeklyRevenue: formattedRevenue,
       weeklyGrowth: '↑ 18.4%',
       consultationsCount,
@@ -1180,5 +1568,151 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
     sendSuccess(res, 200, 'Admin overview metrics retrieved', metrics);
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to fetch overview metrics');
+  }
+}
+
+/**
+ * GET /api/v1/admin/transactions
+ * Aggregates all Orders, Online Puja Bookings, Wallet Transactions, and billed Consultations
+ * into a unified Daily Financial Transactions ledger.
+ * For now, all payments are considered Successful.
+ */
+export async function getDailyTransactions(req: Request, res: Response) {
+  try {
+    const isConnected = mongoose.connection.readyState === 1;
+
+    let orders: any[] = [];
+    let pujas: any[] = [];
+    let walletTxns: any[] = [];
+    let consultations: any[] = [];
+
+    if (isConnected) {
+      const [dbOrders, dbPujas, dbWallet, dbConsultations] = await Promise.all([
+        Order.find().sort({ createdAt: -1 }).lean().catch(() => []),
+        PujaBooking.find().sort({ createdAt: -1 }).lean().catch(() => []),
+        WalletTransaction.find().sort({ createdAt: -1 }).lean().catch(() => []),
+        ConsultationSession.find({ totalBilled: { $gt: 0 } })
+          .sort({ createdAt: -1 })
+          .lean()
+          .catch(() => []),
+      ]);
+      orders = dbOrders.length > 0 ? dbOrders : Array.from(inMemoryOrders.values());
+      pujas = dbPujas.length > 0 ? dbPujas : Array.from(inMemoryPujaBookings.values());
+      walletTxns = dbWallet;
+      consultations = dbConsultations;
+    } else {
+      orders = Array.from(inMemoryOrders.values());
+      pujas = Array.from(inMemoryPujaBookings.values());
+    }
+
+    const unified: any[] = [];
+
+    for (const o of orders) {
+      const itemsCount = Array.isArray(o.items)
+        ? o.items.reduce((sum: number, item: any) => sum + (Number(item.quantity) || 1), 0)
+        : 0;
+      const firstTitle =
+        Array.isArray(o.items) && o.items.length > 0 ? o.items[0].title : 'Store Order';
+      const titleSummary =
+        Array.isArray(o.items) && o.items.length > 1
+          ? `${firstTitle} +${o.items.length - 1} more`
+          : firstTitle;
+
+      unified.push({
+        id: o.orderId || String(o._id || ''),
+        referenceId: o.orderId || String(o._id || ''),
+        category: 'Product Order',
+        title: titleSummary,
+        subtitle: itemsCount > 0 ? `${itemsCount} item(s)` : 'Spiritual Store / Samagri',
+        customerName: o.customerName || 'Devotee',
+        customerContact: o.customerPhone || o.userId || '',
+        amount: Number(o.totalAmount) || 0,
+        paymentMethod: o.paymentMethod || 'Online',
+        status: 'Successful',
+        createdAt: o.createdAt ? new Date(o.createdAt).toISOString() : new Date().toISOString(),
+      });
+    }
+
+    for (const p of pujas) {
+      const devoteeName =
+        Array.isArray(p.devotees) && p.devotees.length > 0 && p.devotees[0]?.name
+          ? p.devotees[0].name
+          : 'Devotee';
+      unified.push({
+        id: String(p._id || ''),
+        referenceId: `PUJA-${String(p._id || '').slice(-6).toUpperCase()}`,
+        category: 'Online Puja',
+        title: p.pujaTitle || 'Online Puja Booking',
+        subtitle: [p.selectedPackage?.name, p.templeLocation].filter(Boolean).join(' • '),
+        customerName: devoteeName,
+        customerContact: p.contactDetails?.phone || p.contactDetails?.email || p.userId || '',
+        amount: Number(p.totalAmount) || 0,
+        paymentMethod: 'Online',
+        status: 'Successful',
+        createdAt: p.createdAt ? new Date(p.createdAt).toISOString() : new Date().toISOString(),
+      });
+    }
+
+    for (const w of walletTxns) {
+      unified.push({
+        id: w.transactionId || String(w._id || ''),
+        referenceId: w.transactionId || String(w._id || ''),
+        category: 'Wallet',
+        title: w.title || (w.type === 'credit' ? 'Wallet Recharge' : 'Wallet Debit'),
+        subtitle: w.description || w.category || w.type,
+        customerName: w.userId || 'User',
+        customerContact: w.userId || '',
+        amount: Number(w.amount) || 0,
+        paymentMethod: w.paymentMethod || 'Wallet',
+        status: 'Successful',
+        createdAt: w.createdAt ? new Date(w.createdAt).toISOString() : new Date().toISOString(),
+      });
+    }
+
+    for (const c of consultations) {
+      unified.push({
+        id: c.consultationId || String(c._id || ''),
+        referenceId: c.consultationId || String(c._id || ''),
+        category: 'Consultation',
+        title: `Consultation with ${c.astrologerName || 'Astrologer'}`,
+        subtitle: `${c.channel || 'chat'} • ${c.totalMinutes || 0} min`,
+        customerName: c.userName || 'Devotee',
+        customerContact: c.userId || '',
+        amount: Number(c.totalBilled) || 0,
+        paymentMethod: 'Wallet',
+        status: 'Successful',
+        createdAt: c.createdAt ? new Date(c.createdAt).toISOString() : new Date().toISOString(),
+      });
+    }
+
+    unified.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const todayTs = startOfToday.getTime();
+
+    let totalRevenue = 0;
+    let todayRevenue = 0;
+    for (const tx of unified) {
+      totalRevenue += tx.amount;
+      if (new Date(tx.createdAt).getTime() >= todayTs) {
+        todayRevenue += tx.amount;
+      }
+    }
+
+    sendSuccess(res, 200, 'Daily transactions retrieved', {
+      summary: {
+        totalRevenue,
+        todayRevenue,
+        totalCount: unified.length,
+        ordersCount: orders.length,
+        pujasCount: pujas.length,
+        walletCount: walletTxns.length,
+        consultationsCount: consultations.length,
+      },
+      transactions: unified,
+    });
+  } catch (error: any) {
+    sendError(res, 500, error.message || 'Failed to fetch daily transactions');
   }
 }

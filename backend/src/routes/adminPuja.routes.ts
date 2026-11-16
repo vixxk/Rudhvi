@@ -33,7 +33,9 @@ import {
   // Astrologers & Overview
   getAdminAstrologers,
   verifyAdminAstrologer,
+  deleteAdminAstrologer,
   getAdminOverviewMetrics,
+  getDailyTransactions,
 } from '../controllers/adminPuja.controller';
 import { loginAdmin, getAdminSession } from '../controllers/adminAuth.controller';
 import { requireAdminAuth } from '../middlewares/adminAuth.middleware';
@@ -95,9 +97,13 @@ router.put('/marketing/campaigns', updateHomepageCampaigns);
 // Astrologer Approval & Verification
 router.get('/astrologers', getAdminAstrologers);
 router.put('/astrologers/:id/verify', verifyAdminAstrologer);
+router.patch('/astrologers/:id/verify', verifyAdminAstrologer);
 router.put('/astrologers/:id/decision', verifyAdminAstrologer);
+router.patch('/astrologers/:id/decision', verifyAdminAstrologer);
+router.delete('/astrologers/:id', deleteAdminAstrologer);
 
 // System Overview
 router.get('/overview', getAdminOverviewMetrics);
+router.get('/transactions', getDailyTransactions);
 
 export default router;
