@@ -1137,6 +1137,10 @@ input:checked + .switch-slider:before {
   animation: fadeInDown 0.25s ease;
 }
 
+.admin-toast-banner .toast-icon {
+  display: none !important;
+}
+
 @keyframes fadeInDown {
   from {
     opacity: 0;

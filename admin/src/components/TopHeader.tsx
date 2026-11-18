@@ -54,14 +54,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ currentSection, onNavigate
             <kbd className="search-kbd">⌘K</kbd>
           </div>
 
-          <button
-            className="header-icon-btn"
-            title="System Notifications"
-            onClick={() => alert('All systems normal. 3 online puja bookings awaiting verification.')}
-          >
-            🌿
-          </button>
-
           <div style={{ position: 'relative' }}>
             <div
               className="header-user-pill"

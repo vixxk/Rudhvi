@@ -75,24 +75,6 @@ const SEARCH_DATABASE: SearchItem[] = [
     tab: 'products',
   },
   {
-    id: 'screen-pandit-dir',
-    category: 'Screen',
-    title: 'Pandit & Temple Management Directory',
-    subtitle: 'Screen 12 • 54 registered pandits, KYC reviews & monthly assignments',
-    icon: '🏛️',
-    tab: 'pandits_temples',
-    subView: 'directory',
-  },
-  {
-    id: 'screen-pandit-kyc',
-    category: 'Screen',
-    title: 'Pandit Verification & Service Mapping',
-    subtitle: 'Screen 13 • Pandit PD-0084, masked bank/PAN, linked temples & puja offerings',
-    icon: '🛡️',
-    tab: 'pandits_temples',
-    subView: 'verification',
-  },
-  {
     id: 'screen-orders-unified',
     category: 'Screen',
     title: 'Orders & Bookings Overview',
@@ -152,6 +134,14 @@ const SEARCH_DATABASE: SearchItem[] = [
     icon: '🛒',
     tab: 'abandoned_carts',
   },
+  {
+    id: 'screen-users',
+    category: 'Screen',
+    title: 'Devotees & User Management',
+    subtitle: 'Customer profiles, wallet balances, online activity, and status controls',
+    icon: '👥',
+    tab: 'users',
+  },
 
   // ORDERS & BOOKINGS
   {
@@ -198,9 +188,9 @@ const SEARCH_DATABASE: SearchItem[] = [
     id: 'order-5',
     category: 'Order',
     title: 'Order #RPR-260836 (Puja Samagri Kit)',
-    subtitle: 'Customer: Demo Customer E • ₹599 • Return Review',
-    badge: 'Refund',
-    icon: '↩️',
+    subtitle: 'Customer: Demo Customer E • ₹599 • Delivered',
+    badge: 'Fulfilled',
+    icon: '📦',
     tab: 'orders_bookings',
     subView: 'overview',
   },
@@ -304,27 +294,7 @@ const SEARCH_DATABASE: SearchItem[] = [
     subView: 'catalogue',
   },
 
-  // PANDITS & ASTROLOGERS
-  {
-    id: 'pandit-1',
-    category: 'Pandit',
-    title: 'Pandit Sample A (PD-0083)',
-    subtitle: 'WhatsApp: +91 9XXXX 33102 • 2 linked temples • 14 assignments',
-    badge: 'Approved',
-    icon: '👤',
-    tab: 'pandits_temples',
-    subView: 'directory',
-  },
-  {
-    id: 'pandit-2',
-    category: 'Pandit',
-    title: 'Pandit Sample B (PD-0084)',
-    subtitle: 'WhatsApp: +91 9XXXX 49211 • KYC Awaiting Review • Bank doc required',
-    badge: 'Review Required',
-    icon: '👤',
-    tab: 'pandits_temples',
-    subView: 'verification',
-  },
+  // ASTROLOGERS
   {
     id: 'astro-1',
     category: 'Astrologer',

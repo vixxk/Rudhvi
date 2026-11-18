@@ -4,14 +4,19 @@ import { useLocation, useNavigate } from 'react-router-dom';
 export type AdminTab =
   | 'overview'
   | 'online_puja'
+  | 'puja_samagri'
+  | 'spiritual_store'
   | 'products'
+  | 'users'
   | 'astrologers'
-  | 'pandits_temples'
+  | 'consultations'
+  | 'rashifal_cron'
+  | 'kundlis'
   | 'orders_bookings'
   | 'transactions'
   | 'abandoned_carts'
   | 'promotions'
-  | 'access_audit';
+  | 'feedback';
 
 export type OnlinePujaSubView = 'catalogue' | 'details' | 'pricing';
 
@@ -25,21 +30,163 @@ interface SidebarProps {
 interface NavItem {
   id: AdminTab;
   label: string;
-  icon: string;
+  icon: React.ReactNode;
   path: string;
 }
 
+const renderNavIcon = (id: AdminTab) => {
+  const commonProps = {
+    width: 18,
+    height: 18,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.8,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+  };
+
+  switch (id) {
+    case 'overview':
+      return (
+        <svg {...commonProps}>
+          <rect x="3" y="3" width="7" height="9" rx="1.5" />
+          <rect x="14" y="3" width="7" height="5" rx="1.5" />
+          <rect x="14" y="12" width="7" height="9" rx="1.5" />
+          <rect x="3" y="16" width="7" height="5" rx="1.5" />
+        </svg>
+      );
+    case 'online_puja':
+      return (
+        <svg {...commonProps}>
+          <path d="M12 2.5c-1 3-3.5 5.5-3.5 8.5a6 6 0 0 0 11 0c0-3-2.5-5.5-3.5-8.5-.6 2-1.5 3-2 3s-1.4-1-2-3z" />
+          <path d="M4 17a8 8 0 0 0 16 0H4z" />
+          <path d="M9 21h6" />
+        </svg>
+      );
+    case 'puja_samagri':
+      return (
+        <svg {...commonProps}>
+          <path d="M3 13c1.5 5 6 8 9 8s7.5-3 9-8H3z" />
+          <ellipse cx="12" cy="13" rx="9" ry="3" />
+          <path d="M9 7c0-1.5 1-2.5 1-3.5" />
+          <path d="M12 8c0-2 1-3 1-5" />
+          <path d="M15 7c0-1.5 1-2.5 1-3.5" />
+        </svg>
+      );
+    case 'spiritual_store':
+      return (
+        <svg {...commonProps}>
+          <path d="M6 3h12l4 6-10 12L2 9l4-6z" />
+          <path d="M2 9h20" />
+          <path d="M10 21l-4-12 5-6 5 6-4 12" />
+        </svg>
+      );
+    case 'users':
+      return (
+        <svg {...commonProps}>
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+      );
+    case 'astrologers':
+      return (
+        <svg {...commonProps}>
+          <path d="M12 2v4m0 12v4M2 12h4m12 0h4m-3.5-6.5l-2.8 2.8m-9.4 9.4l-2.8 2.8m0-15l2.8 2.8m9.4 9.4l2.8 2.8" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      );
+    case 'consultations':
+      return (
+        <svg {...commonProps}>
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          <path d="M8 10h.01M12 10h.01M16 10h.01" />
+        </svg>
+      );
+    case 'rashifal_cron':
+      return (
+        <svg {...commonProps}>
+          <circle cx="12" cy="12" r="9" />
+          <polyline points="12 6 12 12 16 14" />
+          <path d="M12 2v2m0 16v2M2 12h2m16 0h2" />
+        </svg>
+      );
+    case 'kundlis':
+      return (
+        <svg {...commonProps}>
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <line x1="3" y1="3" x2="21" y2="21" />
+          <line x1="21" y1="3" x2="3" y2="21" />
+          <line x1="12" y1="3" x2="3" y2="12" />
+          <line x1="3" y1="12" x2="12" y2="21" />
+          <line x1="12" y1="21" x2="21" y2="12" />
+          <line x1="21" y1="12" x2="12" y2="3" />
+        </svg>
+      );
+    case 'orders_bookings':
+      return (
+        <svg {...commonProps}>
+          <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+          <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+          <path d="M9 12l2 2 4-4" />
+          <line x1="9" y1="18" x2="15" y2="18" />
+        </svg>
+      );
+    case 'transactions':
+      return (
+        <svg {...commonProps}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M8 7h8" />
+          <path d="M8 10.5h8" />
+          <path d="M8 10.5h3a2.5 2.5 0 0 0 0-5" />
+          <path d="M11 10.5l4.5 6.5" />
+        </svg>
+      );
+    case 'abandoned_carts':
+      return (
+        <svg {...commonProps}>
+          <circle cx="9" cy="20" r="1.5" />
+          <circle cx="18" cy="20" r="1.5" />
+          <path d="M1 1h4l2.5 12h11.5l2-8H6" />
+          <line x1="12" y1="6" x2="12" y2="10" />
+          <circle cx="12" cy="13" r="0.5" fill="currentColor" />
+        </svg>
+      );
+    case 'promotions':
+      return (
+        <svg {...commonProps}>
+          <path d="M3 11l15-7v14L3 11z" />
+          <path d="M18 9h2a2 2 0 0 1 2 2v0a2 2 0 0 1-2 2h-2" />
+          <path d="M7 13.5v5a2 2 0 0 0 2 2h1" />
+        </svg>
+      );
+    case 'feedback':
+      return (
+        <svg {...commonProps}>
+          <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+          <path d="M9 10h.01M12 10h.01M15 10h.01" />
+        </svg>
+      );
+  }
+};
+
 const NAV_ITEMS: NavItem[] = [
-  { id: 'overview', label: 'Overview', icon: '◈', path: '/' },
-  { id: 'online_puja', label: 'Online Puja', icon: '◈', path: '/online-puja' },
-  { id: 'products', label: 'Physical Products', icon: '◈', path: '/products' },
-  { id: 'astrologers', label: 'Astrologers', icon: '✧', path: '/astrologers' },
-  { id: 'pandits_temples', label: 'Pandits & Temples', icon: '⌂', path: '/pandits' },
-  { id: 'orders_bookings', label: 'Orders & Bookings', icon: '◫', path: '/orders' },
-  { id: 'transactions', label: 'Daily Transactions', icon: '₹', path: '/transactions' },
-  { id: 'abandoned_carts', label: 'Abandoned Carts', icon: '🛒', path: '/abandoned-carts' },
-  { id: 'promotions', label: 'Homepage & Promotions', icon: '✧', path: '/promotions' },
-  { id: 'access_audit', label: 'Access & Audit', icon: '⛨', path: '/access-audit' },
+  { id: 'overview', label: 'Overview', icon: renderNavIcon('overview'), path: '/' },
+  { id: 'online_puja', label: 'Online Puja', icon: renderNavIcon('online_puja'), path: '/online-puja' },
+  { id: 'puja_samagri', label: 'Puja Samagri', icon: renderNavIcon('puja_samagri'), path: '/puja-samagri' },
+  { id: 'spiritual_store', label: 'Spiritual Store', icon: renderNavIcon('spiritual_store'), path: '/spiritual-store' },
+  { id: 'users', label: 'Devotees & Users', icon: renderNavIcon('users'), path: '/users' },
+  { id: 'astrologers', label: 'Astrologers', icon: renderNavIcon('astrologers'), path: '/astrologers' },
+  { id: 'consultations', label: 'Calls & Chats', icon: renderNavIcon('consultations'), path: '/consultations' },
+  { id: 'rashifal_cron', label: 'Rashifal & Cron', icon: renderNavIcon('rashifal_cron'), path: '/rashifal' },
+  { id: 'kundlis', label: 'User Kundlis', icon: renderNavIcon('kundlis'), path: '/kundlis' },
+  { id: 'orders_bookings', label: 'Orders & Bookings', icon: renderNavIcon('orders_bookings'), path: '/orders' },
+  { id: 'transactions', label: 'Daily Transactions', icon: renderNavIcon('transactions'), path: '/transactions' },
+  { id: 'abandoned_carts', label: 'Abandoned Carts', icon: renderNavIcon('abandoned_carts'), path: '/abandoned-carts' },
+  { id: 'promotions', label: 'Promotional Banners', icon: renderNavIcon('promotions'), path: '/promotions' },
+  { id: 'feedback', label: 'Feedback & Suggestions', icon: renderNavIcon('feedback'), path: '/feedback' },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -63,6 +210,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       onSelectTab(item.id);
     }
   };
+
+  const [showLogoutModal, setShowLogoutModal] = React.useState(false);
 
   return (
     <aside className="admin-sidebar">
@@ -109,18 +258,107 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           className="user-action-btn"
           title="Admin Settings & Logout"
-          onClick={() => {
-            const confirmed = window.confirm(
-              'Are you sure you want to sign out of the Rudhvi Admin Console?'
-            );
-            if (confirmed) {
-              alert('You have been signed out of the Rudhvi Admin Console.');
-            }
-          }}
+          onClick={() => setShowLogoutModal(true)}
         >
           ⎋
         </button>
       </div>
+
+      {/* Bespoke Logout Confirmation Modal */}
+      {showLogoutModal && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.7)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 999999,
+            padding: '1rem',
+          }}
+          onClick={() => setShowLogoutModal(false)}
+        >
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: '16px',
+              maxWidth: '420px',
+              width: '100%',
+              padding: '1.75rem',
+              boxShadow: '0 25px 50px -12px rgba(15, 23, 42, 0.35)',
+              textAlign: 'center',
+              position: 'relative',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                width: '52px',
+                height: '52px',
+                borderRadius: '50%',
+                backgroundColor: '#FFF7ED',
+                color: '#EA580C',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '0 auto 1rem',
+                fontSize: '1.5rem',
+              }}
+            >
+              ⎋
+            </div>
+            <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 700, color: '#0F172A' }}>
+              Sign Out of Console?
+            </h3>
+            <p style={{ margin: '0.45rem 0 1.5rem', fontSize: '0.86rem', color: '#64748B', lineHeight: 1.5 }}>
+              Are you sure you want to end your active Rudhvi Super Administrator session?
+            </p>
+            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => setShowLogoutModal(false)}
+                style={{
+                  padding: '0.65rem 1.25rem',
+                  borderRadius: '8px',
+                  border: '1px solid #CBD5E1',
+                  backgroundColor: '#FFFFFF',
+                  color: '#475569',
+                  fontWeight: 600,
+                  fontSize: '0.88rem',
+                  cursor: 'pointer',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLogoutModal(false);
+                  localStorage.removeItem('rudhvi_admin_token');
+                  window.location.reload();
+                }}
+                style={{
+                  padding: '0.65rem 1.35rem',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: '#EA580C',
+                  color: '#FFFFFF',
+                  fontWeight: 600,
+                  fontSize: '0.88rem',
+                  cursor: 'pointer',
+                }}
+              >
+                Sign Out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </aside>
   );
 };

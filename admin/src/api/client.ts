@@ -139,6 +139,10 @@ export interface IPujaSlot {
   id: string;
   date: string;
   time: string;
+  pujaStartDate?: string;
+  pujaStartTime?: string;
+  bookingEndDate?: string;
+  bookingEndTime?: string;
   capacity: string;
   pandit: string;
   state: 'Open' | 'Full';
@@ -157,6 +161,17 @@ export interface IPujaConfig {
   pujaId: string;
   title: string;
   subtitle: string;
+  category?: string;
+  cover?: string;
+  images?: string[];
+  inclusions?: string;
+  supportWhatsApp?: string;
+  associatedPandit?: string;
+  devoteeTypes?: string;
+  startsFrom?: number;
+  nextSlot?: string;
+  bookings?: number;
+  visibility?: 'Published' | 'Featured' | 'Scheduled' | 'Draft' | string;
   priceTiers: IPriceTier[];
   slots: IPujaSlot[];
   addOns: IPaidAddOn[];
@@ -183,14 +198,25 @@ export function getPujaBookings() {
   return apiRequest('/puja-bookings');
 }
 
-export function getAdminPujaConfig() {
-  return apiRequest<any>('/admin/puja-config');
+export function getAdminPujaConfig(id?: string) {
+  return apiRequest<any>(`/admin/puja-config${id ? `?id=${encodeURIComponent(id)}` : ''}`);
 }
 
 export function updateAdminPujaConfig(data: Partial<IPujaConfig>) {
   return apiRequest<any>('/admin/puja-config', {
     method: 'PUT',
     body: JSON.stringify(data),
+  });
+}
+
+export function getAdminAbandonedCarts() {
+  return apiRequest<any>('/cart/admin/abandoned');
+}
+
+export function actionAdminAbandonedCart(id: string, action: string) {
+  return apiRequest<any>(`/cart/admin/abandoned/${encodeURIComponent(id)}/action`, {
+    method: 'POST',
+    body: JSON.stringify({ action }),
   });
 }
 
@@ -217,8 +243,9 @@ export function getProductOrderShipping(id?: string) {
   return apiRequest<any>(`/admin/orders/product-shipping${id ? `?id=${encodeURIComponent(id)}` : ''}`);
 }
 
-export function getProductInventory() {
-  return apiRequest<any>('/admin/inventory');
+export function getProductInventory(type?: string) {
+  const query = type && type !== 'all' ? `?type=${encodeURIComponent(type)}` : '';
+  return apiRequest<any>(`/admin/inventory${query}`);
 }
 
 export function getAdminPujaCatalogue() {
@@ -232,7 +259,13 @@ export function createAdminPuja(data: any) {
   });
 }
 
-export function updateOperationalPujaBookingStatus(data: { status: string; currentStep: number }) {
+export function updateOperationalPujaBookingStatus(data: {
+  bookingId?: string;
+  status?: string;
+  currentStep?: number;
+  proofVideoUrl?: string;
+  sentOnWhatsapp?: boolean;
+}) {
   return apiRequest<any>('/admin/orders/puja-operational/status', {
     method: 'PUT',
     body: JSON.stringify(data),
@@ -258,7 +291,7 @@ export function getAdminOrdersOverview() {
   return apiRequest<any>('/admin/orders');
 }
 
-export function updateProductShippingStatus(data: { status: string; awbTracking?: string; courierPartner?: string }) {
+export function updateProductShippingStatus(data: { orderId?: string; status?: string; awbTracking?: string; courierPartner?: string; trackingLink?: string; isTrackingAlert?: boolean; isTrackingSave?: boolean }) {
   return apiRequest<any>('/admin/orders/product-shipping/status', {
     method: 'PUT',
     body: JSON.stringify(data),
@@ -298,11 +331,165 @@ export function verifyAdminAstrologer(id: string, data: { isVerified?: boolean; 
   });
 }
 
+export function deleteAdminAstrologer(id: string) {
+  return apiRequest<any>(`/admin/astrologers/${id}`, {
+    method: 'DELETE',
+  });
+}
+
 export function createAdminProduct(data: any) {
   return apiRequest<any>('/products', {
     method: 'POST',
     body: JSON.stringify(data),
   });
 }
+
+export function getDailyTransactions() {
+  return apiRequest<any>('/admin/transactions');
+}
+
+export function getAdminUsers(params?: { search?: string; status?: string; activity?: string }) {
+  const query = new URLSearchParams();
+  if (params?.search) query.append('search', params.search);
+  if (params?.status) query.append('status', params.status);
+  if (params?.activity) query.append('activity', params.activity);
+  const qStr = query.toString() ? `?${query.toString()}` : '';
+  return apiRequest<any>(`/admin/users${qStr}`);
+}
+
+export function updateAdminUserStatus(id: string, status: 'Active' | 'Suspended' | 'Banned') {
+  return apiRequest<any>(`/admin/users/${id}/status`, {
+    method: 'PUT',
+    body: JSON.stringify({ status }),
+  });
+}
+
+export function deleteAdminUser(id: string) {
+  return apiRequest<any>(`/admin/users/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export function adjustAdminUserWallet(
+  id: string,
+  amount: number,
+  note: string,
+  type: 'credit' | 'debit' = 'credit'
+) {
+  return apiRequest<any>(`/admin/users/${id}/wallet-adjust`, {
+    method: 'POST',
+    body: JSON.stringify({ amount, note, type }),
+  });
+}
+
+export function getAdminUserActivity(id: string) {
+  return apiRequest<any>(`/admin/users/${id}/activity`);
+}
+
+// Daily Rashifal & Cron Management
+export function getAdminRashifalCronStatus() {
+  return apiRequest<any>('/admin/astrology/rashifal/cron-status');
+}
+
+export function getAdminDailyRashifalList(params?: { date?: string; sign?: string; page?: number; limit?: number }) {
+  const query = new URLSearchParams();
+  if (params?.date) query.append('date', params.date);
+  if (params?.sign) query.append('sign', params.sign);
+  if (params?.page) query.append('page', String(params.page));
+  if (params?.limit) query.append('limit', String(params.limit));
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return apiRequest<any>(`/admin/astrology/rashifal/list${qs}`);
+}
+
+export function triggerAdminRashifalCron() {
+  return apiRequest<any>('/admin/astrology/rashifal/trigger', {
+    method: 'POST',
+  });
+}
+
+// User Kundli Management
+export function getAdminKundliList(params?: { search?: string; page?: number; limit?: number }) {
+  const query = new URLSearchParams();
+  if (params?.search) query.append('search', params.search);
+  if (params?.page) query.append('page', String(params.page));
+  if (params?.limit) query.append('limit', String(params.limit));
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return apiRequest<any>(`/admin/astrology/kundli/list${qs}`);
+}
+
+export function getAdminKundliById(id: string) {
+  return apiRequest<any>(`/admin/astrology/kundli/${id}`);
+}
+
+export function deleteAdminKundli(id: string) {
+  return apiRequest<any>(`/admin/astrology/kundli/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+// Consultations (Chats, Audio Calls, Video Calls) Management
+export function getAdminConsultations(params?: {
+  channel?: string;
+  status?: string;
+  search?: string;
+  astrologerName?: string;
+}) {
+  const query = new URLSearchParams();
+  if (params?.channel) query.append('channel', params.channel);
+  if (params?.status) query.append('status', params.status);
+  if (params?.search) query.append('search', params.search);
+  if (params?.astrologerName) query.append('astrologerName', params.astrologerName);
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return apiRequest<any>(`/consultations/admin/all${qs}`);
+}
+
+export function getAdminConsultationDetail(id: string) {
+  return apiRequest<any>(`/consultations/${id}`);
+}
+
+// Devotee Feedback & Suggestions Management
+export interface AdminFeedbackItem {
+  id: string;
+  userId: string;
+  userName: string;
+  userPhone: string;
+  userEmail?: string;
+  type: 'feedback' | 'suggestion';
+  category: string;
+  rating: number;
+  message: string;
+  status: 'New' | 'Reviewed' | 'Resolved';
+  adminNotes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function getAdminFeedbacks(params?: {
+  type?: string;
+  status?: string;
+  category?: string;
+  search?: string;
+}) {
+  const query = new URLSearchParams();
+  if (params?.type && params.type !== 'All') query.append('type', params.type);
+  if (params?.status && params.status !== 'All') query.append('status', params.status);
+  if (params?.category && params.category !== 'All') query.append('category', params.category);
+  if (params?.search) query.append('search', params.search);
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return apiRequest<any>(`/feedback/admin${qs}`);
+}
+
+export function updateAdminFeedbackStatus(
+  id: string,
+  data: { status?: 'New' | 'Reviewed' | 'Resolved'; adminNotes?: string }
+) {
+  return apiRequest<any>(`/feedback/admin/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  });
+}
+
+
+
 
 

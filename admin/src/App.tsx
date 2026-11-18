@@ -14,10 +14,6 @@ import ProductInventoryView from './components/ProductInventoryView';
 import AddProductDetailsView from './components/AddProductDetailsView';
 import ProductDiscountsView from './components/ProductDiscountsView';
 
-// Screen 12 & Screen 13
-import PanditManagementView from './components/PanditManagementView';
-import PanditsTemplesView from './components/PanditsTemplesView';
-
 // Screen 14, Screen 06 & Screen 15
 import OrdersBookingsOverviewView from './components/OrdersBookingsOverviewView';
 import OrdersWorkflowView from './components/OrdersWorkflowView';
@@ -29,8 +25,15 @@ import HomepageSectionsCouponsView from './components/HomepageSectionsCouponsVie
 // Astrologers & Overview
 import AstrologersView, { DEFAULT_APPLICANTS } from './components/AstrologersView';
 import AstrologerKycDecisionView from './components/AstrologerKycDecisionView';
+import { ConsultationsView } from './components/ConsultationsView';
+import AdminRashifalCronView from './components/AdminRashifalCronView';
+import AdminKundliView from './components/AdminKundliView';
 import OverviewView from './components/OverviewView';
 import GenericSectionView from './components/GenericSectionView';
+import DailyTransactionsView from './components/DailyTransactionsView';
+import AbandonedCartsView from './components/AbandonedCartsView';
+import UserManagementView from './components/UserManagementView';
+import AdminFeedbackView from './components/AdminFeedbackView';
 import AdminLoginView from './components/AdminLoginView';
 import { getAdminToken, logoutAdminApi, getAdminAstrologers, verifyAdminAstrologer } from './api/client';
 
@@ -39,33 +42,50 @@ const AstrologerKycRoute: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
   const navigate = useNavigate();
+  const passedApplicant = (location.state as any)?.applicant;
   const [applicant, setApplicant] = React.useState<any>(
-    (location.state as any)?.applicant || DEFAULT_APPLICANTS.find((a) => a.id === id) || DEFAULT_APPLICANTS[0]
+    passedApplicant || DEFAULT_APPLICANTS.find((a) => a.id === id) || null
   );
 
   React.useEffect(() => {
+    let isMounted = true;
     async function fetchApplicant() {
-      if ((location.state as any)?.applicant) return;
       try {
         const res = await getAdminAstrologers();
-        if (res?.data?.applicants) {
-          const found = res.data.applicants.find((a: any) => a.id === id || a.rawId === id || a.name === id);
-          if (found) setApplicant(found);
+        if (res?.data?.applicants && isMounted) {
+          const found = res.data.applicants.find(
+            (a: any) =>
+              String(a.id).toLowerCase() === String(id).toLowerCase() ||
+              String(a.rawId).toLowerCase() === String(id).toLowerCase() ||
+              String(a.name).toLowerCase() === String(id).toLowerCase()
+          );
+          if (found) {
+            setApplicant(found);
+          } else if (!applicant) {
+            const fallback = DEFAULT_APPLICANTS.find((a) => a.id === id) || DEFAULT_APPLICANTS[0];
+            setApplicant(fallback);
+          }
         }
       } catch (err) {
         console.warn('Applicant fetch error:', err);
+        if (!applicant && isMounted) {
+          setApplicant(DEFAULT_APPLICANTS[0]);
+        }
       }
     }
     fetchApplicant();
-  }, [id, location.state]);
+    return () => {
+      isMounted = false;
+    };
+  }, [id]);
 
-  const handleDecision = async (applicantId: string, decision: 'approved' | 'correction' | 'rejected') => {
+  const handleDecision = async (applicantId: string, decision: 'approved' | 'rejected') => {
     try {
       const targetIdentifier = applicant?.rawId || applicant?.name || applicantId;
       await verifyAdminAstrologer(targetIdentifier, {
         decision,
         isVerified: decision === 'approved',
-        status: decision === 'approved' ? 'approved' : decision === 'correction' ? 'action_required' : 'suspended',
+        status: decision === 'approved' ? 'approved' : 'rejected',
       });
     } catch (err) {
       console.warn('Verify astrologer decision error:', err);
@@ -82,10 +102,14 @@ const AstrologerKycRoute: React.FC = () => {
 };
 
 // Route wrapper for Product Discounts Screen 09
-const ProductDiscountsRoute: React.FC = () => {
+const ProductDiscountsRoute: React.FC<{ defaultStoreType?: 'puja_samagri' | 'spiritual_store' }> = ({
+  defaultStoreType,
+}) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const product = (location.state as any)?.product || {
+  const locationState = location.state as any;
+  const storeType = locationState?.storeType || defaultStoreType || 'spiritual_store';
+  const product = locationState?.product || {
     id: 'prod-1',
     name: 'Natural Rudraksha Mala',
     subtitle: 'Certified listing',
@@ -96,52 +120,17 @@ const ProductDiscountsRoute: React.FC = () => {
     stock: 84,
     discount: '10%',
     status: 'Live',
-    action: 'Edit • Share',
+    action: 'Edit',
   };
+
+  const backPath = storeType === 'puja_samagri' ? '/puja-samagri' : '/spiritual-store';
 
   return (
     <ProductDiscountsView
       product={product}
-      onBackToInventory={() => navigate('/products')}
+      storeType={storeType}
+      onBackToInventory={() => navigate(backPath)}
     />
-  );
-};
-
-// Route wrapper for Pandits & Temples Switcher (Screen 12 & Screen 13)
-const PanditsTemplesRoute: React.FC<{ initialSubView: 'directory' | 'verification' }> = ({ initialSubView }) => {
-  const navigate = useNavigate();
-  return (
-    <div>
-      <div
-        className="workflow-tab-switcher"
-        style={{
-          display: 'flex',
-          gap: '0.75rem',
-          padding: '1rem 2rem 0 2rem',
-        }}
-      >
-        <button
-          className={`workflow-switch-btn ${initialSubView === 'directory' ? 'active' : ''}`}
-          onClick={() => navigate('/pandits')}
-        >
-          Pandit Directory
-        </button>
-        <button
-          className={`workflow-switch-btn ${initialSubView === 'verification' ? 'active' : ''}`}
-          onClick={() => navigate('/pandits/verification')}
-        >
-          Verification & Service Mapping
-        </button>
-      </div>
-
-      {initialSubView === 'directory' ? (
-        <PanditManagementView
-          onReviewPandit={() => navigate('/pandits/verification')}
-        />
-      ) : (
-        <PanditsTemplesView />
-      )}
-    </div>
   );
 };
 
@@ -150,28 +139,6 @@ const OrdersRoute: React.FC<{ initialSubView: 'overview' | 'workflow' }> = ({ in
   const navigate = useNavigate();
   return (
     <div>
-      <div
-        className="workflow-tab-switcher"
-        style={{
-          display: 'flex',
-          gap: '0.75rem',
-          padding: '1rem 2rem 0 2rem',
-        }}
-      >
-        <button
-          className={`workflow-switch-btn ${initialSubView === 'overview' ? 'active' : ''}`}
-          onClick={() => navigate('/orders')}
-        >
-          Unified Orders & Bookings
-        </button>
-        <button
-          className={`workflow-switch-btn ${initialSubView === 'workflow' ? 'active' : ''}`}
-          onClick={() => navigate('/orders/workflow')}
-        >
-          Fulfilment Workflows
-        </button>
-      </div>
-
       {initialSubView === 'overview' ? (
         <OrdersBookingsOverviewView
           onSelectOrder={(selectedOrder) => navigate('/orders/workflow', { state: { order: selectedOrder } })}
@@ -185,31 +152,8 @@ const OrdersRoute: React.FC<{ initialSubView: 'overview' | 'workflow' }> = ({ in
 
 // Route wrapper for Homepage & Promotions Switcher (Screen 18 & Screen 19)
 const PromotionsRoute: React.FC<{ initialSubView: 'banners' | 'sections_coupons' }> = ({ initialSubView }) => {
-  const navigate = useNavigate();
   return (
     <div>
-      <div
-        className="workflow-tab-switcher"
-        style={{
-          display: 'flex',
-          gap: '0.75rem',
-          padding: '1rem 2rem 0 2rem',
-        }}
-      >
-        <button
-          className={`workflow-switch-btn ${initialSubView === 'banners' ? 'active' : ''}`}
-          onClick={() => navigate('/promotions')}
-        >
-          Hero Banners & Ribbon
-        </button>
-        <button
-          className={`workflow-switch-btn ${initialSubView === 'sections_coupons' ? 'active' : ''}`}
-          onClick={() => navigate('/promotions/sections')}
-        >
-          Sections, Offers & Coupons
-        </button>
-      </div>
-
       {initialSubView === 'banners' ? (
         <HomepageBannersManagerView />
       ) : (
@@ -237,20 +181,26 @@ export function App(): React.JSX.Element {
     if (pathname.startsWith('/online-puja/create')) return 'Create Online Puja';
     if (pathname.startsWith('/online-puja/pricing')) return 'Puja Pricing & Setup';
     if (pathname.startsWith('/online-puja')) return 'Online Puja';
+    if (pathname.startsWith('/puja-samagri/add')) return 'Add Puja Samagri';
+    if (pathname.startsWith('/puja-samagri/discounts')) return 'Puja Samagri Pricing';
+    if (pathname.startsWith('/puja-samagri')) return 'Puja Samagri';
+    if (pathname.startsWith('/spiritual-store/add')) return 'Add Spiritual Store Item';
+    if (pathname.startsWith('/spiritual-store/discounts')) return 'Spiritual Store Pricing';
+    if (pathname.startsWith('/spiritual-store')) return 'Spiritual Store';
     if (pathname.startsWith('/products/add')) return 'Add Physical Product';
     if (pathname.startsWith('/products/discounts')) return 'Product Discounts';
     if (pathname.startsWith('/products')) return 'Physical Products';
     if (pathname.startsWith('/astrologers/')) return 'Astrologer KYC Decision';
     if (pathname.startsWith('/astrologers')) return 'Astrologers';
-    if (pathname.startsWith('/pandits/verification')) return 'Pandit Verification';
-    if (pathname.startsWith('/pandits')) return 'Pandits & Temples';
+    if (pathname.startsWith('/rashifal')) return 'Daily Rashifal & Cron Engine';
+    if (pathname.startsWith('/kundlis')) return 'User Kundli Records';
+    if (pathname.startsWith('/users')) return 'Devotees & Users';
     if (pathname.startsWith('/orders/workflow')) return 'Fulfilment Workflow';
     if (pathname.startsWith('/orders')) return 'Orders & Bookings';
     if (pathname.startsWith('/transactions')) return 'Daily Transactions';
     if (pathname.startsWith('/abandoned-carts')) return 'Abandoned Carts';
     if (pathname.startsWith('/promotions/sections')) return 'Homepage Sections & Coupons';
-    if (pathname.startsWith('/promotions')) return 'Homepage & Promotions';
-    if (pathname.startsWith('/access-audit')) return 'Access & Audit';
+    if (pathname.startsWith('/promotions')) return 'Promotional Banners';
     return 'Dashboard';
   };
 
@@ -264,19 +214,31 @@ export function App(): React.JSX.Element {
         else if (subView === 'pricing' || subView === 'configure') navigate('/online-puja/pricing');
         else navigate('/online-puja');
         break;
+      case 'puja_samagri':
+        if (subView === 'add') navigate('/puja-samagri/add');
+        else if (subView === 'discounts') navigate('/puja-samagri/discounts');
+        else navigate('/puja-samagri');
+        break;
+      case 'spiritual_store':
+        if (subView === 'add') navigate('/spiritual-store/add');
+        else if (subView === 'discounts') navigate('/spiritual-store/discounts');
+        else navigate('/spiritual-store');
+        break;
       case 'products':
-        if (subView === 'add') navigate('/products/add');
-        else if (subView === 'discounts') navigate('/products/discounts');
-        else navigate('/products');
+        if (subView === 'add') navigate('/puja-samagri/add');
+        else if (subView === 'discounts') navigate('/puja-samagri/discounts');
+        else navigate('/puja-samagri');
         break;
       case 'astrologers':
         if (subView && subView !== 'list') navigate(`/astrologers/${subView}`);
         else navigate('/astrologers');
         break;
-      case 'pandits_temples':
-      case 'pandits':
-        if (subView === 'verification') navigate('/pandits/verification');
-        else navigate('/pandits');
+      case 'rashifal_cron':
+      case 'rashifal':
+        navigate('/rashifal');
+        break;
+      case 'kundlis':
+        navigate('/kundlis');
         break;
       case 'orders_bookings':
       case 'orders':
@@ -294,9 +256,8 @@ export function App(): React.JSX.Element {
         if (subView === 'sections_coupons' || subView === 'sections') navigate('/promotions/sections');
         else navigate('/promotions');
         break;
-      case 'access_audit':
-      case 'access-audit':
-        navigate('/access-audit');
+      case 'users':
+        navigate('/users');
         break;
       default:
         navigate('/');
@@ -328,7 +289,7 @@ export function App(): React.JSX.Element {
               path="/online-puja"
               element={
                 <OnlinePujaCatalogueView
-                  onConfigurePuja={() => navigate('/online-puja/pricing')}
+                  onConfigurePuja={(puja) => navigate('/online-puja/create', { state: { puja, isEdit: true } })}
                   onCreatePuja={() => navigate('/online-puja/create')}
                 />
               }
@@ -337,8 +298,8 @@ export function App(): React.JSX.Element {
               path="/online-puja/create"
               element={
                 <CreateOnlinePujaDetailsView
-                  onNextStep={() => navigate('/online-puja/pricing')}
-                  onNavigateToPricing={() => navigate('/online-puja/pricing')}
+                  onNextStep={(draft) => navigate('/online-puja/pricing', { state: { draft, isNew: Boolean(draft?.isNew), isEdit: Boolean(draft?.isEdit) } })}
+                  onNavigateToPricing={(draft) => navigate('/online-puja/pricing', { state: { draft, isNew: Boolean(draft?.isNew), isEdit: Boolean(draft?.isEdit) } })}
                   onBackToCatalogue={() => navigate('/online-puja')}
                 />
               }
@@ -353,14 +314,75 @@ export function App(): React.JSX.Element {
               }
             />
 
-            {/* Physical Products Routes (Screens 07, 08, 09) */}
+            {/* Puja Samagri Dedicated Management Routes */}
+            <Route
+              path="/puja-samagri"
+              element={
+                <ProductInventoryView
+                  storeType="puja_samagri"
+                  onAddProduct={() => navigate('/puja-samagri/add')}
+                  onSelectProductForDiscount={(prod) =>
+                    navigate('/puja-samagri/discounts', {
+                      state: { product: prod, storeType: 'puja_samagri' },
+                    })
+                  }
+                />
+              }
+            />
+            <Route
+              path="/puja-samagri/add"
+              element={
+                <AddProductDetailsView
+                  storeType="puja_samagri"
+                  onBack={() => navigate('/puja-samagri')}
+                  onSave={() => navigate('/puja-samagri')}
+                />
+              }
+            />
+            <Route
+              path="/puja-samagri/discounts"
+              element={<ProductDiscountsRoute defaultStoreType="puja_samagri" />}
+            />
+
+            {/* Spiritual Store Dedicated Management Routes */}
+            <Route
+              path="/spiritual-store"
+              element={
+                <ProductInventoryView
+                  storeType="spiritual_store"
+                  onAddProduct={() => navigate('/spiritual-store/add')}
+                  onSelectProductForDiscount={(prod) =>
+                    navigate('/spiritual-store/discounts', {
+                      state: { product: prod, storeType: 'spiritual_store' },
+                    })
+                  }
+                />
+              }
+            />
+            <Route
+              path="/spiritual-store/add"
+              element={
+                <AddProductDetailsView
+                  storeType="spiritual_store"
+                  onBack={() => navigate('/spiritual-store')}
+                  onSave={() => navigate('/spiritual-store')}
+                />
+              }
+            />
+            <Route
+              path="/spiritual-store/discounts"
+              element={<ProductDiscountsRoute defaultStoreType="spiritual_store" />}
+            />
+
+            {/* General Products Backward Compatibility */}
             <Route
               path="/products"
               element={
                 <ProductInventoryView
-                  onAddProduct={() => navigate('/products/add')}
+                  storeType="all"
+                  onAddProduct={() => navigate('/spiritual-store/add')}
                   onSelectProductForDiscount={(prod) =>
-                    navigate('/products/discounts', { state: { product: prod } })
+                    navigate('/spiritual-store/discounts', { state: { product: prod } })
                   }
                 />
               }
@@ -369,23 +391,33 @@ export function App(): React.JSX.Element {
               path="/products/add"
               element={
                 <AddProductDetailsView
-                  onBack={() => navigate('/products')}
-                  onSave={() => navigate('/products')}
+                  storeType="spiritual_store"
+                  onBack={() => navigate('/spiritual-store')}
+                  onSave={() => navigate('/spiritual-store')}
                 />
               }
             />
-            <Route path="/products/discounts" element={<ProductDiscountsRoute />} />
+            <Route
+              path="/products/discounts"
+              element={<ProductDiscountsRoute defaultStoreType="spiritual_store" />}
+            />
 
             {/* Astrologers Routes (Screens 10 & 11) */}
             <Route path="/astrologers" element={<AstrologersView />} />
             <Route path="/astrologers/:id" element={<AstrologerKycRoute />} />
 
-            {/* Pandits & Temples Routes (Screens 12 & 13) */}
-            <Route path="/pandits" element={<PanditsTemplesRoute initialSubView="directory" />} />
-            <Route
-              path="/pandits/verification"
-              element={<PanditsTemplesRoute initialSubView="verification" />}
-            />
+            {/* Consultations, Calls & Chat Transcripts */}
+            <Route path="/consultations" element={<ConsultationsView />} />
+
+            {/* Daily Rashifal Cron & Predictions Engine */}
+            <Route path="/rashifal" element={<AdminRashifalCronView />} />
+
+            {/* User Kundli Records */}
+            <Route path="/kundlis" element={<AdminKundliView />} />
+
+            {/* Redirect /pandits to dashboard */}
+            <Route path="/pandits/*" element={<Navigate to="/" replace />} />
+            <Route path="/pandits" element={<Navigate to="/" replace />} />
 
             {/* Orders & Bookings Routes (Screens 14 & 15) */}
             <Route path="/orders" element={<OrdersRoute initialSubView="overview" />} />
@@ -401,41 +433,24 @@ export function App(): React.JSX.Element {
             {/* Operational & Compliance Modules */}
             <Route
               path="/transactions"
-              element={
-                <GenericSectionView
-                  title="Daily Financial Transactions"
-                  subtitle="Escrow payouts, gateway reconciliations, and devotee receipt audits."
-                  badge="Accounting Ledger"
-                  icon="💳"
-                  description="Monitor live Cashfree and UPI settlements, platform commissions, astrologer consultation disbursements, and customer refunds."
-                />
-              }
+              element={<DailyTransactionsView />}
             />
 
             <Route
               path="/abandoned-carts"
-              element={
-                <GenericSectionView
-                  title="Abandoned Cart Recovery"
-                  subtitle="Devotees with incomplete puja bookings or unpurchased samagri."
-                  badge="Conversion Funnel"
-                  icon="🛒"
-                  description="Automated WhatsApp reminder triggers, puja date lock hold times, and festive promotional recovery discounts."
-                />
-              }
+              element={<AbandonedCartsView />}
             />
 
+            {/* Devotees & Non-Astrologer Users Management */}
             <Route
-              path="/access-audit"
-              element={
-                <GenericSectionView
-                  title="Access Control & Security Audit"
-                  subtitle="RBAC roles, Super Administrator privileges, and API audit logs."
-                  badge="Security & Compliance"
-                  icon="🛡️"
-                  description="Detailed audit trail of all pricing changes, astrologer KYC verifications, customer data privacy, and admin session logs."
-                />
-              }
+              path="/users"
+              element={<UserManagementView />}
+            />
+
+            {/* Devotee Feedback & Feature Suggestions */}
+            <Route
+              path="/feedback"
+              element={<AdminFeedbackView />}
             />
 
             {/* Fallback wildcard */}

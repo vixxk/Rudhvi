@@ -14,9 +14,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
     paidOrdersBookings: 126,
     ordersBreakdown: '88 products • 38 pujas',
     kycReviewsAwaiting: 18,
-    kycBreakdown: '12 astrologers • 6 pandits',
-    refundsPending: '₹14,650',
-    refundsBreakdown: '5 requests for approval',
+    kycBreakdown: '12 pending applications',
+    activeShipments: '12',
+    activeShipmentsBreakdown: '8 shipped • 4 out for delivery',
     weeklyRevenue: '₹9.62L',
     weeklyGrowth: '↑ 16.8%',
   });
@@ -58,15 +58,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
       pillClass: 'status-ready',
       tab: 'astrologers',
     },
-    {
-      service: 'Refund requests',
-      completed: 5,
-      open: 5,
-      attention: 'Needs review',
-      pillClass: 'status-full',
-      tab: 'orders_bookings',
-      subView: 'overview',
-    },
   ];
 
   const actionQueue: Array<{
@@ -89,19 +80,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
       sub: '12 pending applications',
       action: 'Review →',
       tab: 'astrologers',
-    },
-    {
-      id: 'queue-2',
-      icon: (
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-6a3 3 0 0 1 6 0v6" />
-        </svg>
-      ),
-      title: 'Pandit verification',
-      sub: '6 applications',
-      action: 'Review →',
-      tab: 'pandits_temples',
-      subView: 'directory',
     },
     {
       id: 'queue-3',
@@ -158,8 +136,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
             ordersBreakdown: res.data.ordersBreakdown || prev.ordersBreakdown,
             kycReviewsAwaiting: res.data.kycReviewsAwaiting !== undefined ? res.data.kycReviewsAwaiting : prev.kycReviewsAwaiting,
             kycBreakdown: res.data.kycBreakdown || prev.kycBreakdown,
-            refundsPending: res.data.refundsPending || prev.refundsPending,
-            refundsBreakdown: res.data.refundsBreakdown || prev.refundsBreakdown,
+            activeShipments: res.data.activeShipments || prev.activeShipments,
+            activeShipmentsBreakdown: res.data.activeShipmentsBreakdown || prev.activeShipmentsBreakdown,
             weeklyRevenue: res.data.weeklyRevenue || prev.weeklyRevenue,
             weeklyGrowth: res.data.weeklyGrowth || prev.weeklyGrowth,
           }));
@@ -188,14 +166,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
             <Skeleton width="55%" height="2rem" />
             <Skeleton width="85%" height="0.9rem" />
           </div>
-          <div style={{ display: 'flex', gap: '0.75rem' }}>
-            <Skeleton width="110px" height="2.25rem" borderRadius={8} />
-            <Skeleton width="130px" height="2.25rem" borderRadius={8} />
-          </div>
         </div>
 
-        {/* 4 Metric Cards Skeleton */}
-        <MetricsCardsSkeleton count={4} />
+        {/* 3 Metric Cards Skeleton */}
+        <MetricsCardsSkeleton count={3} />
 
         {/* Chart & Service Activities Skeleton Grid */}
         <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: '1.5rem', marginBottom: '1.75rem' }}>
@@ -253,25 +227,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
             A live view of commerce, consultation and service operations.
           </p>
         </div>
-
-        <div className="title-actions">
-          <button
-            className="primary-publish-btn"
-            onClick={() => handleAction('online_puja', 'configure')}
-          >
-            + Create Online Puja
-          </button>
-          <button
-            className="secondary-outline-btn"
-            onClick={() => handleAction('products')}
-          >
-            + Add Product
-          </button>
-        </div>
       </div>
 
-      {/* 4 Metric Top Cards */}
-      <div className="overview-metrics-grid" style={{ marginBottom: '1.5rem' }}>
+      {/* 3 Metric Top Cards */}
+      <div className="overview-metrics-grid" style={{ marginBottom: '1.5rem', gridTemplateColumns: 'repeat(3, 1fr)' }}>
         <div className="dashboard-card metric-box">
           <div className="metric-num" style={{ color: '#C2410C' }}>
             {metrics.grossPaymentsToday}
@@ -301,16 +260,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
           </div>
           <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '3px' }}>
             {metrics.kycBreakdown}
-          </div>
-        </div>
-
-        <div className="dashboard-card metric-box">
-          <div className="metric-num">{metrics.refundsPending}</div>
-          <div className="font-semibold text-dark" style={{ fontSize: '0.88rem' }}>
-            Refunds pending
-          </div>
-          <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '3px' }}>
-            {metrics.refundsBreakdown}
           </div>
         </div>
       </div>

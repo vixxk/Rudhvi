@@ -1,7 +1,13 @@
+import { getAdminToken } from '../api/client';
+
 /**
- * AWS S3 Image Utilities for Rudhvi Admin Dashboard
- * Manages image URLs and uploads targeted to AWS S3.
+ * AWS S3 Media Utilities for Rudhvi Admin Dashboard
+ * Uploads images and videos to AWS S3 via the backend /media/upload endpoint
+ * and resolves stored keys/paths to AWS S3 URLs.
  */
+
+const API_BASE_URL: string =
+  (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:5000/api/v1';
 
 export interface S3ClientConfig {
   region: string;
@@ -30,8 +36,7 @@ export const getS3Config = (): S3ClientConfig => {
 };
 
 /**
- * Resolves any image key or path into an AWS S3 URL.
- * Falls back to relative asset path if S3 variables have not yet been provided in .env.
+ * Resolves any image/video key or path into an AWS S3 URL.
  */
 export const getS3ImageUrl = (keyOrPath: string): string => {
   if (!keyOrPath) return '';
@@ -44,36 +49,64 @@ export const getS3ImageUrl = (keyOrPath: string): string => {
     return keyOrPath;
   }
 
+  // Preserve local static assets served from public/
+  if (
+    keyOrPath.startsWith('/pujas/') ||
+    keyOrPath.startsWith('/banners/') ||
+    keyOrPath.startsWith('/products/') ||
+    keyOrPath.startsWith('/assets/') ||
+    keyOrPath.startsWith('/')
+  ) {
+    return keyOrPath;
+  }
+
   const { baseUrl } = getS3Config();
   const cleanKey = keyOrPath.replace(/^\/+/, '');
 
-  if (baseUrl) {
+  if (baseUrl && (cleanKey.startsWith('uploads/') || cleanKey.startsWith('media/'))) {
     return `${baseUrl}/${cleanKey}`;
   }
 
-  // Graceful fallback to local asset path while env values are pending
-  return keyOrPath.startsWith('/') ? keyOrPath : `/${keyOrPath}`;
+  return `/${cleanKey}`;
 };
 
 /**
- * Prepares and simulates/executes an upload to AWS S3.
- * Generates the clean S3 key and returns preview URL + planned S3 location.
+ * Uploads an image or video File to AWS S3 via backend /media/upload.
+ * Returns the live AWS S3 URL, key, and original file name.
  */
-export const uploadImageToS3 = async (
+export const uploadMediaToS3 = async (
   file: File,
-  folder: string = 'pujas'
+  folder: string = 'uploads'
 ): Promise<{ url: string; key: string; name: string }> => {
-  const sanitized = file.name.toLowerCase().replace(/[^a-z0-9.-]/g, '-');
-  const timestamp = Date.now();
-  const cleanFolder = folder.replace(/^\/+|\/+$/g, '');
-  const key = `${cleanFolder}/${timestamp}-${sanitized}`;
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('folder', folder);
 
-  const { baseUrl } = getS3Config();
-  const s3Url = baseUrl ? `${baseUrl}/${key}` : URL.createObjectURL(file);
+  const token = getAdminToken();
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${API_BASE_URL}/media/upload`, {
+    method: 'POST',
+    headers,
+    body: formData,
+  });
+
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload?.success || !payload?.data?.url) {
+    throw new Error(payload?.message || `Failed to upload ${file.name} to AWS S3`);
+  }
 
   return {
-    url: s3Url,
-    key,
-    name: file.name,
+    url: payload.data.url,
+    key: payload.data.key,
+    name: payload.data.name || file.name,
   };
 };
+
+/**
+ * Alias for image uploads to AWS S3.
+ */
+export const uploadImageToS3 = uploadMediaToS3;
