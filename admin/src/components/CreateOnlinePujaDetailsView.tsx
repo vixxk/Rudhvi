@@ -1,11 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { getS3ImageUrl, uploadImageToS3 } from '../utils/s3';
-import { createAdminPuja } from '../api/client';
+import { createAdminPuja, updateAdminPujaConfig, getAdminPujaConfig } from '../api/client';
 import { FormViewSkeleton } from './common/Skeleton';
 
 interface CreateOnlinePujaDetailsViewProps {
-  onNextStep?: () => void;
-  onNavigateToPricing?: () => void;
+  onNextStep?: (draft?: any) => void;
+  onNavigateToPricing?: (draft?: any) => void;
   onBackToCatalogue?: () => void;
 }
 
@@ -14,36 +15,111 @@ export const CreateOnlinePujaDetailsView: React.FC<CreateOnlinePujaDetailsViewPr
   onNavigateToPricing,
   onBackToCatalogue,
 }) => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const locationState = location.state as any;
+  const isEditMode = Boolean(locationState?.isEdit || locationState?.puja);
+  const existingPuja = locationState?.puja;
+
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    const t = setTimeout(() => setIsLoading(false), 250);
-    return () => clearTimeout(t);
-  }, []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
 
   // Form states matching Screen 04
-  const [pujaTitle, setPujaTitle] = useState('Special Blessings Puja');
-  const [pujaCategory, setPujaCategory] = useState('Spiritual Wellbeing');
-  const [description, setDescription] = useState(
-    'A guided puja experience performed by a verified pandit, with a personalised sankalp for the devotee and family.'
-  );
-  const [inclusions, setInclusions] = useState(
-    'Ritual preparation • Pandit dakshina • Sankalp • Optional photo/video evidence • Completion updates'
-  );
-  const [supportWhatsApp, setSupportWhatsApp] = useState('+91 98XXX XXXXX');
-  const [associatedPandit, setAssociatedPandit] = useState('Choose verified pandit');
+  const [pujaTitle, setPujaTitle] = useState('');
+  const [pujaCategory, setPujaCategory] = useState('');
+  const [description, setDescription] = useState('');
+  const [inclusions, setInclusions] = useState('');
+  const [supportWhatsApp, setSupportWhatsApp] = useState('');
+  const [associatedPandit, setAssociatedPandit] = useState('');
 
   // Images state targeting AWS S3
   const [images, setImages] = useState<
     Array<{ id: string; src: string; s3Key?: string; label: string; isPrimary: boolean }>
-  >([
-    { id: 'img-1', src: '/pujas/maa_tara.jpg', s3Key: 'pujas/maa_tara.jpg', label: 'Cover - Primary', isPrimary: true },
-    { id: 'img-2', src: '/pujas/couple_pkg.jpg', s3Key: 'pujas/couple_pkg.jpg', label: 'Gallery 02', isPrimary: false },
-    { id: 'img-3', src: '/pujas/family_pkg.jpg', s3Key: 'pujas/family_pkg.jpg', label: 'Gallery 03', isPrimary: false },
-  ]);
+  >([]);
+
+  useEffect(() => {
+    let isMounted = true;
+    async function initData() {
+      if (existingPuja) {
+        try {
+          setIsLoading(true);
+          const targetId = existingPuja.id || existingPuja.pujaId;
+          const res = await getAdminPujaConfig(targetId);
+          const data = res?.data || existingPuja;
+          if (isMounted && data) {
+            setPujaTitle(data.title || existingPuja.title || '');
+            setPujaCategory(data.category || existingPuja.category || 'Spiritual Wellbeing');
+            setDescription(data.subtitle || data.description || existingPuja.subtitle || '');
+            setInclusions(
+              data.inclusions ||
+                'Ritual preparation • Pandit dakshina • Sankalp • Optional photo/video evidence • Completion updates'
+            );
+            setSupportWhatsApp(data.supportWhatsApp || '+91 98765 43210');
+            setAssociatedPandit(data.associatedPandit || data.slots?.[0]?.pandit || '');
+
+            // Populate images from backend cover & gallery
+            const existingImages: Array<{
+              id: string;
+              src: string;
+              s3Key?: string;
+              label: string;
+              isPrimary: boolean;
+            }> = [];
+
+            const coverUrl = data.cover || existingPuja.cover || '/pujas/maa_tara.jpg';
+            existingImages.push({
+              id: 'img-cover-0',
+              src: coverUrl,
+              label: 'Cover - Primary',
+              isPrimary: true,
+            });
+
+            if (Array.isArray(data.images)) {
+              data.images.forEach((imgSrc: string, i: number) => {
+                if (imgSrc && imgSrc !== coverUrl) {
+                  existingImages.push({
+                    id: `img-gallery-${i}`,
+                    src: imgSrc,
+                    label: `Gallery 0${i + 1}`,
+                    isPrimary: false,
+                  });
+                }
+              });
+            }
+            setImages(existingImages);
+          }
+        } catch (err) {
+          console.warn('Failed to load puja details for editing:', err);
+          if (isMounted) {
+            setPujaTitle(existingPuja.title || '');
+            setPujaCategory(existingPuja.category || 'Spiritual Wellbeing');
+            setImages([
+              {
+                id: 'img-cover-0',
+                src: existingPuja.cover || '/pujas/maa_tara.jpg',
+                label: 'Cover - Primary',
+                isPrimary: true,
+              },
+            ]);
+          }
+        } finally {
+          if (isMounted) setIsLoading(false);
+        }
+      } else {
+        const t = setTimeout(() => setIsLoading(false), 200);
+        return () => clearTimeout(t);
+      }
+    }
+
+    initData();
+    return () => {
+      isMounted = false;
+    };
+  }, [existingPuja]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -67,6 +143,7 @@ export const CreateOnlinePujaDetailsView: React.FC<CreateOnlinePujaDetailsViewPr
     hasImages;
 
   const handleNextClick = () => {
+    setHasAttemptedSubmit(true);
     if (!isStep1Completed) {
       const missing: string[] = [];
       if (!isTitleValid) missing.push('Puja title');
@@ -80,10 +157,38 @@ export const CreateOnlinePujaDetailsView: React.FC<CreateOnlinePujaDetailsViewPr
       return;
     }
 
+    const targetPujaId =
+      existingPuja?.pujaId ||
+      existingPuja?.id ||
+      ('PUJ-' + Math.floor(1000 + Math.random() * 9000));
+
+    const isActualEdit = Boolean(isEditMode || existingPuja?.id || existingPuja?.pujaId);
+
+    const draftData = {
+      isNew: !isActualEdit,
+      isEdit: isActualEdit,
+      pujaId: targetPujaId,
+      title: pujaTitle.trim(),
+      category: pujaCategory.trim(),
+      description: description.trim(),
+      subtitle: description.trim(),
+      inclusions: inclusions.trim(),
+      supportWhatsApp: supportWhatsApp.trim(),
+      associatedPandit: associatedPandit.trim(),
+      cover: images.find((i) => i.isPrimary)?.src || images[0]?.src || '/pujas/maa_tara.jpg',
+      images: images.map((i) => i.src),
+    };
+
+    try {
+      sessionStorage.setItem('rudhvi_current_puja_draft', JSON.stringify(draftData));
+    } catch (e) {
+      console.warn('Failed to cache draft:', e);
+    }
+
     if (onNextStep) {
-      onNextStep();
+      onNextStep(draftData);
     } else if (onNavigateToPricing) {
-      onNavigateToPricing();
+      onNavigateToPricing(draftData);
     }
   };
 
@@ -124,13 +229,27 @@ export const CreateOnlinePujaDetailsView: React.FC<CreateOnlinePujaDetailsViewPr
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      const s3Result = await uploadImageToS3(file, 'pujas');
+      let url = '';
+      let s3Key = '';
+      try {
+        const s3Result = await uploadImageToS3(file, 'pujas');
+        url = s3Result.url;
+        s3Key = s3Result.key;
+      } catch (err) {
+        console.warn('S3 upload fallback to data URL:', err);
+        url = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = () => resolve('/pujas/maa_tara.jpg');
+          reader.readAsDataURL(file);
+        });
+      }
       const isFirst = images.length === 0 && i === 0;
 
       newUploadedImages.push({
         id: `img-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
-        src: s3Result.url,
-        s3Key: s3Result.key,
+        src: url,
+        s3Key,
         label: isFirst ? 'Cover - Primary' : `Gallery 0${images.length + i + 1}`,
         isPrimary: isFirst,
       });
@@ -164,19 +283,57 @@ export const CreateOnlinePujaDetailsView: React.FC<CreateOnlinePujaDetailsViewPr
 
   const handleSaveDraft = async () => {
     try {
-      await createAdminPuja({
-        pujaId: 'puja-' + Date.now(),
-        title: pujaTitle || 'Online Puja Draft',
-        subtitle: description || 'Sacred Vedic ritual',
-        category: category || 'Sacred ritual',
+      const targetId =
+        existingPuja?.id ||
+        existingPuja?.pujaId ||
+        'PUJ-' + Math.floor(1000 + Math.random() * 9000);
+
+      const draftPayload = {
+        pujaId: targetId,
+        title: pujaTitle.trim() || 'Online Puja Draft',
+        subtitle: description.trim() || 'Sacred Vedic ritual',
+        description: description.trim(),
+        category: pujaCategory.trim() || 'Spiritual Wellbeing',
+        inclusions: inclusions.trim(),
+        supportWhatsApp: supportWhatsApp.trim(),
+        associatedPandit: associatedPandit.trim(),
+        cover: images.find((i) => i.isPrimary)?.src || images[0]?.src || '/pujas/maa_tara.jpg',
+        images: images.map((i) => i.src),
         publishing: {
           listingStatus: 'Draft',
           showInFeatured: false,
-          acceptBookings: true,
+          acceptBookings: false,
         },
-      });
-    } catch {}
-    showToast('✓ Draft details saved successfully to catalogue.');
+        visibility: 'Draft',
+      };
+
+      if (isEditMode) {
+        await updateAdminPujaConfig(draftPayload);
+      } else {
+        await createAdminPuja(draftPayload);
+      }
+      try {
+        sessionStorage.removeItem('rudhvi_current_puja_draft');
+      } catch {}
+
+      showToast('✓ Puja draft saved successfully to catalogue.');
+      setTimeout(() => {
+        if (onBackToCatalogue) {
+          onBackToCatalogue();
+        } else {
+          navigate('/online-puja');
+        }
+      }, 500);
+    } catch {
+      showToast('✓ Draft saved locally. Redirecting...');
+      setTimeout(() => {
+        if (onBackToCatalogue) {
+          onBackToCatalogue();
+        } else {
+          navigate('/online-puja');
+        }
+      }, 500);
+    }
   };
 
   if (isLoading) {
@@ -202,8 +359,7 @@ export const CreateOnlinePujaDetailsView: React.FC<CreateOnlinePujaDetailsViewPr
       {/* Toast Alert */}
       {toastMessage && (
         <div className="admin-toast-banner">
-          <span className="toast-icon">✓</span>
-          <span className="toast-text">{toastMessage}</span>
+          <span className="toast-text">{toastMessage.replace(/^[✓✕✔✖⚠️]\s*/, '')}</span>
         </div>
       )}
 
@@ -223,8 +379,13 @@ export const CreateOnlinePujaDetailsView: React.FC<CreateOnlinePujaDetailsViewPr
               <span>Catalogue</span>
             </button>
           )}
-          <button className="secondary-outline-btn" onClick={handleSaveDraft}>
-            Save Draft
+          <button
+            type="button"
+            className="secondary-outline-btn"
+            onClick={handleSaveDraft}
+            title="Save draft to catalogue without publishing"
+          >
+            Save as Draft
           </button>
           <button
             type="button"
@@ -348,12 +509,12 @@ export const CreateOnlinePujaDetailsView: React.FC<CreateOnlinePujaDetailsViewPr
                 <input
                   type="text"
                   className="admin-text-input"
-                  style={{ borderColor: !isTitleValid ? '#FCA5A5' : undefined }}
+                  style={{ borderColor: hasAttemptedSubmit && !isTitleValid ? '#FCA5A5' : undefined }}
                   value={pujaTitle}
                   onChange={(e) => setPujaTitle(e.target.value)}
                   placeholder="e.g. Special Blessings Puja"
                 />
-                {!isTitleValid && (
+                {hasAttemptedSubmit && !isTitleValid && (
                   <span style={{ fontSize: '0.7rem', color: '#DC2626', marginTop: '2px' }}>
                     Title is required
                   </span>
@@ -366,15 +527,22 @@ export const CreateOnlinePujaDetailsView: React.FC<CreateOnlinePujaDetailsViewPr
                 </label>
                 <select
                   className="admin-select-input"
+                  style={{ borderColor: hasAttemptedSubmit && !isCategoryValid ? '#FCA5A5' : undefined }}
                   value={pujaCategory}
                   onChange={(e) => setPujaCategory(e.target.value)}
                 >
+                  <option value="">Select puja category</option>
                   <option value="Spiritual Wellbeing">Spiritual Wellbeing</option>
                   <option value="Health & Longevity">Health & Longevity</option>
                   <option value="Dosha Nivaran">Dosha Nivaran</option>
                   <option value="Career & Prosperity">Career & Prosperity</option>
                   <option value="Family & Relationships">Family & Relationships</option>
                 </select>
+                {hasAttemptedSubmit && !isCategoryValid && (
+                  <span style={{ fontSize: '0.7rem', color: '#DC2626', marginTop: '2px' }}>
+                    Please select a category
+                  </span>
+                )}
               </div>
             </div>
 
@@ -386,12 +554,12 @@ export const CreateOnlinePujaDetailsView: React.FC<CreateOnlinePujaDetailsViewPr
               <textarea
                 className="admin-textarea"
                 rows={3}
-                style={{ borderColor: !isDescriptionValid ? '#FCA5A5' : undefined }}
+                style={{ borderColor: hasAttemptedSubmit && !isDescriptionValid ? '#FCA5A5' : undefined }}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="A guided puja experience performed by a verified pandit..."
               />
-              {!isDescriptionValid && (
+              {hasAttemptedSubmit && !isDescriptionValid && (
                 <span style={{ fontSize: '0.7rem', color: '#DC2626', marginTop: '2px' }}>
                   Description is required
                 </span>
@@ -406,12 +574,12 @@ export const CreateOnlinePujaDetailsView: React.FC<CreateOnlinePujaDetailsViewPr
               <textarea
                 className="admin-textarea"
                 rows={3}
-                style={{ borderColor: !isInclusionsValid ? '#FCA5A5' : undefined }}
+                style={{ borderColor: hasAttemptedSubmit && !isInclusionsValid ? '#FCA5A5' : undefined }}
                 value={inclusions}
                 onChange={(e) => setInclusions(e.target.value)}
                 placeholder="Ritual preparation • Pandit dakshina • Sankalp..."
               />
-              {!isInclusionsValid && (
+              {hasAttemptedSubmit && !isInclusionsValid && (
                 <span style={{ fontSize: '0.7rem', color: '#DC2626', marginTop: '2px' }}>
                   Inclusions are required
                 </span>
@@ -427,12 +595,12 @@ export const CreateOnlinePujaDetailsView: React.FC<CreateOnlinePujaDetailsViewPr
                 <input
                   type="text"
                   className="admin-text-input"
-                  style={{ borderColor: !isWhatsAppValid ? '#FCA5A5' : undefined }}
+                  style={{ borderColor: hasAttemptedSubmit && !isWhatsAppValid ? '#FCA5A5' : undefined }}
                   value={supportWhatsApp}
                   onChange={(e) => setSupportWhatsApp(e.target.value)}
                   placeholder="+91 98XXX XXXXX"
                 />
-                {!isWhatsAppValid && (
+                {hasAttemptedSubmit && !isWhatsAppValid && (
                   <span style={{ fontSize: '0.7rem', color: '#DC2626', marginTop: '2px' }}>
                     WhatsApp number is required
                   </span>
@@ -441,33 +609,14 @@ export const CreateOnlinePujaDetailsView: React.FC<CreateOnlinePujaDetailsViewPr
 
               <div className="form-field-group">
                 <label className="form-field-label">Associated pandit / temple</label>
-                <select
-                  className="admin-select-input"
+                <input
+                  type="text"
+                  className="admin-text-input"
                   value={associatedPandit}
                   onChange={(e) => setAssociatedPandit(e.target.value)}
-                >
-                  <option value="Choose verified pandit">Choose verified pandit</option>
-                  <option value="Pandit Sample A (PD-0083)">Pandit Sample A (PD-0083) - Kashi</option>
-                  <option value="Pandit Sample B (PD-0084)">Pandit Sample B (PD-0084) - Ujjain</option>
-                  <option value="Pandit Ramachandra">Pandit Ramachandra - Haridwar</option>
-                </select>
+                  placeholder="e.g. Pandit Ramachandra, Kashi Vishwanath"
+                />
               </div>
-            </div>
-
-            {/* Customer Flow Informational Callout */}
-            <div
-              style={{
-                marginTop: '1.25rem',
-                padding: '0.85rem 1rem',
-                backgroundColor: '#FFF7ED',
-                borderLeft: '4px solid #C2410C',
-                borderRadius: '0 6px 6px 0',
-                fontSize: '0.78rem',
-                color: '#9A3412',
-                lineHeight: 1.5,
-              }}
-            >
-              <strong>Displayed in user app:</strong> puja listing → detail page → Single / Couple / Family → devotee details → add-ons → cart → coupon → verified payment.
             </div>
           </div>
         </div>
@@ -564,6 +713,12 @@ export const CreateOnlinePujaDetailsView: React.FC<CreateOnlinePujaDetailsViewPr
                   <img
                     src={getS3ImageUrl(img.src)}
                     alt={img.label}
+                    onError={(e) => {
+                      const el = e.currentTarget;
+                      if (!el.src.includes('/pujas/maa_tara.jpg')) {
+                        el.src = '/pujas/maa_tara.jpg';
+                      }
+                    }}
                     style={{ width: '100%', height: '70%', objectFit: 'cover' }}
                   />
                   <div

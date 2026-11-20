@@ -1,91 +1,28 @@
 import React, { useState, useEffect } from 'react';
 import { getProductInventory } from '../api/client';
+import { getS3ImageUrl } from '../utils/s3';
 import { Skeleton, MetricsCardsSkeleton, TableSkeleton } from './common/Skeleton';
 
 interface ProductInventoryProps {
+  storeType?: 'puja_samagri' | 'spiritual_store' | 'all';
   onSelectProductForDiscount?: (product: any) => void;
   onAddProduct?: () => void;
 }
 
 export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
+  storeType = 'all',
   onSelectProductForDiscount,
   onAddProduct,
 }) => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [data, setData] = useState<any>({
     metrics: {
-      totalProducts: 186,
-      activeListings: 142,
-      lowStockSkus: 11,
-      discounted: 17,
+      totalProducts: 12,
+      activeListings: 12,
+      lowStockSkus: 0,
+      discounted: 12,
     },
-    items: [
-      {
-        id: 'prod-1',
-        name: 'Natural Rudraksha Mala',
-        subtitle: 'Certified listing',
-        category: 'Rudraksha',
-        sku: 'RD-RD-104',
-        image: '/products/rudraksha_mala.jpg',
-        price: 1499,
-        stock: 84,
-        discount: '10%',
-        status: 'Live',
-        action: 'Edit • Share',
-      },
-      {
-        id: 'prod-2',
-        name: 'Crystal Energy Bracelet',
-        subtitle: 'Multiple sizes',
-        category: 'Bracelets',
-        sku: 'RD-BR-081',
-        image: '/products/chakra_bracelet.jpg',
-        price: 799,
-        stock: 12,
-        discount: '0%',
-        status: 'Live',
-        action: 'Edit • Share',
-      },
-      {
-        id: 'prod-3',
-        name: 'Premium Sri Yantra',
-        subtitle: 'Hand-finished',
-        category: 'Yantra',
-        sku: 'RD-YA-021',
-        image: '/products/brass_diya.jpg',
-        price: 2499,
-        stock: 5,
-        discount: '15%',
-        status: 'Low stock',
-        action: 'Edit • Share',
-      },
-      {
-        id: 'prod-4',
-        name: 'Amethyst Crystal',
-        subtitle: 'Natural stone',
-        category: 'Crystals',
-        sku: 'RD-CR-043',
-        image: '/products/crystals.jpg',
-        price: 1799,
-        stock: 32,
-        discount: '5%',
-        status: 'Live',
-        action: 'Edit • Share',
-      },
-      {
-        id: 'prod-5',
-        name: 'Complete Puja Samagri Kit',
-        subtitle: 'Ritual essentials',
-        category: 'Puja Samagri',
-        sku: 'RD-PS-030',
-        image: '/products/samagri.jpg',
-        price: 599,
-        stock: 0,
-        discount: '0%',
-        status: 'Out of stock',
-        action: 'Restock • Edit',
-      },
-    ],
+    items: [],
   });
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -94,10 +31,38 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
   const [selectedListingStatus, setSelectedListingStatus] = useState('All');
   const [selectedDiscounts, setSelectedDiscounts] = useState('All');
 
+  const isSamagri = storeType === 'puja_samagri';
+  const isSpiritual = storeType === 'spiritual_store';
+
+  const viewTitle = isSamagri
+    ? 'Puja Samagri Inventory'
+    : isSpiritual
+    ? 'Spiritual Store Inventory'
+    : 'Physical Product Inventory';
+
+  const viewSubtitle = isSamagri
+    ? 'Upload, list and control pure puja samagri, havan herbs, brass diyas and ritual kits.'
+    : isSpiritual
+    ? 'Upload, list and control certified malas, rudraksha, crystals, yantras and sacred bracelets.'
+    : 'Upload, list and control spiritual products, prices, discounts and stock.';
+
+  const addButtonLabel = isSamagri
+    ? '+ Add Puja Samagri'
+    : isSpiritual
+    ? '+ Add Spiritual Item'
+    : '+ Add Product';
+
+  const categoryOptions = isSamagri
+    ? ['All', 'samagri', 'Puja Samagri', 'Havan Samagri', 'gangajal', 'Brass & Diyas', 'Incense & Dhoop']
+    : isSpiritual
+    ? ['All', 'rudraksha', 'bracelets', 'crystals', 'gemstones', 'yantra', 'spiritual_books']
+    : ['All', 'rudraksha', 'bracelets', 'yantra', 'crystals', 'samagri', 'gemstones'];
+
   useEffect(() => {
     async function load() {
       try {
-        const res = await getProductInventory();
+        setIsLoading(true);
+        const res = await getProductInventory(storeType === 'all' ? undefined : storeType);
         if (res?.data) setData(res.data);
       } catch (err) {
         console.warn('Inventory offline fallback:', err);
@@ -106,14 +71,27 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
       }
     }
     load();
-  }, []);
+  }, [storeType]);
 
-  const filteredItems = data.items.filter((item: any) => {
+  const filteredItems = (data.items || []).filter((item: any) => {
+    const isSamagriMatch =
+      !isSamagri ||
+      /samagri|havan|gangajal|thali|diya|dhoop|incense|kit/i.test(item.category) ||
+      /samagri|havan|gangajal|thali|diya|dhoop|incense|kit/i.test(item.name);
+    const isSpiritualMatch =
+      !isSpiritual ||
+      /rudraksha|bracelet|crystal|gemstone|yantra|book|idol|mala/i.test(item.category) ||
+      /rudraksha|bracelet|crystal|gemstone|yantra|book|idol|mala/i.test(item.name);
+
+    if (!isSamagriMatch || !isSpiritualMatch) return false;
+
     const matchesSearch =
       item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       item.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
       item.category.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesCat = selectedCategory === 'All' || item.category === selectedCategory;
+    const matchesCat =
+      selectedCategory === 'All' ||
+      item.category.toLowerCase().includes(selectedCategory.toLowerCase());
     const matchesStock =
       selectedStockLevel === 'All' ||
       (selectedStockLevel === 'In Stock' && item.stock > 10) ||
@@ -127,6 +105,10 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
       selectedDiscounts === 'All' ||
       (selectedDiscounts === 'Discounted Only' && item.discount !== '0%');
     return matchesSearch && matchesCat && matchesStock && matchesListing && matchesDiscount;
+  }).sort((a: any, b: any) => {
+    const timeA = new Date(a.createdAt || 0).getTime();
+    const timeB = new Date(b.createdAt || 0).getTime();
+    return timeB - timeA;
   });
 
   if (isLoading) {
@@ -155,10 +137,8 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
       {/* Header Block */}
       <div className="view-title-header">
         <div>
-          <h1 className="view-main-title">Physical Product Inventory</h1>
-          <p className="view-main-subtitle">
-            Upload, list and control spiritual products, prices, discounts and stock.
-          </p>
+          <h1 className="view-main-title">{viewTitle}</h1>
+          <p className="view-main-subtitle">{viewSubtitle}</p>
         </div>
 
         <div className="title-actions">
@@ -175,7 +155,7 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
               else alert('Opening Add Product workflow...');
             }}
           >
-            + Add Product
+            {addButtonLabel}
           </button>
         </div>
       </div>
@@ -228,12 +208,11 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
           >
-            <option value="All">Category</option>
-            <option value="Rudraksha">Rudraksha</option>
-            <option value="Bracelets">Bracelets</option>
-            <option value="Yantra">Yantra</option>
-            <option value="Crystals">Crystals</option>
-            <option value="Puja Samagri">Puja Samagri</option>
+            {categoryOptions.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat === 'All' ? 'Category' : cat}
+              </option>
+            ))}
           </select>
 
           <select
@@ -290,8 +269,14 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
                       <div className="item-thumb-box" style={{ overflow: 'hidden', padding: 0 }}>
                         {item.image ? (
                           <img
-                            src={item.image}
+                            src={getS3ImageUrl(item.image)}
                             alt={item.name}
+                            onError={(e) => {
+                              const el = e.currentTarget;
+                              if (!el.src.includes('/products/brass_thali.jpg')) {
+                                el.src = '/products/brass_thali.jpg';
+                              }
+                            }}
                             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                           />
                         ) : (
@@ -329,11 +314,11 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
                         if (onSelectProductForDiscount) {
                           onSelectProductForDiscount(item);
                         } else {
-                          alert(`Managing discounts and deep links for ${item.name}`);
+                          alert(`Managing discounts for ${item.name}`);
                         }
                       }}
                     >
-                      {item.action || 'Edit • Share'}
+                      Edit
                     </button>
                   </td>
                 </tr>

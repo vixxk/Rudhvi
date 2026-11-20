@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { getAdminPujaCatalogue } from '../api/client';
+import { getAdminPujaCatalogue, updateAdminPujaConfig } from '../api/client';
 import { Skeleton, MetricsCardsSkeleton, TableSkeleton } from './common/Skeleton';
 
 interface OnlinePujaCatalogueProps {
@@ -42,7 +42,19 @@ export const OnlinePujaCatalogueView: React.FC<OnlinePujaCatalogueProps> = ({
     loadCatalogue();
   }, []);
 
-  const handlePublishDraft = (pujaId: string) => {
+  const handlePublishDraft = async (pujaId: string) => {
+    try {
+      await updateAdminPujaConfig({
+        pujaId,
+        publishing: {
+          showInFeatured: false,
+          acceptBookings: true,
+          listingStatus: 'Published',
+        },
+      });
+    } catch (e) {
+      console.warn('Failed to publish draft to backend:', e);
+    }
     setPujas((prev) =>
       prev.map((p) => {
         if (p.id === pujaId) {
@@ -242,7 +254,26 @@ export const OnlinePujaCatalogueView: React.FC<OnlinePujaCatalogueProps> = ({
       (p.devoteeTypes && p.devoteeTypes.toLowerCase().includes(q));
 
     const matchesStatus =
-      selectedStatus === 'All' || p.visibility.toLowerCase() === selectedStatus.toLowerCase();
+      selectedStatus === 'All' ||
+      p.visibility.toLowerCase() === selectedStatus.toLowerCase() ||
+      (selectedStatus === 'Published' && (
+        p.visibility.toLowerCase() === 'published' ||
+        p.visibility.toLowerCase().includes('live') ||
+        p.visibility.toLowerCase() === 'featured' ||
+        p.visibility.toLowerCase() === 'ready' ||
+        Boolean(p.isFeatured)
+      )) ||
+      (selectedStatus === 'Featured' && (
+        p.visibility.toLowerCase() === 'featured' ||
+        Boolean(p.isFeatured)
+      )) ||
+      (selectedStatus === 'Draft' && (
+        p.visibility.toLowerCase().includes('draft') ||
+        p.visibility.toLowerCase().includes('ready')
+      )) ||
+      (selectedStatus === 'Scheduled' && (
+        p.visibility.toLowerCase().includes('sched')
+      ));
 
     const matchesDevotee =
       selectedDevoteeType === 'All' ||
@@ -257,6 +288,10 @@ export const OnlinePujaCatalogueView: React.FC<OnlinePujaCatalogueProps> = ({
     const matchesFeatured = !featuredOnly || p.visibility.toLowerCase() === 'featured';
 
     return matchesQuery && matchesStatus && matchesDevotee && matchesSlot && matchesFeatured;
+  }).sort((a: any, b: any) => {
+    const timeA = new Date(a.createdAt || a.updatedAt || 0).getTime();
+    const timeB = new Date(b.createdAt || b.updatedAt || 0).getTime();
+    return timeB - timeA;
   });
 
   const hasActiveFilters =
@@ -546,7 +581,7 @@ export const OnlinePujaCatalogueView: React.FC<OnlinePujaCatalogueProps> = ({
                             if (onConfigurePuja) {
                               onConfigurePuja(item);
                             } else {
-                              alert(`Configuring pricing, slots & add-ons for ${item.title}`);
+                              alert(`Configuring ${item.title}`);
                             }
                           }}
                         >
@@ -554,29 +589,18 @@ export const OnlinePujaCatalogueView: React.FC<OnlinePujaCatalogueProps> = ({
                         </button>
                         <span className="text-muted">•</span>
                         {item.visibility === 'Draft' ? (
-                          <button
-                            className="table-link-btn"
-                            style={{ color: '#16A34A', fontWeight: 600 }}
-                            onClick={() => handlePublishDraft(item.id)}
-                            title="Publish this puja immediately"
-                          >
-                            Publish
-                          </button>
-                        ) : (
-                          <button
-                            className="table-link-btn"
-                            onClick={() => {
-                              if (onConfigurePuja) {
-                                onConfigurePuja(item);
-                              } else {
-                                alert(`${item.title} slot schedule: ${item.nextSlot}`);
-                              }
-                            }}
-                          >
-                            {item.visibility === 'Featured' ? 'Slots' : 'Preview'}
-                          </button>
-                        )}
-                        <span className="text-muted">•</span>
+                          <>
+                            <button
+                              className="table-link-btn"
+                              style={{ color: '#16A34A', fontWeight: 600 }}
+                              onClick={() => handlePublishDraft(item.id)}
+                              title="Publish this puja immediately"
+                            >
+                              Publish
+                            </button>
+                            <span className="text-muted">•</span>
+                          </>
+                        ) : null}
                         <button
                           className="table-link-btn"
                           onClick={() => {

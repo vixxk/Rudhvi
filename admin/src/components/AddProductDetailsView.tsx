@@ -4,16 +4,20 @@ import { createAdminProduct } from '../api/client';
 import { FormViewSkeleton } from './common/Skeleton';
 
 interface AddProductDetailsViewProps {
+  storeType?: 'puja_samagri' | 'spiritual_store';
   onBack?: () => void;
   onSave?: (product: any) => void;
 }
 
 export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
+  storeType = 'spiritual_store',
   onBack,
   onSave,
 }) => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const isSamagri = storeType === 'puja_samagri';
 
   useEffect(() => {
     const t = setTimeout(() => setIsLoading(false), 200);
@@ -22,49 +26,48 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
+  // Helper to generate formatted unique SKU
+  const generateSKU = (catName?: string, isSam?: boolean) => {
+    const prefix = isSam ? 'RD-PS' : 'RD-SS';
+    const catCode = (catName || '')
+      .split(' ')
+      .map((w) => w[0])
+      .join('')
+      .toUpperCase()
+      .slice(0, 3) || 'ITM';
+    const randomNum = Math.floor(100 + Math.random() * 900);
+    return `${prefix}-${catCode}-${randomNum}`;
+  };
+
   // Form states matching Screen 08
-  const [productName, setProductName] = useState('Natural Rudraksha Mala');
-  const [category, setCategory] = useState('Rudraksha');
-  const [sku, setSku] = useState('RD-RD-104');
+  const [productName, setProductName] = useState('');
+  const [category, setCategory] = useState(isSamagri ? 'Puja Samagri' : 'Rudraksha');
+  const [sku, setSku] = useState(() => generateSKU(isSamagri ? 'Puja Samagri' : 'Rudraksha', isSamagri));
   const [brand, setBrand] = useState('Rudhvi Originals');
-  const [description, setDescription] = useState(
-    'Authentic spiritual accessory featuring carefully selected Rudraksha beads. Includes care instructions and certification information where applicable.'
-  );
-  const [sellingPrice, setSellingPrice] = useState('1,499');
-  const [compareAtPrice, setCompareAtPrice] = useState('1,999');
-  const [quantity, setQuantity] = useState('84');
-  const [lowStockThreshold, setLowStockThreshold] = useState('10');
+  const [description, setDescription] = useState('');
+  const [sellingPrice, setSellingPrice] = useState('');
+  const [compareAtPrice, setCompareAtPrice] = useState('');
+  const [quantity, setQuantity] = useState('');
+  const [lowStockThreshold, setLowStockThreshold] = useState('');
   const [availability, setAvailability] = useState('In Stock');
-  const [shippingClass, setShippingClass] = useState('120 g · Standard');
+  const [shippingClass, setShippingClass] = useState('');
   const [showOnStorefront, setShowOnStorefront] = useState(true);
 
+  const handleAutoGenerateSku = () => {
+    const newSku = generateSKU(category, isSamagri);
+    setSku(newSku);
+    showToast(`✓ Auto-generated SKU: ${newSku}`);
+  };
+
+  // Publish confirmation modal state
+  const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   // Photos state targeting AWS S3
-  const [selectedPhotoId, setSelectedPhotoId] = useState<string>('prod-img-1');
+  const [selectedPhotoId, setSelectedPhotoId] = useState<string>('');
   const [images, setImages] = useState<
     Array<{ id: string; src: string; s3Key?: string; label: string; isPrimary: boolean }>
-  >([
-    {
-      id: 'prod-img-1',
-      src: '/products/rudraksha_mala.jpg',
-      s3Key: 'products/rudraksha_mala.jpg',
-      label: 'Main - Front',
-      isPrimary: true,
-    },
-    {
-      id: 'prod-img-2',
-      src: '/products/beads_closeup.jpg',
-      s3Key: 'products/beads_closeup.jpg',
-      label: 'Detail Close-up',
-      isPrimary: false,
-    },
-    {
-      id: 'prod-img-3',
-      src: '/products/sacred_packaging.jpg',
-      s3Key: 'products/sacred_packaging.jpg',
-      label: 'Packaging',
-      isPrimary: false,
-    },
-  ]);
+  >([]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -77,20 +80,34 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
     const newUploaded: Array<{
       id: string;
       src: string;
-      s3Key: string;
+      s3Key?: string;
       label: string;
       isPrimary: boolean;
     }> = [];
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      const s3Result = await uploadImageToS3(file, 'products');
+      let url = '';
+      let s3Key = '';
+      try {
+        const s3Result = await uploadImageToS3(file, 'products');
+        url = s3Result.url;
+        s3Key = s3Result.key;
+      } catch (err) {
+        console.warn('S3 upload fallback to data URL:', err);
+        url = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = () => resolve('/products/brass_thali.jpg');
+          reader.readAsDataURL(file);
+        });
+      }
       const isFirst = images.length === 0 && i === 0;
 
       newUploaded.push({
-        id: `prod-img-${Date.now()}-${i}`,
-        src: s3Result.url,
-        s3Key: s3Result.key,
+        id: `prod-img-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
+        src: url,
+        s3Key,
         label: isFirst ? 'Main - Front' : `Gallery 0${images.length + i + 1}`,
         isPrimary: isFirst,
       });
@@ -140,62 +157,56 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
     showToast('✓ Main product cover photo updated.');
   };
 
-  const handleReorder = () => {
-    setImages((prev) => {
-      if (prev.length <= 1) return prev;
-      const copy = [...prev];
-      const last = copy.pop();
-      if (last) copy.unshift(last);
-      return copy;
-    });
-    showToast('Product gallery order shuffled.');
-  };
-
-  const handleReplaceSelected = () => {
-    fileInputRef.current?.click();
-  };
-
   const handleSaveDraft = async () => {
     try {
+      const primaryCover =
+        images.find((i) => i.isPrimary)?.src || images[0]?.src || '/products/brass_thali.jpg';
       await createAdminProduct({
-        title: productName,
-        subtitle: description,
-        category: category.toLowerCase().replace(/\s+/g, '_'),
+        title: productName || 'Untitled Product',
+        subtitle: description || 'Spiritual accessory',
+        category: category.toLowerCase().replace(/\s+/g, '_') || 'samagri',
+        sku: sku || `RD-SKU-${Math.floor(100 + Math.random() * 900)}`,
         price: parseFloat(sellingPrice.replace(/,/g, '')) || 999,
         originalPrice: parseFloat(compareAtPrice.replace(/,/g, '')) || 1299,
         stockCount: parseInt(quantity, 10) || 50,
         inStock: availability === 'In Stock',
-        imageUrl: images[0]?.src || '/assets/shop/brass_thali.jpg',
+        imageUrl: primaryCover,
       });
     } catch {}
     showToast('✓ Product draft saved successfully to catalog.');
   };
 
-  const handleSaveAndPublish = async () => {
+  const handleSaveAndPublish = () => {
     if (!productName.trim() || !sku.trim() || images.length === 0) {
       showToast('⚠️ Please ensure Product Name, SKU, and at least 1 image are provided.');
       return;
     }
-    const confirmed = window.confirm(
-      `Are you sure you want to publish "${productName}" (SKU: ${sku}) to the live Rudhvi storefront?`
-    );
-    if (!confirmed) return;
+    setIsPublishModalOpen(true);
+  };
 
+  const handleConfirmPublish = async () => {
+    setIsSubmitting(true);
     try {
+      const primaryCover =
+        images.find((i) => i.isPrimary)?.src || images[0]?.src || '/products/brass_thali.jpg';
       await createAdminProduct({
         title: productName,
         subtitle: description,
         category: category.toLowerCase().replace(/\s+/g, '_'),
+        sku,
         price: parseFloat(sellingPrice.replace(/,/g, '')) || 999,
         originalPrice: parseFloat(compareAtPrice.replace(/,/g, '')) || 1299,
         stockCount: parseInt(quantity, 10) || 50,
         inStock: availability === 'In Stock',
-        imageUrl: images[0]?.src || '/assets/shop/brass_thali.jpg',
+        imageUrl: primaryCover,
         badge: 'Popular',
         isBestSeller: true,
       });
     } catch (err) {
       console.warn('Create product API fallback:', err);
+    } finally {
+      setIsSubmitting(false);
+      setIsPublishModalOpen(false);
     }
 
     showToast(`✓ "${productName}" published to Rudhvi storefront!`);
@@ -238,17 +249,20 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
       {/* Toast Banner */}
       {toastMessage && (
         <div className="admin-toast-banner">
-          <span className="toast-icon">✓</span>
-          <span className="toast-text">{toastMessage}</span>
+          <span className="toast-text">{toastMessage.replace(/^[✓✕✔✖⚠️]\s*/, '')}</span>
         </div>
       )}
 
       {/* Screen Title & Top Actions Header */}
       <div className="view-title-header" style={{ marginBottom: '1.5rem' }}>
         <div className="title-left">
-          <h1 className="view-main-title">Add Product — Details & Photo Gallery</h1>
+          <h1 className="view-main-title">
+            {isSamagri ? 'Add Puja Samagri — Details & Media' : 'Add Spiritual Item — Details & Media'}
+          </h1>
           <p className="view-main-subtitle">
-            A real inventory workflow: image upload, variants, SKU and stock metadata.
+            {isSamagri
+              ? 'Upload customer-facing details, price, and AWS S3 photos for pure puja samagri.'
+              : 'Upload customer-facing details, price, and AWS S3 photos for spiritual store items.'}
           </p>
         </div>
 
@@ -256,7 +270,7 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
           {onBack && (
             <button className="secondary-outline-btn" onClick={onBack}>
               <span className="btn-arrow-left">←</span>
-              <span>Back to Inventory</span>
+              <span>Back to {isSamagri ? 'Puja Samagri' : 'Spiritual Store'}</span>
             </button>
           )}
           <button className="secondary-outline-btn" onClick={handleSaveDraft}>
@@ -287,7 +301,7 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
                   className="admin-text-input"
                   value={productName}
                   onChange={(e) => setProductName(e.target.value)}
-                  placeholder="Natural Rudraksha Mala"
+                  placeholder={isSamagri ? 'Pure Kumkum & Haldi Samagri' : 'Natural Rudraksha Mala'}
                 />
               </div>
 
@@ -298,13 +312,28 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                 >
-                  <option value="Rudraksha">Rudraksha</option>
-                  <option value="Bracelets">Bracelets</option>
-                  <option value="Yantra">Yantra</option>
-                  <option value="Crystals">Crystals</option>
-                  <option value="Puja Samagri">Puja Samagri</option>
-                  <option value="Incense & Dhoop">Incense & Dhoop</option>
-                  <option value="Spiritual Books">Spiritual Books</option>
+                  {isSamagri ? (
+                    <>
+                      <option value="Puja Samagri">Puja Samagri</option>
+                      <option value="Havan Samagri">Havan Samagri</option>
+                      <option value="Gangajal">Pure Gangajal</option>
+                      <option value="Brass & Diyas">Brass & Diyas</option>
+                      <option value="Puja Thali Sets">Puja Thali Sets</option>
+                      <option value="Incense & Dhoop">Incense & Dhoop</option>
+                      <option value="Kumkum & Roli">Kumkum & Roli</option>
+                      <option value="Vedic Kits">Vedic Ritual Kits</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="Rudraksha">Rudraksha</option>
+                      <option value="Bracelets">Bracelets</option>
+                      <option value="Crystals">Crystals</option>
+                      <option value="Gemstones">Gemstones</option>
+                      <option value="Yantra">Yantra</option>
+                      <option value="Spiritual Books">Spiritual Books</option>
+                      <option value="Sacred Idols">Sacred Idols</option>
+                    </>
+                  )}
                 </select>
               </div>
             </div>
@@ -312,28 +341,47 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
             {/* Row 2: SKU & Brand / Collection */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginTop: '1rem' }}>
               <div className="form-field-group">
-                <label className="form-field-label">SKU *</label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                  <label className="form-field-label" style={{ marginBottom: 0 }}>SKU *</label>
+                  <button
+                    type="button"
+                    onClick={handleAutoGenerateSku}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--primary-maroon, #9E1B22)',
+                      fontSize: '0.78rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      padding: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.25rem',
+                    }}
+                    title="Generate new unique SKU"
+                  >
+                    <span>⚡ Auto-generate</span>
+                  </button>
+                </div>
                 <input
                   type="text"
                   className="admin-text-input"
                   value={sku}
                   onChange={(e) => setSku(e.target.value)}
-                  placeholder="RD-RD-104"
+                  placeholder={isSamagri ? 'RD-PS-035' : 'RD-SS-104'}
+                  style={{ fontFamily: 'monospace', fontWeight: 600, letterSpacing: '0.04em' }}
                 />
               </div>
 
               <div className="form-field-group">
                 <label className="form-field-label">Brand / collection</label>
-                <select
-                  className="admin-select-input"
+                <input
+                  type="text"
+                  className="admin-text-input"
                   value={brand}
                   onChange={(e) => setBrand(e.target.value)}
-                >
-                  <option value="Rudhvi Originals">Rudhvi Originals</option>
-                  <option value="Kashi Crafted">Kashi Crafted</option>
-                  <option value="Vedic Essentials">Vedic Essentials</option>
-                  <option value="Himalayan Sacred">Himalayan Sacred</option>
-                </select>
+                  placeholder="e.g. Rudhvi Originals, Kashi Crafted"
+                />
               </div>
             </div>
 
@@ -595,6 +643,12 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
                   <img
                     src={getS3ImageUrl(img.src)}
                     alt={img.label}
+                    onError={(e) => {
+                      const el = e.currentTarget;
+                      if (!el.src.includes('/products/brass_thali.jpg')) {
+                        el.src = '/products/brass_thali.jpg';
+                      }
+                    }}
                     style={{ width: '100%', height: '70%', objectFit: 'cover' }}
                   />
                   <div
@@ -686,70 +740,277 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
               >
                 Set Main Image
               </button>
-
-              <button
-                type="button"
-                className="secondary-outline-btn"
-                style={{ width: '100%', padding: '0.55rem' }}
-                onClick={handleReorder}
-              >
-                Reorder Photos
-              </button>
-
-              <button
-                type="button"
-                className="secondary-outline-btn"
-                style={{ width: '100%', padding: '0.55rem' }}
-                onClick={handleReplaceSelected}
-              >
-                Replace Selected
-              </button>
             </div>
+          </div>
+        </div>
+      </div>
 
-            {/* Informational Callout */}
-            <div
-              style={{
-                marginTop: '1.25rem',
-                padding: '0.85rem 1rem',
-                backgroundColor: '#FFF7ED',
-                borderLeft: '4px solid #EA580C',
-                borderRadius: '0 6px 6px 0',
-                fontSize: '0.78rem',
-                color: '#9A3412',
-                lineHeight: 1.5,
-              }}
-            >
-              Product images are mandatory before publishing. Support multiple file selection, previews, removal, alt-text and server-side upload progress.
-            </div>
-
-            {/* Bottom Readiness Bar */}
+      {/* Confirmation Modal Popup UI */}
+      {isPublishModalOpen && (
+        <div
+          className="admin-modal-backdrop"
+          onClick={() => !isSubmitting && setIsPublishModalOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            backdropFilter: 'blur(5px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 10000,
+            padding: '1rem',
+          }}
+        >
+          <div
+            className="admin-modal-dialog"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '490px',
+              backgroundColor: '#FFFFFF',
+              borderRadius: '16px',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+              border: '1px solid rgba(226, 232, 240, 0.9)',
+              overflow: 'hidden',
+            }}
+          >
+            {/* Modal Header */}
             <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                marginTop: '1.25rem',
-                paddingTop: '0.95rem',
+                padding: '1.15rem 1.4rem',
+                borderBottom: '1px solid #F1EBE1',
+                backgroundColor: '#FFFDF9',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 10,
+                    backgroundColor: 'var(--primary-maroon, #9E1B22)',
+                    color: '#FFF',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '1.15rem',
+                    boxShadow: '0 4px 10px rgba(158, 27, 34, 0.25)',
+                  }}
+                >
+                  🛍️
+                </div>
+                <div>
+                  <h3
+                    style={{
+                      margin: 0,
+                      fontSize: '1.05rem',
+                      fontWeight: 700,
+                      color: '#1E293B',
+                      fontFamily: 'serif',
+                    }}
+                  >
+                    Publish to Storefront
+                  </h3>
+                  <p style={{ margin: '2px 0 0 0', fontSize: '0.78rem', color: '#64748B' }}>
+                    Confirm live storefront release
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => !isSubmitting && setIsPublishModalOpen(false)}
+                disabled={isSubmitting}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  fontSize: '1.25rem',
+                  color: '#94A3B8',
+                  cursor: 'pointer',
+                  padding: '4px',
+                  lineHeight: 1,
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div style={{ padding: '1.4rem' }}>
+              <p
+                style={{
+                  fontSize: '0.92rem',
+                  color: '#334155',
+                  lineHeight: 1.55,
+                  margin: '0 0 1.15rem 0',
+                }}
+              >
+                Are you sure you want to publish{' '}
+                <strong style={{ color: '#0F172A' }}>"{productName}"</strong> (SKU:{' '}
+                <code
+                  style={{
+                    fontFamily: 'monospace',
+                    backgroundColor: '#F1F5F9',
+                    padding: '2px 6px',
+                    borderRadius: 4,
+                    color: '#6D28D9',
+                    fontWeight: 600,
+                  }}
+                >
+                  {sku}
+                </code>
+                ) to the live Rudhvi storefront?
+              </p>
+
+              {/* Product Preview Card */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.9rem',
+                  padding: '0.85rem 1rem',
+                  backgroundColor: '#F8FAFC',
+                  borderRadius: '12px',
+                  border: '1px solid #E2E8F0',
+                }}
+              >
+                <img
+                  src={
+                    images.find((i) => i.isPrimary)?.src ||
+                    images[0]?.src ||
+                    '/products/brass_thali.jpg'
+                  }
+                  alt={productName}
+                  style={{
+                    width: 58,
+                    height: 58,
+                    borderRadius: 8,
+                    objectFit: 'cover',
+                    border: '1px solid #CBD5E1',
+                    backgroundColor: '#FFF',
+                  }}
+                />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: '0.88rem',
+                      fontWeight: 700,
+                      color: '#0F172A',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {productName}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: '0.76rem',
+                      color: '#64748B',
+                      marginTop: '2px',
+                    }}
+                  >
+                    {category} • {isSamagri ? 'Puja Samagri' : 'Spiritual Store'}
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                      marginTop: '4px',
+                    }}
+                  >
+                    <span style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--primary-maroon, #9E1B22)' }}>
+                      ₹{sellingPrice || '999'}
+                    </span>
+                    {compareAtPrice && (
+                      <span
+                        style={{
+                          fontSize: '0.78rem',
+                          color: '#94A3B8',
+                          textDecoration: 'line-through',
+                        }}
+                      >
+                        ₹{compareAtPrice}
+                      </span>
+                    )}
+                    <span
+                      style={{
+                        marginLeft: 'auto',
+                        fontSize: '0.72rem',
+                        fontWeight: 600,
+                        backgroundColor: '#DCFCE7',
+                        color: '#15803D',
+                        padding: '1px 6px',
+                        borderRadius: 4,
+                      }}
+                    >
+                      {availability}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Informational Note */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  marginTop: '1.15rem',
+                  padding: '0.65rem 0.85rem',
+                  backgroundColor: '#ECFDF5',
+                  borderRadius: '8px',
+                  border: '1px solid #A7F3D0',
+                  fontSize: '0.78rem',
+                  color: '#065F46',
+                }}
+              >
+                <span>🚀</span>
+                <span>
+                  This item will immediately go live on the customer mobile app and web catalog.
+                </span>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+                gap: '0.75rem',
+                padding: '0.95rem 1.4rem',
+                backgroundColor: '#FAF8F7',
                 borderTop: '1px solid #F1EBE1',
               }}
             >
-              <div style={{ fontWeight: 600, fontSize: '0.82rem', color: '#1E293B' }}>
-                Product listing readiness
-              </div>
-              <span
-                className="status-pill status-ready"
-                style={{
-                  fontSize: '0.75rem',
-                  padding: '0.2rem 0.65rem',
-                  fontWeight: 600,
-                }}
+              <button
+                type="button"
+                className="secondary-outline-btn"
+                onClick={() => setIsPublishModalOpen(false)}
+                disabled={isSubmitting}
+                style={{ minWidth: '90px' }}
               >
-                Images {images.length}/3 · {images.length >= 1 ? 'Complete' : 'Needs Image'}
-              </span>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary-publish-btn"
+                onClick={handleConfirmPublish}
+                disabled={isSubmitting}
+                style={{ minWidth: '150px' }}
+              >
+                {isSubmitting ? 'Publishing...' : 'OK, Publish Item'}
+              </button>
             </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

@@ -91,8 +91,7 @@ export const HomepageSectionsCouponsView: React.FC = () => {
     <div className="online-puja-view-container">
       {toastMessage && (
         <div className="admin-toast-banner">
-          <span className="toast-icon">✓</span>
-          <span className="toast-text">{toastMessage}</span>
+          <span className="toast-text">{toastMessage.replace(/^[✓✕✔✖⚠️]\s*/, '')}</span>
         </div>
       )}
 
@@ -314,14 +313,6 @@ export const HomepageSectionsCouponsView: React.FC = () => {
                   <span className="switch-slider" />
                 </label>
               </div>
-            </div>
-
-            {/* Bottom Callout Alert */}
-            <div className="callout-alert-box" style={{ marginTop: '1.25rem' }}>
-              <div className="callout-accent-bar" />
-              <p className="callout-text">
-                Coupon checks, eligibility, maximum savings and stacking rules must be enforced on the backend — not in the app alone.
-              </p>
             </div>
           </div>
         </div>

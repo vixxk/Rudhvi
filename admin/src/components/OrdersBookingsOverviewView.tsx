@@ -14,7 +14,7 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
     ordersToday: 0,
     paidValueToday: '₹0',
     awaitingFulfilment: 0,
-    refundRequests: '00',
+    activeShipments: '12',
   });
 
   const [orders, setOrders] = useState<any[]>([]);
@@ -24,6 +24,7 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
   const [selectedDate, setSelectedDate] = useState('All');
   const [selectedPayment, setSelectedPayment] = useState('All');
   const [selectedFulfilment, setSelectedFulfilment] = useState('All');
+  const [activeMetricFilter, setActiveMetricFilter] = useState<'today' | 'paid_today' | 'awaiting' | 'dispatches' | null>(null);
 
   useEffect(() => {
     async function loadOrders() {
@@ -150,19 +151,54 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
     }, 300);
   };
 
-  const filteredOrders = orders.filter((o) => {
-    const matchesQuery =
-      o.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      o.customer.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      o.itemService.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesType =
-      selectedType === 'All' || o.orderType.toLowerCase().includes(selectedType.toLowerCase());
-    const matchesPayment =
-      selectedPayment === 'All' || o.payment.toLowerCase() === selectedPayment.toLowerCase();
-    const matchesFulfilment =
-      selectedFulfilment === 'All' || o.fulfilment.toLowerCase() === selectedFulfilment.toLowerCase();
-    return matchesQuery && matchesType && matchesPayment && matchesFulfilment;
-  });
+  const todayDateStr = new Date().toDateString();
+
+  const filteredOrders = orders
+    .filter((o) => {
+      const matchesQuery =
+        !searchQuery ||
+        o.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        o.customer.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        o.itemService.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesType =
+        selectedType === 'All' || o.orderType.toLowerCase().includes(selectedType.toLowerCase());
+      const matchesPayment =
+        selectedPayment === 'All' || o.payment.toLowerCase() === selectedPayment.toLowerCase();
+      const matchesFulfilment =
+        selectedFulfilment === 'All' || o.fulfilment.toLowerCase() === selectedFulfilment.toLowerCase();
+
+      // Metric Card Filter Logic
+      let matchesMetric = true;
+      if (activeMetricFilter === 'today') {
+        const orderDate = new Date(o.raw?.createdAt || o.raw?.updatedAt || 0).toDateString();
+        matchesMetric = orderDate === todayDateStr;
+      } else if (activeMetricFilter === 'paid_today') {
+        const orderDate = new Date(o.raw?.createdAt || o.raw?.updatedAt || 0).toDateString();
+        matchesMetric = orderDate === todayDateStr && (o.payment || '').toLowerCase() === 'paid';
+      } else if (activeMetricFilter === 'awaiting') {
+        const ful = (o.fulfilment || '').toLowerCase();
+        matchesMetric =
+          ful === 'packing' ||
+          ful === 'packed' ||
+          ful === 'pending' ||
+          ful === 'scheduled' ||
+          ful === 'awaiting fulfilment' ||
+          ful === 'processing';
+      } else if (activeMetricFilter === 'dispatches') {
+        const ful = (o.fulfilment || '').toLowerCase();
+        matchesMetric =
+          ful === 'shipped' ||
+          ful === 'in transit' ||
+          ful === 'out for delivery';
+      }
+
+      return matchesQuery && matchesType && matchesPayment && matchesFulfilment && matchesMetric;
+    })
+    .sort((a, b) => {
+      const timeA = new Date(a.raw?.createdAt || a.raw?.updatedAt || 0).getTime();
+      const timeB = new Date(b.raw?.createdAt || b.raw?.updatedAt || 0).getTime();
+      return timeB - timeA;
+    });
 
   if (isLoading) {
     return (
@@ -204,39 +240,101 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
           >
             Export Orders
           </button>
-          <button
-            className="primary-publish-btn"
-            onClick={() => alert('Add manual order note modal.')}
-          >
-            Create Manual Note
-          </button>
         </div>
       </div>
 
-      {/* 4 Metric Top Cards */}
+      {/* 4 Metric Top Cards as Interactive Filters */}
       <div className="overview-metrics-grid" style={{ marginBottom: '1.5rem' }}>
-        <div className="dashboard-card metric-box">
+        <div
+          className="dashboard-card metric-box"
+          style={{
+            cursor: 'pointer',
+            transition: 'all 0.2s ease',
+            border: activeMetricFilter === 'today' ? '2px solid #800000' : '1px solid #E5E7EB',
+            backgroundColor: activeMetricFilter === 'today' ? '#FFF8F6' : '#FFFFFF',
+            boxShadow: activeMetricFilter === 'today' ? '0 4px 14px rgba(128, 0, 0, 0.14)' : undefined,
+            position: 'relative',
+          }}
+          onClick={() => setActiveMetricFilter(activeMetricFilter === 'today' ? null : 'today')}
+          title="Click to filter by today's orders"
+        >
+          {activeMetricFilter === 'today' && (
+            <span style={{ position: 'absolute', top: '8px', right: '10px', fontSize: '0.65rem', backgroundColor: '#800000', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
+              ACTIVE
+            </span>
+          )}
           <div className="metric-num">{metrics.ordersToday}</div>
           <div className="font-semibold text-dark">Orders today</div>
-          <div className="text-muted" style={{ fontSize: '0.75rem' }}>All categories</div>
+          <div className="text-muted" style={{ fontSize: '0.75rem' }}>All categories • Tap to filter</div>
         </div>
 
-        <div className="dashboard-card metric-box">
+        <div
+          className="dashboard-card metric-box"
+          style={{
+            cursor: 'pointer',
+            transition: 'all 0.2s ease',
+            border: activeMetricFilter === 'paid_today' ? '2px solid #16A34A' : '1px solid #E5E7EB',
+            backgroundColor: activeMetricFilter === 'paid_today' ? '#F0FDF4' : '#FFFFFF',
+            boxShadow: activeMetricFilter === 'paid_today' ? '0 4px 14px rgba(22, 163, 74, 0.14)' : undefined,
+            position: 'relative',
+          }}
+          onClick={() => setActiveMetricFilter(activeMetricFilter === 'paid_today' ? null : 'paid_today')}
+          title="Click to filter by today's paid orders"
+        >
+          {activeMetricFilter === 'paid_today' && (
+            <span style={{ position: 'absolute', top: '8px', right: '10px', fontSize: '0.65rem', backgroundColor: '#16A34A', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
+              ACTIVE
+            </span>
+          )}
           <div className="metric-num" style={{ color: '#16A34A' }}>{metrics.paidValueToday}</div>
           <div className="font-semibold text-dark">Paid value today</div>
-          <div className="text-muted" style={{ fontSize: '0.75rem' }}>Cashfree verified</div>
+          <div className="text-muted" style={{ fontSize: '0.75rem' }}>Verified revenue • Tap to filter</div>
         </div>
 
-        <div className="dashboard-card metric-box">
+        <div
+          className="dashboard-card metric-box"
+          style={{
+            cursor: 'pointer',
+            transition: 'all 0.2s ease',
+            border: activeMetricFilter === 'awaiting' ? '2px solid #EA580C' : '1px solid #E5E7EB',
+            backgroundColor: activeMetricFilter === 'awaiting' ? '#FFF7ED' : '#FFFFFF',
+            boxShadow: activeMetricFilter === 'awaiting' ? '0 4px 14px rgba(234, 88, 12, 0.14)' : undefined,
+            position: 'relative',
+          }}
+          onClick={() => setActiveMetricFilter(activeMetricFilter === 'awaiting' ? null : 'awaiting')}
+          title="Click to filter by awaiting fulfilment"
+        >
+          {activeMetricFilter === 'awaiting' && (
+            <span style={{ position: 'absolute', top: '8px', right: '10px', fontSize: '0.65rem', backgroundColor: '#EA580C', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
+              ACTIVE
+            </span>
+          )}
           <div className="metric-num" style={{ color: '#EA580C' }}>{metrics.awaitingFulfilment}</div>
           <div className="font-semibold text-dark">Awaiting fulfilment</div>
-          <div className="text-muted" style={{ fontSize: '0.75rem' }}>Puja + product</div>
+          <div className="text-muted" style={{ fontSize: '0.75rem' }}>Puja + product • Tap to filter</div>
         </div>
 
-        <div className="dashboard-card metric-box">
-          <div className="metric-num" style={{ color: '#DC2626' }}>{metrics.refundRequests}</div>
-          <div className="font-semibold text-dark">Refund requests</div>
-          <div className="text-muted" style={{ fontSize: '0.75rem' }}>Pending review</div>
+        <div
+          className="dashboard-card metric-box"
+          style={{
+            cursor: 'pointer',
+            transition: 'all 0.2s ease',
+            border: activeMetricFilter === 'dispatches' ? '2px solid #0284C7' : '1px solid #E5E7EB',
+            backgroundColor: activeMetricFilter === 'dispatches' ? '#F0F9FF' : '#FFFFFF',
+            boxShadow: activeMetricFilter === 'dispatches' ? '0 4px 14px rgba(2, 132, 199, 0.14)' : undefined,
+            position: 'relative',
+          }}
+          onClick={() => setActiveMetricFilter(activeMetricFilter === 'dispatches' ? null : 'dispatches')}
+          title="Click to filter by active shipments"
+        >
+          {activeMetricFilter === 'dispatches' && (
+            <span style={{ position: 'absolute', top: '8px', right: '10px', fontSize: '0.65rem', backgroundColor: '#0284C7', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
+              ACTIVE
+            </span>
+          )}
+          <div className="metric-num" style={{ color: '#0284C7' }}>{metrics.activeShipments}</div>
+          <div className="font-semibold text-dark">Active dispatches</div>
+          <div className="text-muted" style={{ fontSize: '0.75rem' }}>Shipped & in transit • Tap to filter</div>
         </div>
       </div>
 
@@ -245,7 +343,7 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
         {/* Filters */}
         <div
           className="inventory-filter-bar"
-          style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}
+          style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}
         >
           <div className="search-globally-box" style={{ flex: 1, minWidth: '220px' }}>
             <span className="search-icon">🔍</span>
@@ -258,6 +356,16 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
               onChange={(e) => setSearchQuery(e.target.value)}
             />
           </div>
+
+          {activeMetricFilter && (
+            <button
+              className="secondary-outline-btn"
+              style={{ padding: '0.45rem 0.85rem', fontSize: '0.82rem', borderColor: '#800000', color: '#800000', fontWeight: 600 }}
+              onClick={() => setActiveMetricFilter(null)}
+            >
+              ✕ Clear Card Filter ({activeMetricFilter === 'today' ? "Today's Orders" : activeMetricFilter === 'paid_today' ? 'Paid Today' : activeMetricFilter === 'awaiting' ? 'Awaiting Fulfilment' : 'Active Dispatches'})
+            </button>
+          )}
 
           <select
             className="filter-select-input"
@@ -288,7 +396,6 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
             <option value="All">Payment</option>
             <option value="Paid">Paid</option>
             <option value="Pending">Pending</option>
-            <option value="Refund">Refund</option>
           </select>
 
           <select
@@ -355,14 +462,6 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
               ))}
             </tbody>
           </table>
-        </div>
-
-        {/* Warning Callout Box */}
-        <div className="callout-alert-box" style={{ marginTop: '1.25rem' }}>
-          <div className="callout-accent-bar" />
-          <p className="callout-text">
-            Filters support order type, status, date and customer. Do not fulfil unpaid or unverified transactions.
-          </p>
         </div>
       </div>
     </div>

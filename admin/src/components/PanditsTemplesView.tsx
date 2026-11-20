@@ -42,7 +42,13 @@ export const PanditsTemplesView: React.FC = () => {
     async function load() {
       try {
         const res = await getPanditDetails();
-        if (res?.data) setPandit(res.data);
+        if (res?.data) {
+          setPandit((prev: any) => ({
+            ...prev,
+            ...res.data,
+            applicationStatus: res.data.applicationStatus || res.data.status || prev.applicationStatus || 'Awaiting Review',
+          }));
+        }
       } catch (err) {
         console.warn('Pandit offline fallback:', err);
       } finally {
@@ -101,8 +107,7 @@ export const PanditsTemplesView: React.FC = () => {
     <div className="online-puja-view-container">
       {toastMessage && (
         <div className="admin-toast-banner">
-          <span className="toast-icon">✓</span>
-          <span className="toast-text">{toastMessage}</span>
+          <span className="toast-text">{toastMessage.replace(/^[✓✕✔✖⚠️]\s*/, '')}</span>
         </div>
       )}
 
@@ -195,14 +200,6 @@ export const PanditsTemplesView: React.FC = () => {
                 </span>
               </div>
             </div>
-
-            {/* Audit Advisory */}
-            <div className="callout-alert-box" style={{ marginTop: '1.25rem' }}>
-              <div className="callout-accent-bar" />
-              <p className="callout-text">
-                Protect identity and bank information via role permissions; retain verification decisions and uploader audit records.
-              </p>
-            </div>
           </div>
         </div>
 
@@ -257,8 +254,14 @@ export const PanditsTemplesView: React.FC = () => {
 
               <div className="control-row">
                 <span className="control-label">Application status</span>
-                <span className={`status-pill ${pandit.applicationStatus.includes('Approved') ? 'status-ready' : 'status-review'}`}>
-                  {pandit.applicationStatus}
+                <span
+                  className={`status-pill ${
+                    String(pandit?.applicationStatus || pandit?.status || '').includes('Approved')
+                      ? 'status-ready'
+                      : 'status-review'
+                  }`}
+                >
+                  {pandit?.applicationStatus || pandit?.status || 'Awaiting Review'}
                 </span>
               </div>
 
