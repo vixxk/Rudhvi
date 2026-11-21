@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { View, ActivityIndicator, StyleSheet, Linking } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, ActivityIndicator, StyleSheet, Linking, AppState, AppStateStatus } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
 import {
@@ -44,14 +44,46 @@ import {
   AstrologerPortalLandingScreen,
   AstrologerRegistrationScreen,
   AstrologerDashboardScreen,
+  AstrologerApplicationStatusScreen,
+  AstrologerNotificationsScreen,
+  AstrologerAudioCallScreen,
+  AstrologerVideoCallScreen,
+  AstrologerSupportDeskScreen,
+  AstrologerChatHistoryScreen,
+  AstrologerSettingsScreen,
 } from './src/screens/astrologer';
 
 import ConsultationChatScreen from './src/screens/common/ConsultationChatScreen';
+import { TransactionHistoryScreen } from './src/screens/common/TransactionHistoryScreen';
+import { OngoingConsultationOverlay } from './src/screens/common/OngoingConsultationOverlay';
+import SavedKundlisScreen from './src/screens/user/Kundli/SavedKundlisScreen';
 
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { WalletProvider } from './src/context/WalletContext';
 import { NotificationProvider } from './src/context/NotificationContext';
+import { ConsultationProvider } from './src/context/ConsultationContext';
 import { colors } from './src/theme/colors';
+import { useSSE } from './src/utils/useSSE';
+import incomingCallNative, { PendingCallAction } from './src/utils/incomingCall';
+import {
+  syncNativeCallCredentials,
+  registerPushTokenIfPossible,
+  checkPendingNativeCallAction,
+  checkActiveIncomingCallForAstrologer,
+  dismissNativeIncomingCall,
+  configureForegroundNotificationHandler,
+  initializeOneSignal,
+  logoutOneSignal,
+} from './src/utils/callNotifications';
+import {
+  acceptCallApi,
+  rejectCallApi,
+  IncomingCallPayload,
+} from './src/api/apiClient';
+import IncomingCallOverlay from './src/screens/common/IncomingCallOverlay';
+import AstrologerLiveCallModal, {
+  AstrologerLiveCallData,
+} from './src/screens/astrologer/call/AstrologerLiveCallModal';
 
 export type ScreenType = RouteName;
 
@@ -61,8 +93,32 @@ const PUBLIC_DEVOTEE_ROUTES: RouteName[] = [
   'astrologer_landing',
   'astrologer_login',
   'astrologer_registration',
+  'astrologer_application_status',
   'astrologer_dashboard',
+  'astrologer_chat_history',
+  'astrologer_settings',
+  'astrologer_notifications',
+  'astrologer_audio_call',
+  'astrologer_video_call',
+  'astrologer_support',
   'consultation_chat',
+  'transaction_history',
+];
+
+const ASTROLOGER_ALLOWED_ROUTES: RouteName[] = [
+  'astrologer_dashboard',
+  'astrologer_chat_history',
+  'astrologer_settings',
+  'astrologer_notifications',
+  'astrologer_audio_call',
+  'astrologer_video_call',
+  'astrologer_support',
+  'consultation_chat',
+  'transaction_history',
+  'astrologer_application_status',
+  'astrologer_login',
+  'astrologer_landing',
+  'astrologer_registration',
 ];
 
 function AppContent(): React.JSX.Element {
@@ -83,13 +139,130 @@ function AppContent(): React.JSX.Element {
     user?.preferredLanguage || 'English'
   );
   const [shopStoreMode, setShopStoreMode] = useState<'puja_samagri' | 'spiritual_store'>('puja_samagri');
+  const [incomingCall, setIncomingCall] = useState<IncomingCallPayload | null>(null);
+  const [liveAstrologerCall, setLiveAstrologerCall] = useState<AstrologerLiveCallData | null>(null);
+
+  const activeRecipientId = isAstrologerAuthenticated
+    ? String(astrologer?._id || astrologer?.email || '')
+    : String(user?.userId || '');
+  const { latestMessage } = useSSE(activeRecipientId);
+
+  const handlePendingNativeAction = useCallback(
+    async (action: PendingCallAction | null) => {
+      if (!action || !action.callId) return;
+      if (action.action === 'accept') {
+        dismissNativeIncomingCall();
+        try {
+          const res = await acceptCallApi({
+            sessionId: action.sessionId || action.callId,
+            astrologerId: activeRecipientId,
+          });
+          if (res?.success && res?.data) {
+            incomingCallNative.startCallService(
+              action.callerName || 'Devotee',
+              action.callType || 'audio'
+            );
+            setIncomingCall(null);
+            setLiveAstrologerCall({
+              sessionId: res.data.sessionId,
+              callType: res.data.callType || action.callType || 'audio',
+              ratePerMin: Number(res.data.ratePerMin || action.ratePerMin || 35),
+              userName: res.data.userName || action.callerName,
+              userAvatar: res.data.userAvatar || action.callerPhoto,
+              agoraAppId: res.data.agoraAppId,
+              agoraChannel: res.data.agoraChannel,
+              agoraToken: res.data.agoraToken,
+            });
+          }
+        } catch {}
+      } else if (action.action === 'decline') {
+        dismissNativeIncomingCall();
+        setIncomingCall(null);
+        rejectCallApi({
+          sessionId: action.sessionId || action.callId,
+          reason: 'Declined by astrologer',
+        }).catch(() => {});
+      } else if (action.action === 'open') {
+        setIncomingCall({
+          callId: action.callId,
+          sessionId: action.sessionId || action.callId,
+          callerId: action.callerId || '',
+          callerName: action.callerName || 'Devotee',
+          callerPhoto: action.callerPhoto || '',
+          callType: action.callType || 'audio',
+          ratePerMin: Number(action.ratePerMin || 35),
+          agoraAppId: action.agoraAppId || '',
+          agoraChannel: action.agoraChannel || action.callId,
+          agoraToken: action.agoraToken || '',
+        });
+      }
+    },
+    [activeRecipientId]
+  );
+
+  // Sync native credentials, push token, OneSignal, cold-start pending call, and AppState resume check (Mingo pattern)
+  useEffect(() => {
+    configureForegroundNotificationHandler();
+    if (!activeRecipientId) return;
+
+    const activeRole: 'user' | 'astrologer' = isAstrologerAuthenticated ? 'astrologer' : 'user';
+    syncNativeCallCredentials();
+    registerPushTokenIfPossible(activeRecipientId, activeRole);
+    initializeOneSignal(activeRecipientId, activeRole, {
+      onIncomingCallAction: handlePendingNativeAction,
+    });
+
+    const checkIncomingState = async () => {
+      const pending = await checkPendingNativeCallAction();
+      if (pending) {
+        await handlePendingNativeAction(pending);
+        return;
+      }
+      if (isAstrologerAuthenticated && !liveAstrologerCall) {
+        const activeCall = await checkActiveIncomingCallForAstrologer(activeRecipientId);
+        if (activeCall) {
+          setIncomingCall(activeCall);
+        }
+      }
+    };
+
+    checkIncomingState();
+
+    const unsubscribeNative = incomingCallNative.onIncomingCallAction(handlePendingNativeAction);
+    const appStateSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'active') {
+        checkIncomingState();
+      }
+    });
+
+    return () => {
+      unsubscribeNative();
+      appStateSub.remove();
+    };
+  }, [activeRecipientId, isAstrologerAuthenticated, liveAstrologerCall, handlePendingNativeAction]);
+
+  // Handle real-time SSE incoming_call / call_ended / call_rejected for astrologer
+  useEffect(() => {
+    if (!latestMessage || !isAstrologerAuthenticated) return;
+    if (latestMessage.type === 'incoming_call' && latestMessage.sessionId) {
+      setIncomingCall(latestMessage as IncomingCallPayload);
+    } else if (
+      (latestMessage.type === 'call_ended' ||
+        latestMessage.type === 'call_rejected' ||
+        latestMessage.type === 'call_auto_ended') &&
+      incomingCall?.sessionId === latestMessage.sessionId
+    ) {
+      dismissNativeIncomingCall();
+      setIncomingCall(null);
+    }
+  }, [latestMessage, isAstrologerAuthenticated, incomingCall?.sessionId]);
 
   const screenName = currentRoute.name;
   const screenParams = currentRoute.params || {};
 
   const aiAstrologerName = screenParams.astrologerName || 'Rishi Vedant';
   const astrologerPartner =
-    astrologer?.name || screenParams.astrologerPartner || 'Acharya Rajesh Sharma';
+    astrologer?.displayName || astrologer?.name || screenParams.astrologerPartner || 'Acharya Rajesh Sharma';
 
   // Route-level protection for devotee screens
   useEffect(() => {
@@ -103,7 +276,16 @@ function AppContent(): React.JSX.Element {
     }
   }, [isLoading, isAuthenticated, isAstrologerAuthenticated, screenName, reset]);
 
-  // Route-level protection for astrologer dashboard
+  // Route-level protection for astrologer partner: restrict strictly to astrologer routes
+  useEffect(() => {
+    if (!isLoading && isAstrologerAuthenticated && !isAuthenticated) {
+      if (!ASTROLOGER_ALLOWED_ROUTES.includes(screenName)) {
+        reset('astrologer_dashboard');
+      }
+    }
+  }, [isLoading, isAstrologerAuthenticated, isAuthenticated, screenName, reset]);
+
+  // Route-level protection for astrologer dashboard when not signed in
   useEffect(() => {
     if (!isLoading && !isAstrologerAuthenticated && screenName === 'astrologer_dashboard') {
       reset('astrologer_login');
@@ -155,7 +337,7 @@ function AppContent(): React.JSX.Element {
             }
           }}
           onNavigateSignUp={() => navigate('user_signup')}
-          onNavigateAstrologerLogin={() => navigate('astrologer_landing')}
+          onNavigateAstrologerLogin={() => navigate('astrologer_login')}
           currentLanguage={selectedLanguage}
           onLanguageChange={setSelectedLanguage}
         />
@@ -172,7 +354,7 @@ function AppContent(): React.JSX.Element {
             }
           }}
           onNavigateLogin={() => navigate('user_login')}
-          onNavigateAstrologerLogin={() => navigate('astrologer_landing')}
+          onNavigateAstrologerLogin={() => navigate('astrologer_login')}
           currentLanguage={selectedLanguage}
           onLanguageChange={setSelectedLanguage}
         />
@@ -189,8 +371,18 @@ function AppContent(): React.JSX.Element {
             if (mode) setShopStoreMode(mode);
             navigate('shop');
           }}
-          onNavigatePujaBooking={() => navigate('puja_booking')}
+          onNavigatePujaBooking={(step, pujaId, initialPujaData) =>
+            navigate('puja_booking', {
+              initialStep: step || (pujaId ? 'details' : 'explore'),
+              pujaId: pujaId,
+              initialPujaData: initialPujaData,
+            })
+          }
           onNavigateKundli={() => navigate('kundli')}
+          onNavigateOldOrders={() => navigate('shop', { initialView: 'my_orders' })}
+          onNavigateSavedItems={() => navigate('shop', { initialView: 'favourites' })}
+          onNavigateSavedKundlis={() => navigate('saved_kundlis')}
+          onNavigateTransactions={() => navigate('transaction_history', { role: 'user' })}
           onNavigateRashifal={() => navigate('rashifal')}
           onNavigateRecharge={() => navigate('recharge')}
           onNavigateNotifications={() => navigate('notifications')}
@@ -236,6 +428,7 @@ function AppContent(): React.JSX.Element {
           onBackPress={() => goBack()}
           currentLanguage={selectedLanguage}
           onNavigateProfile={() => navigate('profile')}
+          onNavigateTransactions={() => navigate('transaction_history', { role: 'user' })}
         />
       )}
 
@@ -296,6 +489,7 @@ function AppContent(): React.JSX.Element {
           onNavigatePuja={() => navigate('puja_booking')}
           onNavigateShop={() => navigate('shop')}
           onNavigateProfile={() => navigate('profile')}
+          onNavigateNotifications={() => navigate('notifications')}
           currentLanguage={selectedLanguage}
         />
       )}
@@ -310,6 +504,7 @@ function AppContent(): React.JSX.Element {
           onNavigateNotifications={() => navigate('notifications')}
           currentLanguage={selectedLanguage}
           initialStoreMode={shopStoreMode}
+          initialView={screenParams.initialView}
         />
       )}
 
@@ -323,12 +518,23 @@ function AppContent(): React.JSX.Element {
           onNavigateNotifications={() => navigate('notifications')}
           currentLanguage={selectedLanguage}
           initialPujaId={screenParams.pujaId}
+          initialStep={screenParams.initialStep}
+          initialPujaData={screenParams.initialPujaData}
         />
       )}
 
       {screenName === 'kundli' && (
         <KundliScreen
           onBackPress={() => goBack()}
+          onNavigateNotifications={() => navigate('notifications')}
+          currentLanguage={selectedLanguage}
+        />
+      )}
+
+      {screenName === 'saved_kundlis' && (
+        <SavedKundlisScreen
+          onBackPress={() => goBack()}
+          onCreateNew={() => navigate('kundli')}
           currentLanguage={selectedLanguage}
         />
       )}
@@ -336,6 +542,8 @@ function AppContent(): React.JSX.Element {
       {screenName === 'rashifal' && (
         <RashifalScreen
           onBackPress={() => goBack()}
+          onNotificationPress={() => navigate('notifications')}
+          onNavigateNotifications={() => navigate('notifications')}
           currentLanguage={selectedLanguage}
         />
       )}
@@ -345,6 +553,7 @@ function AppContent(): React.JSX.Element {
           onBackPress={() => goBack()}
           onNavigateHome={() => navigate('dashboard')}
           currentLanguage={selectedLanguage}
+          onNavigateTransactions={() => navigate('transaction_history', { role: 'user' })}
         />
       )}
 
@@ -353,8 +562,9 @@ function AppContent(): React.JSX.Element {
           onBackPress={() => goBack()}
           currentLanguage={selectedLanguage}
           onNavigateRecharge={() => navigate('recharge')}
-          onNavigatePuja={() => navigate('puja_booking')}
+          onNavigatePuja={() => navigate('puja_booking', { initialStep: 'my_bookings' })}
           onNavigateShop={() => navigate('shop')}
+          onNavigateOrders={() => navigate('shop', { initialView: 'my_orders' })}
           onNavigateAstrologers={() => navigate('verified_astrologers')}
           onNavigateRashifal={() => navigate('rashifal')}
         />
@@ -372,19 +582,37 @@ function AppContent(): React.JSX.Element {
 
       {screenName === 'astrologer_login' && (
         <AstrologerLoginScreen
-          onBackPress={() => {
-            if (isAuthenticated) {
-              navigate('dashboard');
-            } else {
-              navigate('user_login');
-            }
-          }}
-          onNavigateApply={() => navigate('astrologer_registration')}
+          onBackPress={() => goBack()}
+          onNavigateApply={() => navigate('astrologer_landing')}
+          onNavigateDevoteeLogin={() => reset('user_login')}
           onLoginSuccess={async (astroData) => {
-            await loginAstrologerSession(astroData);
-            reset('astrologer_dashboard', {
-              astrologerPartner: astroData?.name || 'Acharya Rajesh Sharma',
-            });
+            const isRejected =
+              astroData?.status === 'rejected' ||
+              astroData?.status === 'suspended' ||
+              astroData?.rawStatus === 'rejected' ||
+              astroData?.rawStatus === 'suspended' ||
+              astroData?.kycStatus === 'Rejected';
+
+            const isApproved =
+              !isRejected &&
+              (astroData?.status === 'approved' ||
+                astroData?.isVerified === true ||
+                astroData?.rawStatus === 'approved');
+
+            if (isApproved) {
+              await loginAstrologerSession(astroData);
+              reset('astrologer_dashboard', {
+                astrologerPartner: astroData?.displayName || astroData?.name || 'Acharya Rajesh Sharma',
+                astrologerData: astroData,
+              });
+            } else {
+              navigate('astrologer_application_status', {
+                astrologerData: {
+                  ...astroData,
+                  status: isRejected ? 'rejected' : 'pending',
+                },
+              });
+            }
           }}
           currentLanguage={selectedLanguage}
           onLanguageChange={setSelectedLanguage}
@@ -395,13 +623,35 @@ function AppContent(): React.JSX.Element {
         <AstrologerRegistrationScreen
           onBackPress={() => goBack()}
           onSubmitSuccess={async (astroData) => {
+            navigate('astrologer_application_status', {
+              astrologerData: {
+                ...astroData,
+                status: 'pending',
+                rawStatus: 'submitted',
+              },
+            });
+          }}
+          currentLanguage={selectedLanguage}
+        />
+      )}
+
+      {screenName === 'astrologer_application_status' && (
+        <AstrologerApplicationStatusScreen
+          onBackPress={() => navigate('astrologer_login')}
+          onNavigateDashboard={async (updatedAstroData?: any) => {
+            const astroData = updatedAstroData || screenParams?.astrologerData;
             if (astroData) {
               await loginAstrologerSession(astroData);
             }
             reset('astrologer_dashboard', {
-              astrologerPartner: astroData?.name || 'Acharya Rajesh Sharma',
+              astrologerPartner: astroData?.displayName || astroData?.name || 'Acharya Rajesh Sharma',
+              astrologerData: astroData,
             });
           }}
+          onNavigateApplyNew={() => {
+            navigate('astrologer_registration');
+          }}
+          astrologerData={screenParams?.astrologerData}
           currentLanguage={selectedLanguage}
         />
       )}
@@ -409,25 +659,126 @@ function AppContent(): React.JSX.Element {
       {screenName === 'astrologer_dashboard' && (
         <AstrologerDashboardScreen
           onBackPress={() => goBack()}
-          astrologerName={astrologerPartner}
+          onNavigateNotifications={() => navigate('astrologer_notifications')}
+          onNavigateApplyNew={() => navigate('astrologer_registration')}
+          astrologerName={astrologer?.name || astrologerPartner}
+          astrologerData={astrologer || screenParams?.astrologerData}
+          onNavigateTransactions={() => navigate('transaction_history', { role: 'astrologer' })}
+          onNavigateChatHistory={() => navigate('astrologer_chat_history')}
+          onNavigateSettings={() => navigate('astrologer_settings')}
+          onNavigateConsultationChat={(sessionId, devoteeName, status) => {
+            navigate('consultation_chat', {
+              role: 'astrologer',
+              initialSessionId: sessionId,
+              currentUserName: devoteeName || 'Devotee',
+              targetAstrologerName: astrologer?.displayName || astrologer?.name || astrologerPartner,
+              targetAstrologerId: astrologer?._id || 'astro_partner_default',
+              initialStatus: status,
+            });
+          }}
+          onNavigateAudioCall={(session) => {
+            navigate('astrologer_audio_call', {
+              session,
+              sessionId: session?.consultationId || session?.id || 'CALL-88492',
+              devoteeName: session?.userName || session?.devoteeName || 'Priya Sharma',
+            });
+          }}
+          onNavigateVideoCall={(session) => {
+            navigate('astrologer_video_call', {
+              session,
+              sessionId: session?.consultationId || session?.id || 'VID-91042',
+              devoteeName: session?.userName || session?.devoteeName || 'Sunita Verma',
+            });
+          }}
+          onNavigateSupport={() => {
+            navigate('astrologer_support');
+          }}
+          onLogout={async () => {
+            logoutOneSignal();
+            await logoutAstrologer();
+            reset('user_login');
+          }}
+          currentLanguage={selectedLanguage}
+        />
+      )}
+
+      {screenName === 'astrologer_audio_call' && (
+        <AstrologerAudioCallScreen
+          onBackPress={() => goBack()}
+          sessionId={screenParams?.sessionId || screenParams?.session?.consultationId || 'CALL-88492'}
+          devoteeName={screenParams?.devoteeName || screenParams?.session?.userName || 'Priya Sharma'}
+          ratePerMin={Number(screenParams?.session?.ratePerMin || astrologer?.pricing?.callRate) || 35}
+          currentLanguage={selectedLanguage}
+          astrologerData={astrologer || screenParams?.astrologerData}
+        />
+      )}
+
+      {screenName === 'astrologer_video_call' && (
+        <AstrologerVideoCallScreen
+          onBackPress={() => goBack()}
+          sessionId={screenParams?.sessionId || screenParams?.session?.consultationId || 'VID-91042'}
+          devoteeName={screenParams?.devoteeName || screenParams?.session?.userName || 'Sunita Verma'}
+          ratePerMin={Number(screenParams?.session?.ratePerMin || astrologer?.pricing?.videoRate) || 50}
+          currentLanguage={selectedLanguage}
+          astrologerData={astrologer || screenParams?.astrologerData}
+        />
+      )}
+
+      {screenName === 'astrologer_support' && (
+        <AstrologerSupportDeskScreen
+          onBackPress={() => goBack()}
+          astrologerName={astrologer?.displayName || astrologer?.name || astrologerPartner}
+          currentLanguage={selectedLanguage}
+        />
+      )}
+
+      {screenName === 'astrologer_chat_history' && (
+        <AstrologerChatHistoryScreen
+          onBackPress={() => goBack()}
+          onNavigateChat={(sessionId, devoteeName, status, userAvatar) => {
+            navigate('consultation_chat', {
+              role: 'astrologer',
+              initialSessionId: sessionId,
+              currentUserName: devoteeName || 'Devotee',
+              targetAstrologerName: astrologer?.displayName || astrologer?.name || astrologerPartner,
+              targetAstrologerId: astrologer?._id || 'astro_partner_default',
+              initialStatus: status,
+              devoteeAvatar: userAvatar,
+            });
+          }}
+          astrologerName={astrologer?.displayName || astrologer?.name || astrologerPartner}
+          astrologerId={astrologer?._id || 'astro_partner_default'}
+          currentLanguage={selectedLanguage}
+        />
+      )}
+
+      {screenName === 'astrologer_settings' && (
+        <AstrologerSettingsScreen
+          onBackPress={() => goBack()}
+          currentLanguage={selectedLanguage}
+          astrologerData={astrologer || screenParams?.astrologerData}
+          onSignOut={async () => {
+            await logoutAstrologer();
+            reset('user_login');
+          }}
+          onNavigateTransactions={() => navigate('transaction_history', { role: 'astrologer' })}
+        />
+      )}
+
+      {screenName === 'astrologer_notifications' && (
+        <AstrologerNotificationsScreen
+          onBackPress={() => goBack()}
           onNavigateConsultationChat={(sessionId, devoteeName) => {
             navigate('consultation_chat', {
               role: 'astrologer',
               initialSessionId: sessionId,
-              currentUserName: devoteeName || 'Priya S.',
+              currentUserName: devoteeName || 'Devotee',
             });
           }}
-          onNavigateHomeUser={() => {
-            if (isAuthenticated) {
-              reset('dashboard');
-            } else {
-              reset('user_login');
-            }
-          }}
-          onLogout={async () => {
-            await logoutAstrologer();
-            reset('astrologer_login');
-          }}
+          onNavigateSessions={() => navigate('astrologer_dashboard')}
+          onNavigateEarnings={() => navigate('astrologer_dashboard')}
+          onNavigateProfile={() => navigate('astrologer_dashboard')}
+          astrologerId={astrologer?._id || 'astro_partner_id'}
           currentLanguage={selectedLanguage}
         />
       )}
@@ -436,16 +787,99 @@ function AppContent(): React.JSX.Element {
       {screenName === 'consultation_chat' && (
         <ConsultationChatScreen
           onBackPress={() => goBack()}
-          role={screenParams.role || 'user'}
-          currentUserId={user?.userId || (screenParams.role === 'astrologer' ? (astrologer?._id || 'astro_partner_id') : 'user_devotee_1')}
-          currentUserName={screenParams.role === 'astrologer' ? astrologerPartner : (user?.fullName || 'Devotee')}
-          targetAstrologerId={screenParams.targetAstrologerId || 'astro_acharya_somesh'}
-          targetAstrologerName={screenParams.targetAstrologerName || astrologerPartner}
+          onNavigateProfile={() => navigate('profile')}
+          role={screenParams.role || (isAstrologerAuthenticated ? 'astrologer' : 'user')}
+          currentUserId={
+            screenParams.role === 'astrologer'
+              ? (astrologer?._id || 'astro_partner_id')
+              : (user?.userId || 'user_devotee_1')
+          }
+          currentUserName={
+            screenParams.role === 'astrologer'
+              ? (astrologer?.displayName || astrologer?.name || astrologerPartner)
+              : (user?.fullName || 'Devotee')
+          }
+          targetAstrologerId={
+            screenParams.targetAstrologerId ||
+            (screenParams.role === 'astrologer' ? (astrologer?._id || 'astro_partner_id') : 'astro_acharya_somesh')
+          }
+          targetAstrologerName={
+            screenParams.targetAstrologerName ||
+            (screenParams.role === 'astrologer' ? (astrologer?.displayName || astrologer?.name || astrologerPartner) : 'Acharya Somesh')
+          }
+          devoteeName={
+            screenParams.devoteeName ||
+            (screenParams.role === 'astrologer' ? (screenParams.currentUserName || 'Devotee') : (user?.fullName || 'Devotee'))
+          }
           ratePerMin={screenParams.ratePerMin || 25}
           initialSessionId={screenParams.initialSessionId}
+          initialStatus={screenParams.initialStatus}
+          devoteeAvatar={screenParams.devoteeAvatar}
           currentLanguage={selectedLanguage}
         />
       )}
+
+      {screenName === 'transaction_history' && (
+        <TransactionHistoryScreen
+          onBackPress={() => goBack()}
+          role={screenParams?.role || (isAstrologerAuthenticated ? 'astrologer' : 'user')}
+          userId={
+            screenParams?.role === 'astrologer' || isAstrologerAuthenticated
+              ? (astrologer?._id || astrologerPartner)
+              : (user?.userId || 'default_user')
+          }
+          userName={
+            screenParams?.role === 'astrologer' || isAstrologerAuthenticated
+              ? astrologerPartner
+              : (user?.fullName || 'Devotee')
+          }
+          currentLanguage={selectedLanguage as any}
+          onNavigateRecharge={() => navigate('recharge')}
+        />
+      )}
+
+      {/* Global Floating Ongoing Consultation Overlay */}
+      <OngoingConsultationOverlay
+        currentScreenName={screenName}
+        onResume={(session) => {
+          navigate('consultation_chat', {
+            role: session?.role || (isAstrologerAuthenticated ? 'astrologer' : 'user'),
+            initialSessionId: session?.sessionId,
+            targetAstrologerId: session?.partnerId,
+            targetAstrologerName: session?.partnerName,
+            ratePerMin: session?.ratePerMin,
+            devoteeAvatar: session?.partnerAvatar,
+          });
+        }}
+      />
+
+      <IncomingCallOverlay
+        visible={Boolean(incomingCall && isAstrologerAuthenticated && !liveAstrologerCall)}
+        call={incomingCall}
+        astrologerId={activeRecipientId}
+        currentLanguage={selectedLanguage}
+        onAccepted={(acceptedData, originalCall) => {
+          setIncomingCall(null);
+          setLiveAstrologerCall({
+            sessionId: acceptedData.sessionId,
+            callType: acceptedData.callType || originalCall.callType,
+            ratePerMin: Number(acceptedData.ratePerMin || originalCall.ratePerMin || 35),
+            userName: acceptedData.userName || originalCall.callerName,
+            userAvatar: acceptedData.userAvatar || originalCall.callerPhoto,
+            agoraAppId: acceptedData.agoraAppId,
+            agoraChannel: acceptedData.agoraChannel,
+            agoraToken: acceptedData.agoraToken,
+          });
+        }}
+        onDismissed={() => setIncomingCall(null)}
+      />
+
+      <AstrologerLiveCallModal
+        visible={Boolean(liveAstrologerCall)}
+        call={liveAstrologerCall}
+        currentLanguage={selectedLanguage}
+        onClose={() => setLiveAstrologerCall(null)}
+      />
     </>
   );
 }
@@ -503,7 +937,9 @@ export default function App(): React.JSX.Element {
       <AuthProvider>
         <WalletProvider>
           <NotificationProvider>
-            <NavigationRoot />
+            <ConsultationProvider>
+              <NavigationRoot />
+            </ConsultationProvider>
           </NotificationProvider>
         </WalletProvider>
       </AuthProvider>
