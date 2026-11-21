@@ -23,19 +23,26 @@ export interface AppNotification {
   createdAt: string;
 }
 
+export interface AddNotificationOptions {
+  skipRemoteCreate?: boolean;
+}
+
 export interface NotificationContextType {
   notifications: AppNotification[];
   unreadCount: number;
   isLoading: boolean;
-  addNotification: (item: {
-    title: string;
-    message: string;
-    type?: 'recharge' | 'puja' | 'order' | 'consultation' | 'daily' | 'system';
-    actionRoute?: string;
-    actionParams?: Record<string, any>;
-    iconName?: string;
-    iconColor?: string;
-  }) => Promise<void>;
+  addNotification: (
+    item: {
+      title: string;
+      message: string;
+      type?: 'recharge' | 'puja' | 'order' | 'consultation' | 'daily' | 'system';
+      actionRoute?: string;
+      actionParams?: Record<string, any>;
+      iconName?: string;
+      iconColor?: string;
+    },
+    options?: AddNotificationOptions
+  ) => Promise<void>;
   markAsRead: (notificationId: string) => Promise<void>;
   markAllAsRead: () => Promise<void>;
   deleteNotification: (notificationId: string) => Promise<void>;
@@ -45,72 +52,26 @@ export interface NotificationContextType {
 
 const STORAGE_KEY_NOTIFICATIONS = '@rudhvi_devotee_notifications';
 
-const DEFAULT_NOTIFICATIONS: AppNotification[] = [
-  {
-    notificationId: 'notif_welcome',
-    userId: 'default_user',
-    title: 'Welcome to Rudhvi Divine Services! 🙏',
-    message: 'Your portal for authentic Vedic pujas, verified astrologers, and sacred store essentials.',
-    type: 'system',
-    isRead: false,
-    actionRoute: 'dashboard',
-    iconName: 'sparkles',
-    iconColor: '#D99426',
-    createdAt: new Date(Date.now() - 3600000).toISOString(),
-  },
-  {
-    notificationId: 'notif_recharge_promo',
-    userId: 'default_user',
-    title: 'Special Recharge Offer: Up to 40% Bonus Credit ✨',
-    message: 'Recharge your Rudhvi Wallet now and get complimentary talktime for verified astrologers.',
-    type: 'recharge',
-    isRead: false,
-    actionRoute: 'recharge',
-    iconName: 'wallet-outline',
-    iconColor: '#2E7D32',
-    createdAt: new Date(Date.now() - 7200000).toISOString(),
-  },
-  {
-    notificationId: 'notif_daily_panchang',
-    userId: 'default_user',
-    title: 'Daily Shubh Muhurat & Rashifal 🌟',
-    message: 'Today Abhijit Muhurat is at 11:45 AM. Rahu Kaal begins at 04:30 PM.',
-    type: 'daily',
-    isRead: false,
-    actionRoute: 'rashifal',
-    iconName: 'sunny-outline',
-    iconColor: '#E65100',
-    createdAt: new Date(Date.now() - 14400000).toISOString(),
-  },
-  {
-    notificationId: 'notif_puja_alert',
-    userId: 'default_user',
-    title: 'Maa Tara Special Blessings Puja Scheduled 🔱',
-    message: 'Your family sankalp has been assigned to Senior Pandit Vidyadhar Sharma at Tarapith Temple.',
-    type: 'puja',
-    isRead: true,
-    actionRoute: 'puja_booking',
-    iconName: 'flame-outline',
-    iconColor: '#9E1B22',
-    createdAt: new Date(Date.now() - 86400000).toISOString(),
-  },
-  {
-    notificationId: 'notif_order_dispatched',
-    userId: 'default_user',
-    title: 'Order Dispatched: Pure Gangajal & Rudraksha Mala 📦',
-    message: 'Your sanctified package #ORD-9821 has been packed with sacred Vibhuti and dispatched via BlueDart Express.',
-    type: 'order',
-    isRead: true,
-    actionRoute: 'shop',
-    iconName: 'cube-outline',
-    iconColor: '#1976D2',
-    createdAt: new Date(Date.now() - 172800000).toISOString(),
-  },
-];
+const HARDCODED_MOCK_IDS = new Set([
+  'notif_welcome',
+  'notif_recharge_promo',
+  'notif_daily_panchang',
+  'notif_puja_alert',
+  'notif_order_dispatched',
+  'notif_daily_muhurat',
+  'notif_special_puja',
+]);
+
+const isRealNotification = (item: any): boolean => {
+  if (!item || !item.notificationId) return false;
+  if (HARDCODED_MOCK_IDS.has(item.notificationId)) return false;
+  if (typeof item.notificationId === 'string' && item.notificationId.startsWith('notif_')) return false;
+  return true;
+};
 
 const NotificationContext = createContext<NotificationContextType>({
-  notifications: DEFAULT_NOTIFICATIONS,
-  unreadCount: 3,
+  notifications: [],
+  unreadCount: 0,
   isLoading: false,
   addNotification: async () => {},
   markAsRead: async () => {},
@@ -124,10 +85,10 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const { user } = useAuth();
   const userId = user?.userId || 'default_user';
 
-  const [notifications, setNotifications] = useState<AppNotification[]>(DEFAULT_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
-  // Restore cached notifications
+  // Restore cached notifications (purging any legacy mock items)
   useEffect(() => {
     let isMounted = true;
     const loadCache = async () => {
@@ -135,8 +96,15 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         const cached = await AsyncStorage.getItem(`${STORAGE_KEY_NOTIFICATIONS}_${userId}`);
         if (isMounted && cached) {
           const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setNotifications(parsed);
+          if (Array.isArray(parsed)) {
+            const realOnly = parsed.filter(isRealNotification);
+            setNotifications(realOnly);
+            if (realOnly.length !== parsed.length) {
+              await AsyncStorage.setItem(
+                `${STORAGE_KEY_NOTIFICATIONS}_${userId}`,
+                JSON.stringify(realOnly)
+              );
+            }
           }
         }
       } catch (err) {
@@ -148,40 +116,48 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   }, [userId]);
 
   // Sync with live backend
-  const refreshNotifications = useCallback(async () => {
+  const refreshNotifications = useCallback(async (silent = false) => {
     try {
-      setIsLoading(true);
+      if (!silent) setIsLoading(true);
       const res = await fetchNotificationsApi(userId).catch(() => null);
-      if (res?.data?.notifications && Array.isArray(res.data.notifications) && res.data.notifications.length > 0) {
-        setNotifications(res.data.notifications);
+      if (res?.data?.notifications && Array.isArray(res.data.notifications)) {
+        const realOnly = res.data.notifications.filter(isRealNotification);
+        setNotifications(realOnly);
         await AsyncStorage.setItem(
           `${STORAGE_KEY_NOTIFICATIONS}_${userId}`,
-          JSON.stringify(res.data.notifications)
+          JSON.stringify(realOnly)
         );
       }
     } catch (err) {
       console.warn('Failed syncing notifications:', err);
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   }, [userId]);
 
   useEffect(() => {
-    refreshNotifications();
+    refreshNotifications(false);
+    const intervalId = setInterval(() => {
+      refreshNotifications(true);
+    }, 15000);
+    return () => clearInterval(intervalId);
   }, [refreshNotifications]);
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
   const addNotification = useCallback(
-    async (item: {
-      title: string;
-      message: string;
-      type?: 'recharge' | 'puja' | 'order' | 'consultation' | 'daily' | 'system';
-      actionRoute?: string;
-      actionParams?: Record<string, any>;
-      iconName?: string;
-      iconColor?: string;
-    }) => {
+    async (
+      item: {
+        title: string;
+        message: string;
+        type?: 'recharge' | 'puja' | 'order' | 'consultation' | 'daily' | 'system';
+        actionRoute?: string;
+        actionParams?: Record<string, any>;
+        iconName?: string;
+        iconColor?: string;
+      },
+      options?: AddNotificationOptions
+    ) => {
       const newNotif: AppNotification = {
         notificationId: `NOTIF_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
         userId,
@@ -202,8 +178,10 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         return updated;
       });
 
-      // Also dispatch to backend asynchronously
-      createNotificationApi({ ...newNotif, userId }).catch(() => {});
+      // Also dispatch to backend asynchronously unless already created by the originating endpoint
+      if (!options?.skipRemoteCreate) {
+        createNotificationApi({ ...newNotif, userId }).catch(() => {});
+      }
     },
     [userId]
   );

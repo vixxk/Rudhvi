@@ -1,6 +1,9 @@
+import { API_BASE_URL } from '../config/env';
+import { getSessionToken } from '../api/apiClient';
+
 /**
- * AWS S3 Image Utilities for Rudhvi Mobile App (React Native / Expo)
- * Resolves remote image paths to AWS S3 bucket assets.
+ * AWS S3 Media Utilities for Rudhvi Mobile App (React Native / Expo)
+ * Resolves remote image/video paths to AWS S3 bucket assets and uploads media to AWS S3.
  */
 
 export const getS3ImageUrl = (keyOrPath: string): string => {
@@ -31,4 +34,45 @@ export const getS3ImageUrl = (keyOrPath: string): string => {
   }
 
   return keyOrPath;
+};
+
+/**
+ * Uploads an image, video, or PDF from React Native to AWS S3 via backend /media/upload.
+ */
+export const uploadMediaToS3 = async (params: {
+  uri: string;
+  fileName: string;
+  mimeType?: string;
+  folder?: string;
+}): Promise<{ url: string; key: string; name: string }> => {
+  const formData = new FormData();
+  formData.append('file', {
+    uri: params.uri,
+    name: params.fileName || `media-${Date.now()}`,
+    type: params.mimeType || 'application/octet-stream',
+  } as any);
+  formData.append('folder', params.folder || 'mobile-uploads');
+
+  const token = getSessionToken();
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${API_BASE_URL}/media/upload`, {
+    method: 'POST',
+    headers,
+    body: formData,
+  });
+
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload?.success || !payload?.data?.url) {
+    throw new Error(payload?.message || 'Failed to upload media to AWS S3');
+  }
+
+  return {
+    url: payload.data.url,
+    key: payload.data.key,
+    name: payload.data.name || params.fileName,
+  };
 };

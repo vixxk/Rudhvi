@@ -29,7 +29,7 @@ export interface WalletTransaction {
   balanceAfter: number;
   title: string;
   description: string;
-  category: 'recharge' | 'puja' | 'consultation' | 'shop' | 'cashback' | 'refund';
+  category: 'recharge' | 'puja' | 'consultation' | 'shop' | 'cashback';
   paymentMethod?: string;
   status: 'completed' | 'pending' | 'failed';
   createdAt: string;
@@ -45,7 +45,7 @@ export interface WalletContextType {
     bonusAmount: number,
     paymentMethod: string,
     planTitle?: string
-  ) => Promise<{ success: boolean; newBalance: number; transactionId?: string }>;
+  ) => Promise<{ success: boolean; newBalance: number; transactionId?: string; offline?: boolean }>;
   deduct: (
     amount: number,
     description: string,
@@ -149,7 +149,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }): Rea
       bonusAmount: number,
       paymentMethod: string,
       planTitle = 'Wallet Recharge'
-    ): Promise<{ success: boolean; newBalance: number; transactionId?: string }> => {
+    ): Promise<{ success: boolean; newBalance: number; transactionId?: string; offline?: boolean }> => {
       try {
         setIsLoading(true);
         const res = await rechargeWalletApi({
@@ -194,14 +194,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }): Rea
         const offlineNewBal = balance + offlineAdded;
         setBalance(offlineNewBal);
         await AsyncStorage.setItem(`${STORAGE_KEY_WALLET_BALANCE}_${userId}`, String(offlineNewBal));
-        return { success: true, newBalance: offlineNewBal, transactionId: `TXN_${Date.now()}` };
+        return { success: true, newBalance: offlineNewBal, transactionId: `TXN_${Date.now()}`, offline: true };
       } catch (err) {
         console.warn('Recharge error:', err);
         const offlineAdded = amount + bonusAmount;
         const offlineNewBal = balance + offlineAdded;
         setBalance(offlineNewBal);
         await AsyncStorage.setItem(`${STORAGE_KEY_WALLET_BALANCE}_${userId}`, String(offlineNewBal));
-        return { success: true, newBalance: offlineNewBal, transactionId: `TXN_${Date.now()}` };
+        return { success: true, newBalance: offlineNewBal, transactionId: `TXN_${Date.now()}`, offline: true };
       } finally {
         setIsLoading(false);
       }

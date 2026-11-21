@@ -1,3 +1,6 @@
+import { Platform } from 'react-native';
+import * as FileSystem from 'expo-file-system';
+import { FileSystemUploadType } from 'expo-file-system/legacy';
 import { API_BASE_URL } from '../config/env';
 
 let currentSessionToken: string | null = null;
@@ -126,8 +129,10 @@ export async function createPujaBooking(bookingData: any): Promise<any> {
   });
 }
 
-export async function fetchUserPujaBookings(userId = 'default_user'): Promise<any> {
-  return apiRequest(`/puja-bookings?userId=${encodeURIComponent(userId)}`);
+export async function fetchUserPujaBookings(userId = 'default_user', phone?: string): Promise<any> {
+  const params = new URLSearchParams({ userId });
+  if (phone) params.append('phone', phone);
+  return apiRequest(`/puja-bookings?${params.toString()}`);
 }
 
 export async function generateKundliApi(data: any): Promise<any> {
@@ -152,8 +157,10 @@ export async function fetchLatestRashifalApi(userId = 'default_user'): Promise<a
   return apiRequest(`/rashifal/latest?userId=${encodeURIComponent(userId)}`);
 }
 
-export async function fetchDailyRashifalBySignApi(sign: string): Promise<any> {
-  return apiRequest(`/rashifal/sign/${encodeURIComponent(sign)}`);
+export async function fetchDailyRashifalBySignApi(sign: string, offset = 0, date?: string): Promise<any> {
+  const params = new URLSearchParams({ offset: String(offset) });
+  if (date) params.append('date', date);
+  return apiRequest(`/rashifal/sign/${encodeURIComponent(sign)}?${params.toString()}`);
 }
 
 export async function loginAstrologerApi(credentials: { email: string; password: string; rememberMe?: boolean }): Promise<any> {
@@ -202,6 +209,10 @@ export async function applyAstrologerApi(data: any): Promise<any> {
     method: 'POST',
     body: JSON.stringify(data),
   });
+}
+
+export async function fetchAstrologerApplicationStatusApi(identifier: string): Promise<any> {
+  return apiRequest(`/astrologer-auth/status?identifier=${encodeURIComponent(identifier)}`);
 }
 
 export async function sendUserOtpApi(mobileNumber: string): Promise<any> {
@@ -264,8 +275,10 @@ export async function createOrderApi(orderData: any): Promise<any> {
   });
 }
 
-export async function fetchUserOrdersApi(userId = 'default_user'): Promise<any> {
-  return apiRequest(`/orders?userId=${encodeURIComponent(userId)}`);
+export async function fetchUserOrdersApi(userId = 'default_user', phone?: string): Promise<any> {
+  const params = new URLSearchParams({ userId });
+  if (phone) params.append('phone', phone);
+  return apiRequest(`/orders?${params.toString()}`);
 }
 
 export async function sendAiChatMessageApi(message: string, userId = 'default_user'): Promise<any> {
@@ -279,6 +292,13 @@ export async function updateAstrologerAvailabilityApi(isOnline: boolean): Promis
   return apiRequest('/astrologer-auth/availability', {
     method: 'PUT',
     body: JSON.stringify({ isOnline }),
+  });
+}
+
+export async function updateAstrologerProfileApi(data: any): Promise<any> {
+  return apiRequest('/astrologer-auth/profile', {
+    method: 'PUT',
+    body: JSON.stringify(data),
   });
 }
 
@@ -307,6 +327,55 @@ export async function startConsultationApi(payload: {
   });
 }
 
+export async function requestConsultationApi(payload: {
+  userId?: string;
+  userName?: string;
+  userAvatar?: string;
+  astrologerId?: string;
+  astrologerName: string;
+  astrologerAvatar?: string;
+  channel?: 'chat' | 'audio' | 'video';
+  ratePerMin?: number;
+  topic?: string;
+}): Promise<any> {
+  return apiRequest('/consultations/request', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function scheduleConsultationApi(payload: {
+  userId?: string;
+  userName?: string;
+  userAvatar?: string;
+  astrologerId?: string;
+  astrologerName: string;
+  astrologerAvatar?: string;
+  channel?: 'chat' | 'audio' | 'video';
+  ratePerMin?: number;
+  topic?: string;
+  scheduledDate: string;
+  scheduledTimeSlot: string;
+}): Promise<any> {
+  return apiRequest('/consultations/schedule', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function respondToConsultationApi(
+  sessionId: string,
+  payload: {
+    decision: 'accepted' | 'rejected';
+    reason?: string;
+  }
+): Promise<any> {
+  return apiRequest(`/consultations/${encodeURIComponent(sessionId)}/respond`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function fetchConsultationApi(sessionId: string): Promise<any> {
   return apiRequest(`/consultations/${encodeURIComponent(sessionId)}`);
 }
@@ -318,6 +387,7 @@ export async function sendConsultationMessageApi(
     senderRole: 'user' | 'astrologer';
     senderName: string;
     text: string;
+    imageUrl?: string;
   }
 ): Promise<any> {
   return apiRequest(`/consultations/${encodeURIComponent(sessionId)}/message`, {
@@ -338,6 +408,29 @@ export async function endConsultationApi(sessionId: string): Promise<any> {
   return apiRequest(`/consultations/${encodeURIComponent(sessionId)}/end`, {
     method: 'PUT',
   });
+}
+
+export async function deductConsultationMinuteApi(sessionId: string): Promise<any> {
+  return apiRequest(`/consultations/${encodeURIComponent(sessionId)}/deduct-minute`, {
+    method: 'POST',
+  });
+}
+
+export async function fetchAgoraTokenApi(params: {
+  channelName: string;
+  uid?: number;
+  role?: 'publisher' | 'subscriber';
+  callType?: 'audio' | 'video';
+  consultationId?: string;
+}): Promise<any> {
+  return apiRequest('/agora/token', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function fetchAgoraConfigApi(): Promise<any> {
+  return apiRequest('/agora/config');
 }
 
 export async function fetchPublicPujas(params: { category?: string; search?: string; featured?: boolean } = {}): Promise<any> {
@@ -436,7 +529,259 @@ export async function createNotificationApi(payload: {
   });
 }
 
+// Devotee Sacred Cart APIs
+export async function syncCartApi(payload: {
+  userId: string;
+  customerName?: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  storeMode?: string;
+  items: Array<{
+    productId: string;
+    title: string;
+    price: number;
+    quantity: number;
+    imageUrl?: string;
+    category?: string;
+  }>;
+}): Promise<any> {
+  return apiRequest('/cart/sync', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
 
+export async function fetchCartApi(userId = 'default_user'): Promise<any> {
+  return apiRequest(`/cart?userId=${encodeURIComponent(userId)}`);
+}
+
+/**
+ * Uploads a file (photo/media) directly to AWS S3 via backend API.
+ */
+export async function uploadMediaFile(
+  fileUri: string,
+  mimeType = 'image/jpeg',
+  originalName = 'profile_photo.jpg',
+  folder = 'avatars',
+  rawBase64?: string
+): Promise<any> {
+  // 1. If raw base64 or dataUri is available, direct upload via JSON body
+  let base64Payload = rawBase64 || '';
+  if (!base64Payload && fileUri && fileUri.startsWith('data:')) {
+    base64Payload = fileUri;
+  }
+
+  if (base64Payload) {
+    try {
+      const res = await fetch(`${API_BASE_URL}/media/upload`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          base64: base64Payload,
+          mimeType,
+          originalName,
+          folder,
+        }),
+      });
+      const data = await res.json();
+      if (data?.success && data?.data?.url) {
+        return data;
+      }
+    } catch (err) {
+      console.warn('Direct base64 media upload error:', err);
+    }
+  }
+
+  // 2. Read local fileUri as base64 string
+  if (fileUri && (fileUri.startsWith('file://') || fileUri.startsWith('content://') || fileUri.startsWith('/'))) {
+    try {
+      const base64Data = await FileSystem.readAsStringAsync(fileUri, {
+        encoding: 'base64' as any,
+      });
+      if (base64Data) {
+        const res = await fetch(`${API_BASE_URL}/media/upload`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            base64: base64Data,
+            mimeType,
+            originalName,
+            folder,
+          }),
+        });
+        const data = await res.json();
+        if (data?.success && data?.data?.url) {
+          return data;
+        }
+      }
+    } catch (readErr) {
+      console.warn('FileSystem readAsStringAsync base64 upload error:', readErr);
+    }
+  }
+
+  // 3. Fallback to multipart FileSystem.uploadAsync
+  try {
+    const uploadResult = await FileSystem.uploadAsync(`${API_BASE_URL}/media/upload`, fileUri, {
+      httpMethod: 'POST',
+      uploadType: FileSystemUploadType.MULTIPART,
+      fieldName: 'file',
+      parameters: {
+        folder: folder || 'avatars',
+      },
+      mimeType: mimeType || 'image/jpeg',
+    });
+    return JSON.parse(uploadResult.body);
+  } catch (fsErr) {
+    // 4. Fallback to fetch FormData
+    const formData = new FormData();
+    const cleanUri = Platform.OS === 'android' ? fileUri : fileUri.replace('file://', '');
+    formData.append('file', {
+      uri: cleanUri,
+      type: mimeType,
+      name: originalName,
+    } as any);
+    if (folder) {
+      formData.append('folder', folder);
+    }
+
+    const res = await fetch(`${API_BASE_URL}/media/upload`, {
+      method: 'POST',
+      body: formData,
+      headers: {
+        Accept: 'application/json',
+      },
+    });
+    return res.json();
+  }
+}
+
+export interface FeedbackPayload {
+  userId?: string;
+  userName?: string;
+  userPhone?: string;
+  userEmail?: string;
+  type?: 'feedback' | 'suggestion';
+  category?: string;
+  rating?: number;
+  message: string;
+}
+
+export async function submitFeedbackApi(payload: FeedbackPayload): Promise<any> {
+  const res = await fetch(`${API_BASE_URL}/feedback`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
+export interface IncomingCallPayload {
+  callId: string;
+  sessionId: string;
+  roomId?: string;
+  callerId: string;
+  callerName: string;
+  callerPhoto?: string;
+  callType: 'audio' | 'video';
+  ratePerMin: number;
+  agoraAppId: string;
+  agoraChannel: string;
+  agoraToken: string;
+  agoraUid?: number;
+  createdAt?: string;
+}
+
+export async function startCallApi(payload: {
+  userId: string;
+  astrologerId: string;
+  callType: 'audio' | 'video';
+  topic?: string;
+  userName?: string;
+  userAvatar?: string;
+}): Promise<any> {
+  const res = await fetch(`${API_BASE_URL}/calls/start`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
+export async function acceptCallApi(payload: {
+  sessionId: string;
+  astrologerId?: string;
+}): Promise<any> {
+  const res = await fetch(`${API_BASE_URL}/calls/accept`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
+export async function rejectCallApi(payload: {
+  sessionId: string;
+  reason?: string;
+}): Promise<any> {
+  const res = await fetch(`${API_BASE_URL}/calls/reject`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
+export async function endCallApi(payload: {
+  sessionId: string;
+  reason?: string;
+}): Promise<any> {
+  const res = await fetch(`${API_BASE_URL}/calls/end`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
+export async function getCallSessionApi(sessionId: string): Promise<any> {
+  const res = await fetch(`${API_BASE_URL}/calls/session/${encodeURIComponent(sessionId)}`, {
+    headers: { Accept: 'application/json' },
+  });
+  return res.json();
+}
+
+export async function getActiveIncomingCallApi(astrologerId: string): Promise<{
+  success: boolean;
+  data?: { call: IncomingCallPayload | null };
+}> {
+  const res = await fetch(
+    `${API_BASE_URL}/calls/active-incoming?astrologerId=${encodeURIComponent(astrologerId)}`,
+    { headers: { Accept: 'application/json' } }
+  );
+  return res.json();
+}
+
+export async function registerCallPushTokenApi(payload: {
+  recipientId: string;
+  role: 'user' | 'astrologer';
+  pushToken: string;
+}): Promise<any> {
+  const res = await fetch(`${API_BASE_URL}/calls/push-token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
 
 
 

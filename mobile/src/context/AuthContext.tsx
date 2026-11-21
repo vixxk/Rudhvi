@@ -12,16 +12,58 @@ export interface UserSession {
   email?: string;
   preferredLanguage?: string;
   token?: string;
+  avatarUrl?: string;
+  birthTime?: string;
+  birthPeriod?: 'AM' | 'PM';
+  birthPlace?: {
+    city: string;
+    district?: string;
+    state: string;
+    pincode?: string;
+    country?: string;
+  };
+  gotra?: string;
+  maritalStatus?: string;
+  occupation?: string;
+  rashi?: string;
+  nakshatra?: string;
+  lagna?: string;
+  manglikStatus?: string;
+  primaryConcern?: string;
+  deliveryAddress?: {
+    fullName: string;
+    addressLine1: string;
+    addressLine2?: string;
+    city: string;
+    district?: string;
+    state: string;
+    pincode: string;
+    country?: string;
+    phoneNumber?: string;
+  };
 }
 
 export interface AstrologerSession {
   _id: string;
   name: string;
+  displayName?: string;
   email: string;
   phone?: string;
+  avatarUrl?: string;
+  profilePhoto?: string;
   specialization?: string[];
   isVerified?: boolean;
+  isOnline?: boolean;
   status?: string;
+  rawStatus?: string;
+  payoutUpiId?: string;
+  primarySpecialization?: string;
+  experience?: number;
+  pricing?: {
+    chatRate?: number;
+    callRate?: number;
+    videoRate?: number;
+  };
   token?: string;
 }
 
@@ -174,10 +216,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
   // --- Astrologer Actions ---
   const loginAstrologerSession = useCallback(async (astrologerData: AstrologerSession) => {
     try {
+      const resolvedPhoto =
+        (astrologerData as any).profilePhoto ||
+        (astrologerData as any).avatarUrl ||
+        (astrologerData as any).profilePhotoUri ||
+        (astrologerData as any).photo ||
+        (astrologerData as any).image;
+
       const formattedAstro: AstrologerSession = {
         ...astrologerData,
         _id: astrologerData._id || `astro_${Date.now()}`,
         name: astrologerData.name || 'Acharya Rajesh Sharma',
+        displayName: astrologerData.displayName || astrologerData.name || 'Acharya Rajesh Sharma',
+        profilePhoto: resolvedPhoto,
+        avatarUrl: resolvedPhoto,
         email: astrologerData.email || 'acharya@rudhvi.in',
         isVerified: astrologerData.isVerified ?? true,
         token: astrologerData.token || `rudhvi_astro_token_${Date.now()}`,
@@ -188,6 +240,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       setSessionToken(formattedAstro.token || null);
 
       await AsyncStorage.setItem(STORAGE_KEY_ASTROLOGER_SESSION, JSON.stringify(formattedAstro));
+      if (resolvedPhoto) {
+        await AsyncStorage.setItem('@rudhvi_astrologer_avatar', resolvedPhoto);
+      }
     } catch (error) {
       console.warn('Failed to save astrologer session to storage:', error);
     }
@@ -210,6 +265,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       AsyncStorage.setItem(STORAGE_KEY_ASTROLOGER_SESSION, JSON.stringify(updated)).catch((err) => {
         console.warn('Failed to update astrologer session in storage:', err);
       });
+      const resolvedPhoto = partial.profilePhoto || partial.avatarUrl || (partial as any).profilePhotoUri;
+      if (resolvedPhoto) {
+        AsyncStorage.setItem('@rudhvi_astrologer_avatar', resolvedPhoto).catch(() => {});
+      }
       return updated;
     });
   }, []);
