@@ -12,6 +12,7 @@ export interface AstrologerPortalTranslationDictionary {
   secureAccessBadge: string;
   newToRudhvi: string;
   applyAsAstrologer: string;
+  signInAsDevotee?: string;
   loginSuccess: string;
   welcomeMessage: string;
   emailRequired: string;
@@ -47,6 +48,20 @@ export interface AstrologerPortalTranslationDictionary {
   goOnlineBtn: string;
   goOfflineBtn: string;
   cancelBtn: string;
+
+  // Exit Registration Popup
+  exitRegistrationTitle: string;
+  exitRegistrationMessage: string;
+  exitRegistrationConfirm: string;
+  exitRegistrationCancel: string;
+  exitButtonLabel: string;
+
+  // Declaration Required Popup
+  declarationRequiredTitle: string;
+  declarationRequiredMessage: string;
+  declarationRequiredConfirm: string;
+  declarationRequiredCancel: string;
+  declarationBadge: string;
 
   // Landing Page
   rudhviPartners: string;
@@ -165,13 +180,38 @@ export interface AstrologerPortalTranslationDictionary {
   yesOption: string;
   noOption: string;
   certificatesReviewedBadge: string;
+
+  // Partner Profile Editing
+  editProfileTitle: string;
+  editProfileSubtitle: string;
+  editProfileBtn: string;
+  changePhoto: string;
+  chooseFromGallery: string;
+  takePhoto: string;
+  registeredPhoneLabel: string;
+  payoutUpiLabel: string;
+  primarySpecializationLabel: string;
+  consultationRatesLabel: string;
+  chatRateLabel: string;
+  callRateLabel: string;
+  videoRateLabel: string;
+  saveChangesBtn: string;
+  profileUpdatedSuccess: string;
+  bioLabel: string;
+
+  // Partner Access Rejection
+  accessRejectedTitle: string;
+  accessRejectedBadge: string;
+  accessRejectedDesc: string;
+  accessRejectedActionApply: string;
+  accessRejectedActionSignOut: string;
 }
 
 const englishTranslations: AstrologerPortalTranslationDictionary = {
   astrologerPartnerPortal: 'ASTROLOGER PARTNER PORTAL',
   welcomeBack: 'Welcome Back',
   signInSubtitle: 'Sign in to manage your consultations.',
-  emailAddressLabel: 'Email Address',
+  emailAddressLabel: 'Email Address (Optional)',
   emailAddressPlaceholder: 'Enter registered email',
   passwordLabel: 'Password',
   passwordPlaceholder: 'Enter your password',
@@ -181,6 +221,7 @@ const englishTranslations: AstrologerPortalTranslationDictionary = {
   secureAccessBadge: 'Secure access for verified astrologers.',
   newToRudhvi: 'New to Rudhvi?',
   applyAsAstrologer: 'Apply as an Astrologer',
+  signInAsDevotee: 'Sign in as Devotee',
   loginSuccess: 'Login Successful',
   welcomeMessage: 'Welcome to your Astrologer Partner dashboard.',
   emailRequired: 'Please enter your registered email address.',
@@ -215,6 +256,21 @@ const englishTranslations: AstrologerPortalTranslationDictionary = {
   goOnlineBtn: 'Go Online',
   goOfflineBtn: 'Go Offline',
   cancelBtn: 'Cancel',
+
+  // Exit Registration Popup
+  exitRegistrationTitle: 'Exit Registration?',
+  exitRegistrationMessage: 'Are you sure you want to exit registration? Any unsaved progress will be lost.',
+  exitRegistrationConfirm: 'Yes, Exit',
+  exitRegistrationCancel: 'Stay',
+  exitButtonLabel: 'Exit',
+
+  // Declaration Required Popup
+  declarationRequiredTitle: 'Declaration Required',
+  declarationRequiredMessage:
+    'To uphold the highest sacred standards of Vedic guidance and devotee trust on Rudhvi, please accept the Astrologer Code of Conduct and Authenticity Declaration before submitting.',
+  declarationRequiredConfirm: 'I Agree & Proceed',
+  declarationRequiredCancel: 'Review Again',
+  declarationBadge: '📜 Vedic Code of Ethics',
 
   rudhviPartners: 'RUDHVI PARTNERS',
   shareYourWisdom: 'Share Your Wisdom\nwith Rudhvi',
@@ -261,7 +317,7 @@ const englishTranslations: AstrologerPortalTranslationDictionary = {
   whatsAppNumberLabel: 'WhatsApp Number (Optional)',
   whatsAppPlaceholder: 'Enter WhatsApp number',
   sameAsMobile: 'Same as mobile number',
-  genderLabel: 'Gender (Optional)',
+  genderLabel: 'Gender *',
   selectGender: 'Select gender',
   personalDetailsPrivate: 'Your personal details will remain private.',
 
@@ -326,16 +382,46 @@ const englishTranslations: AstrologerPortalTranslationDictionary = {
   yesOption: 'Yes',
   noOption: 'No',
   certificatesReviewedBadge: 'Certificates are optional. Every profile is reviewed.',
+
+  // Partner Profile Editing
+  editProfileTitle: 'Edit Partner Profile',
+  editProfileSubtitle: 'Update your profile information, consultation rates, and payout info.',
+  editProfileBtn: 'Edit Profile Information',
+  changePhoto: 'Change Photo',
+  chooseFromGallery: 'Choose from Gallery',
+  takePhoto: 'Take Photo',
+  registeredPhoneLabel: 'Registered Mobile',
+  payoutUpiLabel: 'Payout UPI ID',
+  primarySpecializationLabel: 'Primary Specialization',
+  consultationRatesLabel: 'Consultation Fees (₹ / Min)',
+  chatRateLabel: 'Chat Rate',
+  callRateLabel: 'Audio Call Rate',
+  videoRateLabel: 'Video Call Rate',
+  saveChangesBtn: 'Save Changes',
+  profileUpdatedSuccess: 'Profile information updated successfully.',
+  bioLabel: 'About / Professional Bio',
+
+  // Partner Access Rejection
+  accessRejectedTitle: 'Partner Access Rejected',
+  accessRejectedBadge: 'Declined by Administration',
+  accessRejectedDesc: 'Your astrologer partner profile was reviewed and declined by the Rudhvi Vedic Council. Access to live consultations and the partner dashboard is suspended.',
+  accessRejectedActionApply: 'Submit New Partner Application',
+  accessRejectedActionSignOut: 'Sign Out & Return',
 };
 
 export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTranslationDictionary> = {
   English: englishTranslations,
   'हिन्दी (Hindi)': {
     ...englishTranslations,
+    accessRejectedTitle: 'पार्टनर एक्सेस अस्वीकृत',
+    accessRejectedBadge: 'प्रशासन द्वारा अस्वीकृत',
+    accessRejectedDesc: 'रुध्वी वैदिक परिषद द्वारा आपकी प्रोफाइल अस्वीकृत कर दी गई है। पार्टनर डैशबोर्ड और परामर्श सेवाएं निलंबित कर दी गई हैं।',
+    accessRejectedActionApply: 'नया आवेदन जमा करें',
+    accessRejectedActionSignOut: 'लॉग आउट करें',
     astrologerPartnerPortal: 'ज्योतिषी पार्टनर पोर्टल',
     welcomeBack: 'पुनः स्वागत है',
     signInSubtitle: 'अपने परामर्श प्रबंधित करने के लिए साइन इन करें।',
-    emailAddressLabel: 'ईमेल पता',
+    emailAddressLabel: 'ईमेल पता (वैकल्पिक)',
     emailAddressPlaceholder: 'पंजीकृत ईमेल दर्ज करें',
     passwordLabel: 'पासवर्ड',
     passwordPlaceholder: 'अपना पासवर्ड दर्ज करें',
@@ -417,7 +503,7 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     whatsAppNumberLabel: 'व्हाट्सएप नंबर (वैकल्पिक)',
     whatsAppPlaceholder: 'व्हाट्सएप नंबर दर्ज करें',
     sameAsMobile: 'मोबाइल नंबर जैसा ही',
-    genderLabel: 'लिंग (वैकल्पिक)',
+    genderLabel: 'लिंग *',
     selectGender: 'लिंग चुनें',
     personalDetailsPrivate: 'आपकी व्यक्तिगत जानकारी निजी रहेगी।',
     profileLocationTitle: 'प्रोफ़ाइल और स्थान',
@@ -429,6 +515,22 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     displayNameLabel: 'पेशेवर प्रदर्शन नाम *',
     displayNamePlaceholder: 'ग्राहकों को दिखने वाला नाम',
     displayNameHint: 'स्वीकृति के बाद सार्वजनिक रूप से प्रदर्शित होगा।',
+    editProfileTitle: 'पार्टनर प्रोफ़ाइल संपादित करें',
+    editProfileSubtitle: 'अपनी प्रोफ़ाइल जानकारी, परामर्श शुल्क और भुगतान विवरण अपडेट करें।',
+    editProfileBtn: 'प्रोफ़ाइल जानकारी संपादित करें',
+    changePhoto: 'फ़ोटो बदलें',
+    chooseFromGallery: 'गैलरी से चुनें',
+    takePhoto: 'कैमरा से लें',
+    registeredPhoneLabel: 'पंजीकृत मोबाइल',
+    payoutUpiLabel: 'पेआउट यूपीआई आईडी',
+    primarySpecializationLabel: 'मुख्य विशेषज्ञता',
+    consultationRatesLabel: 'परामर्श शुल्क (₹ / मिनट)',
+    chatRateLabel: 'चैट शुल्क',
+    callRateLabel: 'ऑडियो कॉल शुल्क',
+    videoRateLabel: 'वीडियो कॉल शुल्क',
+    saveChangesBtn: 'परिवर्तन सहेजें',
+    profileUpdatedSuccess: 'प्रोफ़ाइल जानकारी सफलतापूर्वक अपडेट कर दी गई है।',
+    bioLabel: 'परिचय / पेशेवर बायो',
     experienceYearsLabel: 'अनुभव (वर्ष) *',
     experienceYearsPlaceholder: 'वर्ष दर्ज करें',
     yourLocationSection: 'आपका स्थान',
@@ -474,9 +576,25 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     yesOption: 'हाँ',
     noOption: 'नहीं',
     certificatesReviewedBadge: 'प्रमाणपत्र वैकल्पिक हैं। प्रत्येक प्रोफ़ाइल की समीक्षा की जाती है।',
+    exitRegistrationTitle: 'पंजीकरण से बाहर निकलें?',
+    exitRegistrationMessage: 'क्या आप वाकई पंजीकरण से बाहर निकलना चाहते हैं? कोई भी अधूरा विवरण नष्ट हो जाएगा।',
+    exitRegistrationConfirm: 'हाँ, बाहर निकलें',
+    exitRegistrationCancel: 'रहें',
+    exitButtonLabel: 'बाहर निकलें',
+    declarationRequiredTitle: 'घोषणा आवश्यक है',
+    declarationRequiredMessage:
+      'रुध्वी पर वैदिक मार्गदर्शन की पवित्रता और भक्तों के विश्वास को बनाए रखने के लिए, कृपया आवेदन जमा करने से पहले आचार संहिता और प्रामाणिकता घोषणा को स्वीकार करें।',
+    declarationRequiredConfirm: 'मैं सहमत हूँ और आगे बढ़ें',
+    declarationRequiredCancel: 'पुनः समीक्षा करें',
+    declarationBadge: '📜 वैदिक आचार संहिता',
   },
   'বাংলা (Bengali)': {
     ...englishTranslations,
+    accessRejectedTitle: 'পার্টনার অ্যাক্সেস প্রত্যাখ্যান করা হয়েছে',
+    accessRejectedBadge: 'প্রশাসন কর্তৃক প্রত্যাখ্যাত',
+    accessRejectedDesc: 'রুধ্বী বৈদিক কাউন্সিল কর্তৃক আপনার প্রোফাইলটি পর্যালোচনা করে প্রত্যাখ্যান করা হয়েছে। পার্টনার ড্যাশবোর্ড এবং পরামর্শ পরিষেবা স্থগিত করা হয়েছে।',
+    accessRejectedActionApply: 'নতুন আবেদন জমা দিন',
+    accessRejectedActionSignOut: 'সাইন আউট করুন',
     astrologerPartnerPortal: 'জ্যোতিষী অংশীদার পোর্টাল',
     welcomeBack: 'স্বাগতম',
     signInSubtitle: 'পরামর্শ পরিচালনা করতে সাইন ইন করুন।',
@@ -495,9 +613,25 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     saveAndContinue: 'সংরক্ষণ ও এগিয়ে যান →',
     systemsKnownTitle: 'জ্ঞাত পদ্ধতিসমূহ',
     qualificationsTitle: 'যোগ্যতা ও অভিজ্ঞতা',
+    exitRegistrationTitle: 'নিবন্ধন থেকে প্রস্থান করবেন?',
+    exitRegistrationMessage: 'আপনি কি নিশ্চিত যে আপনি নিবন্ধন থেকে বের হতে চান? অসংরক্ষিত সমস্ত তথ্য হারিয়ে যাবে।',
+    exitRegistrationConfirm: 'হ্যাঁ, প্রস্থান করুন',
+    exitRegistrationCancel: 'থাকুন',
+    exitButtonLabel: 'প্রস্থান',
+    declarationRequiredTitle: 'ঘোষণা আবশ্যক',
+    declarationRequiredMessage:
+      'রুধ্বীতে বৈদিক নির্দেশনার পবিত্রতা এবং ভক্তদের বিশ্বাস বজায় রাখতে, আবেদন জমা দেওয়ার আগে অনুগ্রহ করে আচার সংহিতা এবং সত্যতা ঘোষণা স্বীকার করুন।',
+    declarationRequiredConfirm: 'আমি সম্মত ও এগিয়ে যান',
+    declarationRequiredCancel: 'আবার পর্যালোচনা করুন',
+    declarationBadge: '📜 বৈদিক আচরণবিধি',
   },
   'తెలుగు (Telugu)': {
     ...englishTranslations,
+    accessRejectedTitle: 'భాగస్వామి యాక్సెస్ తిరస్కరించబడింది',
+    accessRejectedBadge: 'నిర్వాహకులచే తిరస్కరించబడింది',
+    accessRejectedDesc: 'రుధ్వి వేద కౌన్సిల్ ద్వారా మీ ప్రొఫైల్ సమీక్షించబడి తిరస్కరించబడింది. భాగస్వామి డాష్‌బోర్డ్ మరియు సంప్రదింపు సేవలు నిలిపివేయబడ్డాయి.',
+    accessRejectedActionApply: 'కొత్త దరఖాస్తును సమర్పించండి',
+    accessRejectedActionSignOut: 'సైన్ అవుట్ చేయండి',
     astrologerPartnerPortal: 'జ్యోతిష్య భాగస్వామి పోర్టల్',
     welcomeBack: 'తిరిగి స్వాగతం',
     signInSubtitle: 'మీ సంప్రదింపులను నిర్వహించడానికి సైన్ ఇన్ చేయండి.',
@@ -516,9 +650,25 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     saveAndContinue: 'సేవ్ చేసి కొనసాగించండి →',
     systemsKnownTitle: 'తెలిసిన పద్ధతులు',
     qualificationsTitle: 'అర్హతలు & నేపథ్యం',
+    exitRegistrationTitle: 'నమోదు నుండి నిష్క్రమించాలా?',
+    exitRegistrationMessage: 'మీరు ఖచ్చితంగా నమోదు నుండి నిష్క్రమించాలనుకుంటున్నారా? సేవ్ చేయని వివరాలు పోతాయి.',
+    exitRegistrationConfirm: 'అవును, నిష్క్రమించు',
+    exitRegistrationCancel: 'ఉండండి',
+    exitButtonLabel: 'నిష్క్రమణ',
+    declarationRequiredTitle: 'ప్రకటన అవసరం',
+    declarationRequiredMessage:
+      'రుధ్వీలో వేద మార్గదర్శకత్వం యొక్క పవిత్రత మరియు భక్తుల విశ్వాసాన్ని కాపాడటానికి, దరఖాస్తును సమర్పించే ముందు దయచేసి ప్రవర్తనా నియమావళి మరియు ప్రామాణికత ప్రకటనను అంగీకరించండి.',
+    declarationRequiredConfirm: 'నేను అంగీకరిస్తున్నాను & కొనసాగండి',
+    declarationRequiredCancel: 'మళ్ళీ సమీక్షించండి',
+    declarationBadge: '📜 వైదిక నీతి నియమావళి',
   },
   'मराठी (Marathi)': {
     ...englishTranslations,
+    accessRejectedTitle: 'भागीदार प्रवेश नाकारला',
+    accessRejectedBadge: 'प्रशासनाकडून नाकारण्यात आले',
+    accessRejectedDesc: 'रुध्वी वैदिक परिषदेने तुमचे प्रोफाइल तपासून नाकारले आहे. भागीदार डॅशबोर्ड आणि सल्लामसलत सेवा निलंबित करण्यात आल्या आहेत.',
+    accessRejectedActionApply: 'नवीन अर्ज सादर करा',
+    accessRejectedActionSignOut: 'साइन आउट करा',
     astrologerPartnerPortal: 'ज्योतिषी भागीदार पोर्टल',
     welcomeBack: 'पुन्हा स्वागत आहे',
     signInSubtitle: 'तुमचे सल्लामसलत व्यवस्थापित करण्यासाठी साइन इन करा.',
@@ -537,9 +687,25 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     saveAndContinue: 'जतन करा आणि पुढे जा →',
     systemsKnownTitle: 'ज्ञात पद्धती',
     qualificationsTitle: 'पात्रता आणि पार्श्वभूमी',
+    exitRegistrationTitle: 'नोंदणीतून बाहेर पडायचे?',
+    exitRegistrationMessage: 'तुम्हाला खात्री आहे का की तुम्ही नोंदणीतून बाहेर पडू इच्छिता? सेव्ह न केलेला तपशील गमावला जाईल.',
+    exitRegistrationConfirm: 'होय, बाहेर पडा',
+    exitRegistrationCancel: 'रहा',
+    exitButtonLabel: 'बाहेर पडा',
+    declarationRequiredTitle: 'घोषणा आवश्यक आहे',
+    declarationRequiredMessage:
+      'रुध्वीवर वैदिक मार्गदर्शनाची पवित्रता आणि भक्तांचा विश्वास राखण्यासाठी, अर्ज सादर करण्यापूर्वी कृपया आचारसंहिता आणि सत्यता घोषणा स्वीकारा.',
+    declarationRequiredConfirm: 'मी सहमत आहे & पुढे जा',
+    declarationRequiredCancel: 'पुन्हा पुनरावलोकन करा',
+    declarationBadge: '📜 वैदिक आचारसंहिता',
   },
   'தமிழ் (Tamil)': {
     ...englishTranslations,
+    accessRejectedTitle: 'கூட்டாளர் அணுகல் நிராகரிக்கப்பட்டது',
+    accessRejectedBadge: 'நிர்வாகத்தால் நிராகரிக்கப்பட்டது',
+    accessRejectedDesc: 'ருத்வி வேத கவுன்சிலால் உங்கள் சுயவிவரம் மதிப்பாய்வு செய்யப்பட்டு நிராகரிக்கப்பட்டது. கூட்டாளர் டாஷ்போர்டு மற்றும் ஆலோசனைகள் இடைநிறுத்தப்பட்டுள்ளன.',
+    accessRejectedActionApply: 'புதிய விண்ணப்பத்தைச் சமர்ப்பிக்கவும்',
+    accessRejectedActionSignOut: 'வெளியேறு',
     astrologerPartnerPortal: 'ஜோதிடர் கூட்டாளர் போர்டல்',
     welcomeBack: 'மீண்டும் வருக',
     signInSubtitle: 'உங்கள் ஆலோசனைகளை நிர்வகிக்க உள்நுழைக.',
@@ -558,9 +724,25 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     saveAndContinue: 'சேமித்து தொடரவும் →',
     systemsKnownTitle: 'அறிந்த முறைகள்',
     qualificationsTitle: 'தகுதிகள் மற்றும் பின்னணி',
+    exitRegistrationTitle: 'பதிவிலிருந்து வெளியேறவா?',
+    exitRegistrationMessage: 'நீங்கள் நிச்சயமாக பதிவிலிருந்து வெளியேற விரும்புகிறீர்களா? சேமிக்கப்படாத விவரங்கள் இழக்கப்படும்.',
+    exitRegistrationConfirm: 'ஆம், வெளியேறு',
+    exitRegistrationCancel: 'இருக்க',
+    exitButtonLabel: 'வெளியேறு',
+    declarationRequiredTitle: 'உறுதிமொழி தேவை',
+    declarationRequiredMessage:
+      'ருத்வியில் வேத வழிகாட்டுதலின் புனிதத்தன்மையையும் பக்தர்களின் நம்பிக்கையையும் நிலைநிறுத்த, விண்ணப்பத்தை சமர்ப்பிக்கும் முன் நடத்தை விதிகள் மற்றும் உறுதிமொழியை ஏற்கவும்.',
+    declarationRequiredConfirm: 'ஏற்கிறேன் & தொடரவும்',
+    declarationRequiredCancel: 'மீண்டும் மதிப்பாய்வு செய்',
+    declarationBadge: '📜 வேத நடத்தை விதிகள்',
   },
   'ગુજરાતી (Gujarati)': {
     ...englishTranslations,
+    accessRejectedTitle: 'પાર્ટનર ઍક્સેસ અસ્વીકાર્ય',
+    accessRejectedBadge: 'વહીવટીતંત્ર દ્વારા અસ્વીકાર',
+    accessRejectedDesc: 'રુધ્વી વૈદિક પરિષદ દ્વારા તમારી પ્રોફાઇલની સમીક્ષા કરી અસ્વીકાર કરવામાં આવ્યો છે. પાર્ટનર ડેશબોર્ડ અને સલાહ સેવાઓ સ્થગિત કરવામાં આવી છે.',
+    accessRejectedActionApply: 'નવી અરજી સબમિટ કરો',
+    accessRejectedActionSignOut: 'સાઇન આઉટ કરો',
     astrologerPartnerPortal: 'જ્યોતિષી પાર્ટનર પોર્ટલ',
     welcomeBack: 'પુનઃ સ્વાગત છે',
     signInSubtitle: 'તમારા પરામર્શનું સંચાલન કરવા માટે સાઇન ઇન કરો.',
@@ -579,9 +761,25 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     saveAndContinue: 'સાચવો અને ચાલુ રાખો →',
     systemsKnownTitle: 'જાણીતી પ્રણાલીઓ',
     qualificationsTitle: 'લાયકાત અને પૃષ્ઠભૂમિ',
+    exitRegistrationTitle: 'નોંધણીમાંથી બહાર નીકળવું છે?',
+    exitRegistrationMessage: 'શું તમે ખરેખર નોંધણીમાંથી બહાર નીકળવા માંગો છો? સાચવેલી ન હોય તેવી વિગતો ગુમ થઈ જશે.',
+    exitRegistrationConfirm: 'હા, બહાર નીકળો',
+    exitRegistrationCancel: 'રહો',
+    exitButtonLabel: 'બહાર નીકળો',
+    declarationRequiredTitle: 'ઘોષણા જરૂરી છે',
+    declarationRequiredMessage:
+      'રુધ્વી પર વૈદિક માર્ગદર્શનની પવિત્રતા અને ભક્તોના વિશ્વાસને જાળવવા માટે, કૃપા કરીને અરજી સબમિટ કરતા પહેલા આચારસંહિતા અને અધિકૃતતા ઘોષણા સ્વીકારો.',
+    declarationRequiredConfirm: 'હું સંમત છું & આગળ વધો',
+    declarationRequiredCancel: 'ફરી સમીક્ષા કરો',
+    declarationBadge: '📜 વૈદિક આચારસંહિતા',
   },
   'ಕನ್ನಡ (Kannada)': {
     ...englishTranslations,
+    accessRejectedTitle: 'ಪಾಲುದಾರ ಪ್ರವೇಶವನ್ನು ತಿರಸ್ಕರಿಸಲಾಗಿದೆ',
+    accessRejectedBadge: 'ಆಡಳಿತದಿಂದ ತಿರಸ್ಕರಿಸಲಾಗಿದೆ',
+    accessRejectedDesc: 'ರುಧ್ವಿ ವೈದಿಕ ಮಂಡಳಿಯು ನಿಮ್ಮ ಪ್ರೊಫೈಲ್ ಅನ್ನು ಪರಿಶೀಲಿಸಿ ತಿರಸ್ಕರಿಸಿದೆ. ಪಾಲುದಾರ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ಮತ್ತು ಸಮಾಲೋಚನೆ ಸೇವೆಗಳನ್ನು ಅಮಾನತುಗೊಳಿಸಲಾಗಿದೆ.',
+    accessRejectedActionApply: 'ಹೊಸ ಅರ್ಜಿಯನ್ನು ಸಲ್ಲಿಸಿ',
+    accessRejectedActionSignOut: 'ಸೈನ್ ಔಟ್ ಮಾಡಿ',
     astrologerPartnerPortal: 'ಜ್ಯೋತಿಷಿ ಪಾಲುದಾರ ಪೋರ್ಟಲ್',
     welcomeBack: 'ಮತ್ತೆ ಸ್ವಾಗತ',
     signInSubtitle: 'ನಿಮ್ಮ ಸಮಾಲೋಚನೆಗಳನ್ನು ನಿರ್ವಹಿಸಲು ಸೈನ್ ಇನ್ ಮಾಡಿ.',
@@ -600,9 +798,25 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     saveAndContinue: 'ಉಳಿಸಿ ಮತ್ತು ಮುಂದುವರಿಯಿರಿ →',
     systemsKnownTitle: 'ತಿಳಿದಿರುವ ಪದ್ಧತಿಗಳು',
     qualificationsTitle: 'ಅರ್ಹತೆಗಳು ಮತ್ತು ಹಿನ್ನೆಲೆ',
+    exitRegistrationTitle: 'ನೋಂದಣಿಯಿಂದ ನಿರ್ಗಮಿಸಬೇಕೆ?',
+    exitRegistrationMessage: 'ನೀವು ಖಚಿತವಾಗಿ ನೋಂದಣಿಯಿಂದ ನಿರ್ಗಮಿಸಲು ಬಯಸುವಿರಾ? ಉಳಿಸದ ವಿವರಗಳು ಕಳೆದುಹೋಗುತ್ತವೆ.',
+    exitRegistrationConfirm: 'ಹೌದು, ನಿರ್ಗಮಿಸಿ',
+    exitRegistrationCancel: 'ಇಲ್ಲಿಯೇ ಇರಿ',
+    exitButtonLabel: 'ನಿರ್ಗಮಿಸಿ',
+    declarationRequiredTitle: 'ಘೋಷಣೆ ಅಗತ್ಯವಿದೆ',
+    declarationRequiredMessage:
+      'ರುಧ್ವಿಯಲ್ಲಿ ವೈದಿಕ ಮಾರ್ಗದರ್ಶನದ ಪಾವಿತ್ರ್ಯ ಮತ್ತು ಭಕ್ತರ ನಂಬಿಕೆಯನ್ನು ಕಾಪಾಡಿಕೊಳ್ಳಲು, ಅರ್ಜಿಯನ್ನು ಸಲ್ಲಿಸುವ ಮೊದಲು ದಯವಿಟ್ಟು ನೀತಿ ಸಂಹಿತೆ ಮತ್ತು ದೃಢೀಕರಣ ಘೋಷಣೆಯನ್ನು ಒಪ್ಪಿಕೊಳ್ಳಿ.',
+    declarationRequiredConfirm: 'ನಾನು ಒಪ್ಪುತ್ತೇನೆ & ಮುಂದುವರಿಯಿರಿ',
+    declarationRequiredCancel: 'ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ',
+    declarationBadge: '📜 ವೈದಿಕ ನೀತಿ ಸಂಹಿತೆ',
   },
   'മലയാളം (Malayalam)': {
     ...englishTranslations,
+    accessRejectedTitle: 'പങ്കാളി ആക്സസ് നിരസിച്ചു',
+    accessRejectedBadge: 'അഡ്മിനിസ്ട്രേഷൻ നിരസിച്ചു',
+    accessRejectedDesc: 'രുധ്വി വൈദിക കൗൺസിൽ നിങ്ങളുടെ പ്രൊഫൈൽ അവലോകനം ചെയ്ത് നിരസിച്ചു. പങ്കാളി ഡാഷ്‌ബോർഡും കൺസൾട്ടേഷനുകളും സസ്പെൻഡ് ചെയ്തിരിക്കുന്നു.',
+    accessRejectedActionApply: 'പുതിയ അപേക്ഷ സമർപ്പിക്കുക',
+    accessRejectedActionSignOut: 'സൈൻ ഔട്ട് ചെയ്യുക',
     astrologerPartnerPortal: 'ജ്യോതിഷി പങ്കാളി പോർട്ടൽ',
     welcomeBack: 'വീണ്ടും സ്വാഗതം',
     signInSubtitle: 'നിങ്ങളുടെ കൂടിയാലോചനകൾ കൈകാര്യം ചെയ്യാൻ സൈൻ ഇൻ ചെയ്യുക.',
@@ -621,9 +835,25 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     saveAndContinue: 'സംരക്ഷിച്ച് തുടരുക →',
     systemsKnownTitle: 'അറിയപ്പെടുന്ന സമ്പ്രദായങ്ങൾ',
     qualificationsTitle: 'യോഗ്യതകളും പശ്ചാത്തലവും',
+    exitRegistrationTitle: 'രജിസ്ട്രേഷനിൽ നിന്ന് പുറത്തുകടക്കണോ?',
+    exitRegistrationMessage: 'രജിസ്ട്രേഷനിൽ നിന്ന് പുറത്തുകടക്കാൻ നിങ്ങൾ തീർച്ചയായും ആഗ്രഹിക്കുന്നുണ്ടോ? സംരക്ഷിക്കാത്ത വിവരങ്ങൾ നഷ്ടപ്പെടും.',
+    exitRegistrationConfirm: 'അതെ, പുറത്തുകടക്കുക',
+    exitRegistrationCancel: 'തുടരുക',
+    exitButtonLabel: 'പുറത്തുകടക്കുക',
+    declarationRequiredTitle: 'പ്രഖ്യാപനം ആവശ്യമാണ്',
+    declarationRequiredMessage:
+      'രുധ്വിയിലെ വൈദിക മാർഗ്ഗനിർദ്ദേശങ്ങളുടെ പവിത്രതയും ഭക്തരുടെ വിശ്വാസവും കാത്തുസൂക്ഷിക്കാൻ, അപേക്ഷ സമർപ്പിക്കുന്നതിന് മുമ്പ് ദയവായി പെരുമാറ്റച്ചട്ടവും ആധികാരികതാ പ്രഖ്യാപനവും അംഗീകരിക്കുക.',
+    declarationRequiredConfirm: 'ഞാൻ സമ്മതിക്കുന്നു & തുടരുക',
+    declarationRequiredCancel: 'വീണ്ടും അവലോകനം ചെയ്യുക',
+    declarationBadge: '📜 വൈദിക ധാർമ്മിക കോഡ്',
   },
   'ਪੰਜਾਬੀ (Punjabi)': {
     ...englishTranslations,
+    accessRejectedTitle: 'ਸਾਥੀ ਪਹੁੰਚ ਰੱਦ ਕੀਤੀ ਗਈ',
+    accessRejectedBadge: 'ਪ੍ਰਸ਼ਾਸਨ ਵੱਲੋਂ ਰੱਦ',
+    accessRejectedDesc: 'ਰੁਧਵੀ ਵੈਦਿਕ ਕੌਂਸਲ ਦੁਆਰਾ ਤੁਹਾਡੀ ਪ੍ਰੋਫਾਈਲ ਦੀ ਸਮੀਖਿਆ ਕਰਕੇ ਰੱਦ ਕਰ ਦਿੱਤੀ ਗਈ ਹੈ। ਪਾਰਟਨਰ ਡੈਸ਼ਬੋਰਡ ਅਤੇ ਸਲਾਹ-ਮਸ਼ਵਰੇ ਨੂੰ ਮੁਅੱਤਲ ਕਰ ਦਿੱਤਾ ਗਿਆ ਹੈ।',
+    accessRejectedActionApply: 'ਨਵੀਂ ਅਰਜ਼ੀ ਜਮ੍ਹਾਂ ਕਰੋ',
+    accessRejectedActionSignOut: 'ਸਾਈਨ ਆਊਟ ਕਰੋ',
     astrologerPartnerPortal: 'ਜੋਤਸ਼ੀ ਪਾਰਟਨਰ ਪੋਰਟਲ',
     welcomeBack: 'ਜੀ ਆਇਆਂ ਨੂੰ',
     signInSubtitle: 'ਆਪਣੀਆਂ ਸਲਾਹਾਂ ਦਾ ਪ੍ਰਬੰਧਨ ਕਰਨ ਲਈ ਸਾਈਨ ਇਨ ਕਰੋ।',
@@ -642,9 +872,25 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     saveAndContinue: 'ਸੁਰੱਖਿਅਤ ਕਰੋ ਅਤੇ ਜਾਰੀ ਰੱਖੋ →',
     systemsKnownTitle: 'ਜਾਣੀਆਂ ਜਾਂਦੀਆਂ ਪ੍ਰਣਾਲੀਆਂ',
     qualificationsTitle: 'ਯੋਗਤਾ ਅਤੇ ਪਿਛੋਕੜ',
+    exitRegistrationTitle: 'ਰਜਿਸਟ੍ਰੇਸ਼ਨ ਤੋਂ ਬਾਹਰ ਜਾਣਾ ਹੈ?',
+    exitRegistrationMessage: 'ਕੀ ਤੁਸੀਂ ਯਕੀਨਨ ਰਜਿਸਟ੍ਰੇਸ਼ਨ ਤੋਂ ਬਾਹਰ ਜਾਣਾ ਚਾਹੁੰਦੇ ਹੋ? ਅਣਸੁਰੱਖਿਅਤ ਜਾਣਕਾਰੀ ਗੁੰਮ ਹੋ ਜਾਵੇਗੀ।',
+    exitRegistrationConfirm: 'ਹਾਂ, ਬਾਹਰ ਜਾਓ',
+    exitRegistrationCancel: 'ਰਹੋ',
+    exitButtonLabel: 'ਬਾਹਰ ਜਾਓ',
+    declarationRequiredTitle: 'ਘੋਸ਼ਣਾ ਲੋੜੀਂਦੀ ਹੈ',
+    declarationRequiredMessage:
+      'ਰੁਧਵੀ ਤੇ ਵੈਦਿਕ ਮਾਰਗਦਰਸ਼ਨ ਦੀ ਪਵਿੱਤਰਤਾ ਅਤੇ ਸ਼ਰਧਾਲੂਆਂ ਦੇ ਵਿਸ਼ਵਾਸ ਨੂੰ ਬਣਾਈ ਰੱਖਣ ਲਈ, ਕਿਰਪਾ ਕਰਕੇ ਅਰਜ਼ੀ ਜਮ੍ਹਾਂ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਚੋਣ ਜ਼ਾਬਤਾ ਅਤੇ ਪ੍ਰਮਾਣਿਕਤਾ ਘੋਸ਼ਣਾ ਨੂੰ ਸਵੀਕਾਰ ਕਰੋ।',
+    declarationRequiredConfirm: 'ਮੈਂ ਸਹਿਮਤ ਹਾਂ & ਅੱਗੇ ਵਧੋ',
+    declarationRequiredCancel: 'ਦੁਬਾਰਾ ਸਮੀਖਿਆ ਕਰੋ',
+    declarationBadge: '📜 ਵੈਦਿਕ ਆਚਾਰ ਸੰਹਿਤਾ',
   },
   'ଓଡ଼ିଆ (Odia)': {
     ...englishTranslations,
+    accessRejectedTitle: 'ପାର୍ଟନର ପ୍ରବେଶ ପ୍ରତ୍ୟାଖ୍ୟାନ କରାଗଲା',
+    accessRejectedBadge: 'ପ୍ରଶାସନ ଦ୍ୱାରା ପ୍ରତ୍ୟାଖ୍ୟାତ',
+    accessRejectedDesc: 'ରୁଧ୍ୱୀ ବୈଦିକ ପରିଷଦ ଦ୍ୱାରା ଆପଣଙ୍କ ପ୍ରୋଫାଇଲ ସମୀକ୍ଷା କରି ପ୍ରତ୍ୟାଖ୍ୟାନ କରାଯାଇଛି। ପାର୍ଟନର ଡ୍ୟାସବୋର୍ଡ ଏବଂ ପରାମର୍ଶ ସେବା ସ୍ଥଗିତ ରଖାଯାଇଛି।',
+    accessRejectedActionApply: 'ନୂତନ ଆବେଦନ ଦାଖଲ କରନ୍ତୁ',
+    accessRejectedActionSignOut: 'ସାଇନ୍ ଆଉଟ୍ କରନ୍ତୁ',
     astrologerPartnerPortal: 'ଜ୍ୟୋତିଷ ପାର୍ଟନର ପୋର୍ଟାଲ',
     welcomeBack: 'ପୁନର୍ବାର ସ୍ୱାଗତ',
     signInSubtitle: 'ଆପଣଙ୍କ ପରାମର୍ଶ ପରିଚାଳନା କରିବାକୁ ସାଇନ୍ ଇନ୍ କରନ୍ତୁ।',
@@ -663,6 +909,17 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     saveAndContinue: 'ସଂରକ୍ଷଣ ଏବଂ ଆଗକୁ ବଢ଼ନ୍ତୁ →',
     systemsKnownTitle: 'ଜଣାଶୁଣା ପଦ୍ଧତିଗୁଡ଼ିକ',
     qualificationsTitle: 'ଯୋଗ୍ୟତା ଏବଂ ପୃଷ୍ଠଭୂମି',
+    exitRegistrationTitle: 'ପଞ୍ଜୀକରଣରୁ ପ୍ରସ୍ଥାନ କରିବେ କି?',
+    exitRegistrationMessage: 'ଆପଣ ନିଶ୍ଚିତ ଭାବରେ ପଞ୍ଜୀକରଣରୁ ପ୍ରସ୍ଥାନ କରିବାକୁ ଚାହୁଁଛନ୍ତି କି? ଅସଂରକ୍ଷିତ ତଥ୍ୟ ହଜିଯିବ।',
+    exitRegistrationConfirm: 'ହଁ, ପ୍ରସ୍ଥାନ କରନ୍ତୁ',
+    exitRegistrationCancel: 'ରୁହନ୍ତୁ',
+    exitButtonLabel: 'ପ୍ରସ୍ଥାନ',
+    declarationRequiredTitle: 'ଘୋଷଣାନାମା ଆବଶ୍ୟକ',
+    declarationRequiredMessage:
+      'ରୁଧ୍ୱୀରେ ବୈଦିକ ମାର୍ଗଦର୍ଶନର ପବିତ୍ରତା ଏବଂ ଭକ୍ତମାନଙ୍କ ବିଶ୍ୱାସ ବଜାୟ ରଖିବା ପାଇଁ, ଦରଖାସ୍ତ ଦାଖଲ କରିବା ପୂର୍ବରୁ ଦୟାକରି ଆଚରଣ ସଂହିତା ଏବଂ ପ୍ରମାଣିକତା ଘୋଷଣା ସ୍ୱୀକାର କରନ୍ତୁ।',
+    declarationRequiredConfirm: 'ମୁଁ ସହମତ & ଆଗକୁ ବଢ଼ନ୍ତୁ',
+    declarationRequiredCancel: 'ପୁନର୍ବାର ସମୀକ୍ଷା କରନ୍ତୁ',
+    declarationBadge: '📜 ବୈଦିକ ଆଚରଣ ସଂହିତା',
   },
 };
 

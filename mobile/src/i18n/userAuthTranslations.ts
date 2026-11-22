@@ -11,6 +11,14 @@ export interface UserAuthTranslation {
   genderRequiredError: string;
   dobLabel: string;
   dobRequiredError: string;
+  dobPlaceholder: string;
+  dobInvalidError: string;
+  selectDobTitle: string;
+  confirmDateBtn: string;
+  cancelBtn: string;
+  dayLabel: string;
+  monthLabel: string;
+  yearLabel: string;
   emailLabel: string;
   emailPlaceholder: string;
   termsNotice: string;
@@ -50,6 +58,11 @@ export interface UserAuthTranslation {
   accountCreatedBlessing: string;
   otpResentTitle: string;
   otpResentMessage: string;
+  accountNotFoundTitle?: string;
+  accountNotFoundBadge?: string;
+  accountNotFoundMessage?: string;
+  signUpNow?: string;
+  cancel?: string;
 }
 
 export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
@@ -66,6 +79,14 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     genderRequiredError: 'Please select your gender.',
     dobLabel: 'Date of Birth',
     dobRequiredError: 'Please enter your date of birth.',
+    dobPlaceholder: 'DD/MM/YYYY',
+    dobInvalidError: 'Please enter a valid date of birth (DD/MM/YYYY).',
+    selectDobTitle: 'Select Date of Birth',
+    confirmDateBtn: 'Confirm Date',
+    cancelBtn: 'Cancel',
+    dayLabel: 'Day',
+    monthLabel: 'Month',
+    yearLabel: 'Year',
     emailLabel: 'Email Address (Optional)',
     emailPlaceholder: 'devotee@example.com',
     termsNotice: 'By continuing, you accept Rudhvi\'s Terms of Service and Vedic Privacy Code.',
@@ -105,6 +126,11 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountCreatedBlessing: 'Your devotee profile is consecrated. Welcome to your sacred Rudhvi sanctuary.',
     otpResentTitle: 'OTP Resent',
     otpResentMessage: 'A new 4-digit verification code has been sent to your mobile number.',
+    accountNotFoundTitle: 'Account Not Found',
+    accountNotFoundBadge: 'New Devotee',
+    accountNotFoundMessage: 'No devotee account was found with mobile number +91 {phone}. Please sign up first before logging in.',
+    signUpNow: 'Sign Up Now',
+    cancel: 'Cancel',
   },
 
   'हिन्दी (Hindi)': {
@@ -120,6 +146,14 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     genderRequiredError: 'कृपया अपना लिंग चुनें।',
     dobLabel: 'जन्म तिथि',
     dobRequiredError: 'कृपया अपनी जन्म तिथि दर्ज करें।',
+    dobPlaceholder: 'दिन/माह/वर्ष (DD/MM/YYYY)',
+    dobInvalidError: 'कृपया मान्य जन्म तिथि दर्ज करें (DD/MM/YYYY)।',
+    selectDobTitle: 'जन्म तिथि चुनें',
+    confirmDateBtn: 'तिथि पुष्टि करें',
+    cancelBtn: 'रद्द करें',
+    dayLabel: 'दिन',
+    monthLabel: 'माह',
+    yearLabel: 'वर्ष',
     emailLabel: 'ईमेल पता (वैकल्पिक)',
     emailPlaceholder: 'devotee@example.com',
     termsNotice: 'आगे बढ़कर आप रुध्वी की सेवा शर्तें और वैदिक गोपनीयता नीति स्वीकार करते हैं।',
@@ -159,6 +193,11 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountCreatedBlessing: 'आपका भक्त खाता सफलतापूर्वक बन गया है। रुध्वी परिवार में आपका स्वागत है।',
     otpResentTitle: 'ओटीपी पुनः भेजा गया',
     otpResentMessage: 'आपके मोबाइल नंबर पर एक नया ४-अंकों का सत्यापन कोड भेजा गया है।',
+    accountNotFoundTitle: 'खाता नहीं मिला',
+    accountNotFoundBadge: 'नए भक्त',
+    accountNotFoundMessage: 'मोबाइल नंबर +91 {phone} के साथ कोई भक्त खाता नहीं मिला। कृपया लॉगिन करने से पहले साइन अप करें।',
+    signUpNow: 'अभी साइन अप करें',
+    cancel: 'रद्द करें',
   },
 
   'বাংলা (Bengali)': {
@@ -174,6 +213,14 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     genderRequiredError: 'অনুগ্রহ করে আপনার লিঙ্গ নির্বাচন করুন।',
     dobLabel: 'জন্ম তারিখ',
     dobRequiredError: 'অনুগ্রহ করে আপনার জন্ম তারিখ লিখুন।',
+    dobPlaceholder: 'দিন/মাস/বছর (DD/MM/YYYY)',
+    dobInvalidError: 'অনুগ্রহ করে একটি বৈধ জন্ম তারিখ লিখুন (DD/MM/YYYY)।',
+    selectDobTitle: 'জন্ম তারিখ নির্বাচন করুন',
+    confirmDateBtn: 'তারিখ নিশ্চিত করুন',
+    cancelBtn: 'বাতিল',
+    dayLabel: 'দিন',
+    monthLabel: 'মাস',
+    yearLabel: 'বছর',
     emailLabel: 'ইমেল ঠিকানা (ঐচ্ছিক)',
     emailPlaceholder: 'devotee@example.com',
     termsNotice: 'অগ্রসর হয়ে আপনি রূধ্বীর সেবার শর্তাবলী ও বৈদিক গোপনীয়তা নীতি মেনে নিচ্ছেন।',
@@ -213,6 +260,11 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountCreatedBlessing: 'আপনার ভক্ত প্রোফাইল সফলভাবে তৈরি হয়েছে। রূধ্বীতে আপনাকে স্বাগতম।',
     otpResentTitle: 'ওটিপি পুনরায় পাঠানো হয়েছে',
     otpResentMessage: 'আপনার মোবাইল নম্বরে একটি নতুন ৪-সংখ্যার যাচাইকরণ কোড পাঠানো হয়েছে।',
+    accountNotFoundTitle: 'অ্যাকাউন্ট পাওয়া যায়নি',
+    accountNotFoundBadge: 'নতুন ভক্ত',
+    accountNotFoundMessage: '+91 {phone} মোবাইল নম্বরে কোনো ভক্ত অ্যাকাউন্ট পাওয়া যায়নি। লগইন করার আগে অনুগ্রহ করে সাইন আপ করুন।',
+    signUpNow: 'এখনই সাইন আপ করুন',
+    cancel: 'বাতিল',
   },
 
   'తెలుగు (Telugu)': {
@@ -228,6 +280,14 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     genderRequiredError: 'దయచేసి మీ లింగాన్ని ఎంచుకోండి.',
     dobLabel: 'పుట్టిన తేదీ',
     dobRequiredError: 'దయచేసి మీ పుట్టిన తేదీని నమోదు చేయండి.',
+    dobPlaceholder: 'తేదీ/నెల/సంవత్సరం (DD/MM/YYYY)',
+    dobInvalidError: 'దయచేసి సరైన పుట్టిన తేదీని నమోదు చేయండి (DD/MM/YYYY).',
+    selectDobTitle: 'పుట్టిన తేదీని ఎంచుకోండి',
+    confirmDateBtn: 'తేదీని నిర్ధారించండి',
+    cancelBtn: 'రద్దు చేయి',
+    dayLabel: 'రోజు',
+    monthLabel: 'నెల',
+    yearLabel: 'సంవత్సరం',
     emailLabel: 'ఈమెయిల్ (ఐచ్ఛికం)',
     emailPlaceholder: 'devotee@example.com',
     termsNotice: 'కొనసాగించడం ద్వారా మీరు రుధ్వి సేవా నిబంధనలను అంగీకరిస్తున్నారు.',
@@ -267,6 +327,11 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountCreatedBlessing: 'మీ భక్తుల ఖాతా విజయవంతంగా సృష్టించబడింది. రుధ్వికి స్వాగతం.',
     otpResentTitle: 'ఓటీపీ మళ్లీ పంపబడింది',
     otpResentMessage: 'మీ మొబైల్ నంబరుకు కొత్త 4-అంకెల ధృవీకరణ కోడ్ పంపబడింది.',
+    accountNotFoundTitle: 'ఖాతా కనుగొనబడలేదు',
+    accountNotFoundBadge: 'కొత్త భక్తుడు',
+    accountNotFoundMessage: '+91 {phone} మొబైల్ నంబర్‌తో భక్తుని ఖాతా కనుగొనబడలేదు. దయచేసి లాగిన్ చేయడానికి ముందు సైన్ అప్ చేయండి.',
+    signUpNow: 'ఇప్పుడే సైన్ అప్ చేయండి',
+    cancel: 'రద్దు చేయండి',
   },
 
   'मराठी (Marathi)': {
@@ -282,6 +347,14 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     genderRequiredError: 'कृपया आपले लिंग निवडा.',
     dobLabel: 'जन्मतारीख',
     dobRequiredError: 'कृपया आपली जन्मतारीख प्रविष्ट करा.',
+    dobPlaceholder: 'दिवस/महिना/वर्ष (DD/MM/YYYY)',
+    dobInvalidError: 'कृपया वैध जन्मतारीख प्रविष्ट करा (DD/MM/YYYY).',
+    selectDobTitle: 'जन्मतारीख निवडा',
+    confirmDateBtn: 'तारीख निश्चित करा',
+    cancelBtn: 'रद्द करा',
+    dayLabel: 'दिवस',
+    monthLabel: 'महिना',
+    yearLabel: 'वर्ष',
     emailLabel: 'ईमेल पत्ता (पर्यायी)',
     emailPlaceholder: 'devotee@example.com',
     termsNotice: 'पुढे जाऊन आपण रुध्वीच्या अटी आणि वैदिक गोपनीयता धोरण मान्य करता.',
@@ -321,6 +394,11 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountCreatedBlessing: 'आपले भक्त खाते यशस्वीरीत्या तयार झाले आहे. रुध्वीमध्ये आपले स्वागत आहे.',
     otpResentTitle: 'ओटीपी पुन्हा पाठवला',
     otpResentMessage: 'आपल्या मोबाईल क्रमांकावर एक नवीन ४-अंकी पडताळणी कोड पाठवला गेला आहे.',
+    accountNotFoundTitle: 'खाते आढळले नाही',
+    accountNotFoundBadge: 'नवीन भक्त',
+    accountNotFoundMessage: '+91 {phone} मोबाईल क्रमांकावर कोणतेही भक्त खाते आढळले नाही. कृपया लॉगिन करण्यापूर्वी साइन अप करा.',
+    signUpNow: 'आता साइन अप करा',
+    cancel: 'रद्द करा',
   },
 
   'தமிழ் (Tamil)': {
@@ -336,6 +414,14 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     genderRequiredError: 'உங்கள் பாலினத்தைத் தேர்ந்தெடுக்கவும்.',
     dobLabel: 'பிறந்த தேதி',
     dobRequiredError: 'உங்கள் பிறந்த தேதியை உள்ளிடவும்.',
+    dobPlaceholder: 'நாள்/மாதம்/ஆண்டு (DD/MM/YYYY)',
+    dobInvalidError: 'சரியான பிறந்த தேதியை உள்ளிடவும் (DD/MM/YYYY).',
+    selectDobTitle: 'பிறந்த தேதியைத் தேர்ந்தெடுக்கவும்',
+    confirmDateBtn: 'தேதியை உறுதிப்படுத்தவும்',
+    cancelBtn: 'ரத்து செய்',
+    dayLabel: 'நாள்',
+    monthLabel: 'மாதம்',
+    yearLabel: 'ஆண்டு',
     emailLabel: 'மின்னஞ்சல் (விருப்பத்தேர்வு)',
     emailPlaceholder: 'devotee@example.com',
     termsNotice: 'தொடர்வதன் மூலம் ருத்வியின் சேவை விதிமுறைகளை ஏற்கிறீர்கள்.',
@@ -375,6 +461,11 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountCreatedBlessing: 'உங்கள் பக்தர் கணக்கு வெற்றிகரமாக உருவாக்கப்பட்டது. ருத்விக்கு நல்வரவு.',
     otpResentTitle: 'OTP மீண்டும் அனுப்பப்பட்டது',
     otpResentMessage: 'உங்கள் மொபைல் எண்ணுக்கு புதிய 4 இலக்க குறியீடு அனுப்பப்பட்டுள்ளது.',
+    accountNotFoundTitle: 'கணக்கு கிடைக்கவில்லை',
+    accountNotFoundBadge: 'புதிய பக்தர்',
+    accountNotFoundMessage: '+91 {phone} மொபைல் எண்ணுடன் பக்தர் கணக்கு எதுவும் கிடைக்கவில்லை. உள்நுழைவதற்கு முன் பதிவு செய்யவும்.',
+    signUpNow: 'இப்போதே பதிவு செய்யவும்',
+    cancel: 'ரத்து செய்',
   },
 
   'ગુજરાતી (Gujarati)': {
@@ -390,6 +481,14 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     genderRequiredError: 'કૃપા કરીને તમારું લિંગ પસંદ કરો.',
     dobLabel: 'જન્મ તારીખ',
     dobRequiredError: 'કૃપા કરીને તમારી જન્મ તારીખ દાખલ કરો.',
+    dobPlaceholder: 'દિવસ/મહિનો/વર્ષ (DD/MM/YYYY)',
+    dobInvalidError: 'કૃપા કરીને માન્ય જન્મ તારીખ દાખલ કરો (DD/MM/YYYY).',
+    selectDobTitle: 'જન્મ તારીખ પસંદ કરો',
+    confirmDateBtn: 'તારીખ કન્ફર્મ કરો',
+    cancelBtn: 'રદ કરો',
+    dayLabel: 'દિવસ',
+    monthLabel: 'મહિનો',
+    yearLabel: 'વર્ષ',
     emailLabel: 'ઇમેઇલ સરનામું (વૈકલ્પિક)',
     emailPlaceholder: 'devotee@example.com',
     termsNotice: 'આગળ વધીને તમે રુધ્વીની સેવાની શરતો સ્વીકારો છો.',
@@ -429,6 +528,11 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountCreatedBlessing: 'તમારું ભક્ત ખાતું સફળતાપૂર્વક બની ગયું છે. રુધ્વીમાં આપનું સ્વાગત છે.',
     otpResentTitle: 'OTP ફરીથી મોકલ્યો',
     otpResentMessage: 'તમારા મોબાઇલ નંબર પર નવો ૪ અંકનો વેરિફિકેશન કોડ મોકલવામાં આવ્યો છે.',
+    accountNotFoundTitle: 'ખાતું મળ્યું નથી',
+    accountNotFoundBadge: 'નવા ભક્ત',
+    accountNotFoundMessage: 'મોબાઇલ નંબર +91 {phone} સાથે કોઈ ભક્ત ખાતું મળ્યું નથી. કૃપા કરીને લૉગિન કરતાં પહેલાં સાઇન અપ કરો.',
+    signUpNow: 'હમણાં સાઇન અપ કરો',
+    cancel: 'રદ કરો',
   },
 
   'ಕನ್ನಡ (Kannada)': {
@@ -444,6 +548,14 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     genderRequiredError: 'ದಯವಿಟ್ಟು ನಿಮ್ಮ ಲಿಂಗವನ್ನು ಆಯ್ಕೆಮಾಡಿ.',
     dobLabel: 'ಹುಟ್ಟಿದ ದಿನಾಂಕ',
     dobRequiredError: 'ದಯವಿಟ್ಟು ನಿಮ್ಮ ಹುಟ್ಟಿದ ದಿನಾಂಕವನ್ನು ನಮೂದಿಸಿ.',
+    dobPlaceholder: 'ದಿನ/ತಿಂಗಳು/ವರ್ಷ (DD/MM/YYYY)',
+    dobInvalidError: 'ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ ಹುಟ್ಟಿದ ದಿನಾಂಕವನ್ನು ನಮೂದಿಸಿ (DD/MM/YYYY).',
+    selectDobTitle: 'ಹುಟ್ಟಿದ ದಿನಾಂಕವನ್ನು ಆಯ್ಕೆಮಾಡಿ',
+    confirmDateBtn: 'ದಿನಾಂಕ ಖಚಿತಪಡಿಸಿ',
+    cancelBtn: 'ರದ್ದುಮಾಡಿ',
+    dayLabel: 'ದಿನ',
+    monthLabel: 'ತಿಂಗಳು',
+    yearLabel: 'ವರ್ಷ',
     emailLabel: 'ಇಮೇಲ್ ವಿಳಾಸ (ಐಚ್ಛಿಕ)',
     emailPlaceholder: 'devotee@example.com',
     termsNotice: 'ಮುಂದುವರಿಯುವ ಮೂಲಕ ನೀವು ರುಧ್ವಿಯ ಸೇವಾ ನಿಯಮಗಳನ್ನು ಒಪ್ಪಿಕೊಳ್ಳುತ್ತೀರಿ.',
@@ -483,6 +595,11 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountCreatedBlessing: 'ನಿಮ್ಮ ಭಕ್ತರ ಖಾತೆ ಯಶಸ್ವಿಯಾಗಿ ರಚಿಸಲ್ಪಟ್ಟಿದೆ. ರುಧ್ವಿಗೆ ಸುಸ್ವಾಗತ.',
     otpResentTitle: 'OTP ಮತ್ತೆ ಕಳುಹಿಸಲಾಗಿದೆ',
     otpResentMessage: 'ನಿಮ್ಮ ಮೊಬೈಲ್ ಸಂಖ್ಯೆಗೆ ಹೊಸ 4 ಅಂಕಿಗಳ ಪರಿಶೀಲನಾ ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ.',
+    accountNotFoundTitle: 'ಖಾತೆ ಕಂಡುಬಂದಿಲ್ಲ',
+    accountNotFoundBadge: 'ಹೊಸ ಭಕ್ತ',
+    accountNotFoundMessage: '+91 {phone} ಮೊಬೈಲ್ ಸಂಖ್ಯೆಯೊಂದಿಗೆ ಯಾವುದೇ ಭಕ್ತ ಖಾತೆ ಕಂಡುಬಂದಿಲ್ಲ. ದಯವಿಟ್ಟು ಲಾಗಿನ್ ಮಾಡುವ ಮೊದಲು ಸೈನ್ ಅಪ್ ಮಾಡಿ.',
+    signUpNow: 'ಈಗ ಸೈನ್ ಅಪ್ ಮಾಡಿ',
+    cancel: 'ರದ್ದುಮಾಡಿ',
   },
 
   'മലയാളം (Malayalam)': {
@@ -498,6 +615,14 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     genderRequiredError: 'ദയവായി നിങ്ങളുടെ ലിംഗഭേദം തിരഞ്ഞെടുക്കുക.',
     dobLabel: 'ജനനത്തീയതി',
     dobRequiredError: 'ദയവായി നിങ്ങളുടെ ജനനത്തീയതി നൽകുക.',
+    dobPlaceholder: 'ദിവസം/മാസം/വർഷം (DD/MM/YYYY)',
+    dobInvalidError: 'സാധുവായ ജനനത്തീയതി നൽകുക (DD/MM/YYYY).',
+    selectDobTitle: 'ജനനത്തീയതി തിരഞ്ഞെടുക്കുക',
+    confirmDateBtn: 'തീയതി സ്ഥിരീകരിക്കുക',
+    cancelBtn: 'റദ്ദാക്കുക',
+    dayLabel: 'ദിവസം',
+    monthLabel: 'മാസം',
+    yearLabel: 'വർഷം',
     emailLabel: 'ഇമെയിൽ (ഓപ്ഷണൽ)',
     emailPlaceholder: 'devotee@example.com',
     termsNotice: 'തുടരുന്നതിലൂടെ രുധ്വിയുടെ സേവന നിബന്ധനകൾ നിങ്ങൾ അംഗീകരിക്കുന്നു.',
@@ -537,6 +662,11 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountCreatedBlessing: 'നിങ്ങളുടെ ഭക്ത അക്കൗണ്ട് വിജയകരമായി സൃഷ്ടിച്ചു. രുധ്വിയിലേക്ക് സ്വാഗതം.',
     otpResentTitle: 'OTP വീണ്ടും അയച്ചു',
     otpResentMessage: 'നിങ്ങളുടെ മൊബൈൽ നമ്പറിലേക്ക് പുതിയ 4 അക്ക പരിശോധനാ കോഡ് അയച്ചിട്ടുണ്ട്.',
+    accountNotFoundTitle: 'അക്കൗണ്ട് കണ്ടെത്തിയില്ല',
+    accountNotFoundBadge: 'പുതിയ ഭക്തൻ',
+    accountNotFoundMessage: '+91 {phone} മൊബൈൽ നമ്പറിൽ ഭക്തന്റെ അക്കൗണ്ട് കണ്ടെത്താനായില്ല. ലോഗിൻ ചെയ്യുന്നതിന് മുമ്പ് ദയവായി സൈൻ അപ്പ് ചെയ്യുക.',
+    signUpNow: 'ഇപ്പോൾ സൈൻ അപ്പ് ചെയ്യുക',
+    cancel: 'റദ്ദാക്കുക',
   },
 
   'ਪੰਜਾਬੀ (Punjabi)': {
@@ -552,6 +682,14 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     genderRequiredError: 'ਕਿਰਪਾ ਕਰਕੇ ਆਪਣਾ ਲਿੰਗ ਚੁਣੋ।',
     dobLabel: 'ਜਨਮ ਮਿਤੀ',
     dobRequiredError: 'ਕਿਰਪਾ ਕਰਕੇ ਆਪਣੀ ਜਨਮ ਮਿਤੀ ਦਰਜ ਕਰੋ।',
+    dobPlaceholder: 'ਦਿਨ/ਮਹੀਨਾ/ਸਾਲ (DD/MM/YYYY)',
+    dobInvalidError: 'ਕਿਰਪਾ ਕਰਕੇ ਸਹੀ ਜਨਮ ਮਿਤੀ ਦਰਜ ਕਰੋ (DD/MM/YYYY)।',
+    selectDobTitle: 'ਜਨਮ ਮਿਤੀ ਚੁਣੋ',
+    confirmDateBtn: 'ਮਿਤੀ ਪੱਕੀ ਕਰੋ',
+    cancelBtn: 'ਰੱਦ ਕਰੋ',
+    dayLabel: 'ਦਿਨ',
+    monthLabel: 'ਮਹੀਨਾ',
+    yearLabel: 'ਸਾਲ',
     emailLabel: 'ਈਮੇਲ ਪਤਾ (ਵਿਕਲਪਿਕ)',
     emailPlaceholder: 'devotee@example.com',
     termsNotice: 'ਅੱਗੇ ਵੱਧ ਕੇ ਤੁਸੀਂ ਰੁਧਵੀ ਦੀਆਂ ਸੇਵਾ ਸ਼ਰਤਾਂ ਨੂੰ ਸਵੀਕਾਰ ਕਰਦੇ ਹੋ।',
@@ -591,6 +729,11 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountCreatedBlessing: 'ਤੁਹਾਡਾ ਭਗਤ ਖਾਤਾ ਸਫਲਤਾਪੂਰਵਕ ਬਣ ਗਿਆ ਹੈ। ਰੁਧਵੀ ਪਰਿਵਾਰ ਵਿੱਚ ਤੁਹਾਡਾ ਸਵਾਗਤ ਹੈ।',
     otpResentTitle: 'OTP ਦੁਬਾਰਾ ਭੇਜਿਆ ਗਿਆ',
     otpResentMessage: 'ਤੁਹਾਡੇ ਮੋਬਾਈਲ ਨੰਬਰ \'ਤੇ ਇੱਕ ਨਵਾਂ 4-ਅੰਕਾਂ ਦਾ ਪੁਸ਼ਟੀਕਰਨ ਕੋਡ ਭੇਜਿਆ ਗਿਆ ਹੈ।',
+    accountNotFoundTitle: 'ਖਾਤਾ ਨਹੀਂ ਮਿਲਿਆ',
+    accountNotFoundBadge: 'ਨਵੇਂ ਭਗਤ',
+    accountNotFoundMessage: '+91 {phone} ਮੋਬਾਈਲ ਨੰਬਰ ਨਾਲ ਕੋਈ ਭਗਤ ਖਾਤਾ ਨਹੀਂ ਮਿਲਿਆ। ਕਿਰਪਾ ਕਰਕੇ ਲੌਗਇਨ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਸਾਈਨ ਅੱਪ ਕਰੋ।',
+    signUpNow: 'ਹੁਣੇ ਸਾਈਨ ਅੱਪ ਕਰੋ',
+    cancel: 'ਰੱਦ ਕਰੋ',
   },
 
   'ଓଡ଼ିଆ (Odia)': {
@@ -606,6 +749,14 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     genderRequiredError: 'ଦୟାକରି ଆପଣଙ୍କ ଲିଙ୍ଗ ବାଛନ୍ତୁ।',
     dobLabel: 'ଜନ୍ମ ତାରିଖ',
     dobRequiredError: 'ଦୟାକରି ଆପଣଙ୍କ ଜନ୍ମ ତାରିଖ ଲେଖନ୍ତୁ।',
+    dobPlaceholder: 'ଦିନ/ମାସ/ବର୍ଷ (DD/MM/YYYY)',
+    dobInvalidError: 'ଦୟାକରି ଏକ ବୈଧ ଜନ୍ମ ତାରିଖ ଦିଅନ୍ତୁ (DD/MM/YYYY)।',
+    selectDobTitle: 'ଜନ୍ମ ତାରିଖ ବାଛନ୍ତୁ',
+    confirmDateBtn: 'ତାରିଖ ନିଶ୍ଚିତ କରନ୍ତୁ',
+    cancelBtn: 'ବାତିଲ କରନ୍ତୁ',
+    dayLabel: 'ଦିନ',
+    monthLabel: 'ମାସ',
+    yearLabel: 'ବର୍ଷ',
     emailLabel: 'ଇମେଲ୍ ଠିକଣା (ଇଚ୍ଛାଧୀନ)',
     emailPlaceholder: 'devotee@example.com',
     termsNotice: 'ଆଗକୁ ବଢି ଆପଣ ରୁଧ୍ୱୀର ସେବା ସର୍ତ୍ତାବଳୀକୁ ସ୍ୱୀକାର କରୁଛନ୍ତି।',
@@ -645,6 +796,11 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountCreatedBlessing: 'ଆପଣଙ୍କ ଭକ୍ତ ଖାତା ସଫଳତାର ସହ ଖୋଲାଗଲା। ରୁଧ୍ୱୀକୁ ସ୍ୱାଗତ।',
     otpResentTitle: 'OTP ପୁଣି ପଠାଗଲା',
     otpResentMessage: 'ଆପଣଙ୍କ ମୋବାଇଲ୍ ନମ୍ବରକୁ ଏକ ନୂଆ ୪ ଅଙ୍କ ବିଶିଷ୍ଟ ଯାଞ୍ଚ କୋଡ୍ ପଠାଯାଇଛି।',
+    accountNotFoundTitle: 'ଖାତା ମିଳିଲା ନାହିଁ',
+    accountNotFoundBadge: 'ନୂତନ ଭକ୍ତ',
+    accountNotFoundMessage: '+91 {phone} ମୋବାଇଲ୍ ନମ୍ବର ସହିତ କୌଣସି ଭକ୍ତ ଖାତା ମିଳିଲା ନାହିଁ। ଦୟାକରି ଲଗଇନ୍ କରିବା ପୂର୍ବରୁ ସାଇନ୍ ଅପ୍ କରନ୍ତୁ।',
+    signUpNow: 'ଏବେ ସାଇନ୍ ଅପ୍ କରନ୍ତୁ',
+    cancel: 'ବାତିଲ୍ କରନ୍ତୁ',
   },
 };
 
