@@ -11,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { useResponsive } from '../../theme/useResponsive';
+import LotusIcon from '../user/UserDashboard/components/LotusIcon';
 
 export type VedicPopupType = 'welcome_back' | 'welcome_signup' | 'success' | 'confirm' | 'info';
 
@@ -61,15 +62,37 @@ export default function VedicPopupModal({
 
     switch (type) {
       case 'welcome_back':
-        return <Text style={{ fontSize: scaleFont(26) }}>🙏</Text>;
+        return (
+          <Text
+            style={{
+              fontSize: scaleFont(24),
+              lineHeight: scaleFont(30),
+              textAlign: 'center',
+              includeFontPadding: false,
+            }}
+          >
+            🙏
+          </Text>
+        );
       case 'welcome_signup':
-        return <Text style={{ fontSize: scaleFont(26) }}>🪷</Text>;
+        return <LotusIcon size={Math.round(scaleWidth(32))} color="#800000" />;
       case 'success':
-        return <Ionicons name="checkmark-circle" size={scaleFont(32)} color="#15803D" />;
+        return <Ionicons name="checkmark-circle" size={scaleFont(30)} color="#15803D" />;
       case 'confirm':
-        return <Ionicons name="help-circle-outline" size={scaleFont(30)} color={colors.primary} />;
+        return <Ionicons name="help-circle-outline" size={scaleFont(28)} color={colors.primary} />;
       default:
-        return <Text style={{ fontSize: scaleFont(26) }}>🔆</Text>;
+        return (
+          <Text
+            style={{
+              fontSize: scaleFont(24),
+              lineHeight: scaleFont(30),
+              textAlign: 'center',
+              includeFontPadding: false,
+            }}
+          >
+            🔆
+          </Text>
+        );
     }
   };
 
@@ -267,6 +290,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(217, 148, 38, 0.35)',
     justifyContent: 'center',
     alignItems: 'center',
+    overflow: 'visible',
   },
   title: {
     fontFamily: typography.serifBold,
