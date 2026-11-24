@@ -6,7 +6,7 @@ import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 
-interface HeroBannerProps {
+export interface HeroBannerProps {
   banner?: {
     headline?: string;
     tag?: string;
@@ -16,7 +16,8 @@ interface HeroBannerProps {
 }
 
 export default function HeroBanner({ banner, onExplorePress }: HeroBannerProps): React.JSX.Element {
-  const { scaleFont, scaleWidth, heroBannerHeight } = useResponsive();
+  const { scaleFont, scaleWidth, contentWidth } = useResponsive();
+  const bannerHeight = Math.round(contentWidth * (768 / 1376));
 
   const headline = banner?.headline || 'Experience the sacred from home';
   const subText = banner?.tag || 'Puja  |  Astrology  |  Spiritual Products';
@@ -25,22 +26,22 @@ export default function HeroBanner({ banner, onExplorePress }: HeroBannerProps):
   const cta = rawCta.replace(/[→\->>]+$/, '').trim();
 
   return (
-    <View style={[styles.cardContainer, { height: heroBannerHeight }]}>
+    <View style={[styles.cardContainer, { height: bannerHeight }]}>
       <Image
         source={require('../../../../../assets/dashboard/shiva_hero_banner.jpg')}
-        style={styles.bgImage}
+        style={StyleSheet.absoluteFill}
         resizeMode="cover"
       />
 
       <LinearGradient
         colors={[
           'rgba(255, 248, 240, 0.96)',
-          'rgba(255, 245, 235, 0.88)',
-          'rgba(255, 240, 225, 0.55)',
+          'rgba(255, 245, 235, 0.86)',
+          'rgba(255, 240, 225, 0.45)',
           'transparent',
         ]}
         start={{ x: 0, y: 0.5 }}
-        end={{ x: 0.85, y: 0.5 }}
+        end={{ x: 0.95, y: 0.5 }}
         style={styles.gradientOverlay}
       />
 
@@ -119,17 +120,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#F6E5D4',
   },
-  bgImage: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    right: -20,
-    width: '78%',
-    height: '100%',
-  },
   gradientOverlay: {
     ...StyleSheet.absoluteFill,
-    width: '85%',
   },
   contentContainer: {
     flex: 1,

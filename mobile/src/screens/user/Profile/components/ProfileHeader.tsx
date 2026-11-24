@@ -51,7 +51,7 @@ export default function ProfileHeader({
 
       {/* Right Actions: Notification Bell & Settings Gear */}
       <View style={styles.rightActionsRow}>
-        <NotificationBell onPress={onNotificationPress} hasUnread={true} />
+        <NotificationBell onPress={onNotificationPress} />
         <TouchableOpacity
           accessibilityRole="button"
           accessibilityLabel="Settings"

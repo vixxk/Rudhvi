@@ -51,6 +51,8 @@ export default function UserLoginScreen({
   const [errorMsg, setErrorMsg] = useState('');
   const [welcomeModalVisible, setWelcomeModalVisible] = useState(false);
   const [otpResentModalVisible, setOtpResentModalVisible] = useState(false);
+  const [accountNotFoundVisible, setAccountNotFoundVisible] = useState(false);
+  const [astrologerAccountExistsVisible, setAstrologerAccountExistsVisible] = useState(false);
   const [loggedInUser, setLoggedInUser] = useState<any>(null);
 
   const strings = useMemo(
@@ -85,7 +87,11 @@ export default function UserLoginScreen({
 
     try {
       setIsLoading(true);
-      await sendUserOtpApi(clean);
+      const res = await sendUserOtpApi(clean);
+      if (res?.data?.existsAsRole === 'astrologer') {
+        setAstrologerAccountExistsVisible(true);
+        return;
+      }
       setStep('otp');
       setOtp('1234'); // Pre-fill mock OTP for optimal developer & reviewer convenience
     } catch {
@@ -119,14 +125,7 @@ export default function UserLoginScreen({
     } catch (err: any) {
       const msg = err?.data?.message || err?.message || 'Account not found. Please sign up first before logging in.';
       setErrorMsg(msg);
-      Alert.alert(
-        'Account Not Found',
-        'No devotee account was found with this mobile number. Please sign up first before logging in.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Sign Up Now', onPress: onNavigateSignUp },
-        ]
-      );
+      setAccountNotFoundVisible(true);
     } finally {
       setIsLoading(false);
     }
@@ -151,7 +150,8 @@ export default function UserLoginScreen({
             styles.scrollContent,
             {
               paddingHorizontal: horizontalPadding,
-              paddingBottom: Math.max(insets.bottom + 20, 32),
+              paddingTop: scaleHeight(12),
+              paddingBottom: Math.max(insets.bottom, 16) + scaleHeight(16),
             },
           ]}
           keyboardShouldPersistTaps="handled"
@@ -386,6 +386,44 @@ export default function UserLoginScreen({
         confirmText="OK"
         onConfirm={() => setOtpResentModalVisible(false)}
       />
+
+      {/* Account Not Found Popup */}
+      <VedicPopupModal
+        visible={accountNotFoundVisible}
+        type="confirm"
+        title={strings.accountNotFoundTitle || 'Account Not Found'}
+        badgeText={strings.accountNotFoundBadge || 'New Devotee'}
+        subBadgeText={`+91 ${mobileNumber}`}
+        message={
+          strings.accountNotFoundMessage
+            ? strings.accountNotFoundMessage.replace('{phone}', mobileNumber)
+            : `No devotee account was found with mobile number +91 ${mobileNumber}. Please sign up first before logging in.`
+        }
+        confirmText={strings.signUpNow || 'Sign Up Now'}
+        cancelText={strings.cancel || 'Cancel'}
+        onConfirm={() => {
+          setAccountNotFoundVisible(false);
+          if (onNavigateSignUp) onNavigateSignUp();
+        }}
+        onCancel={() => setAccountNotFoundVisible(false)}
+      />
+
+      {/* Account Exists as Astrologer Popup */}
+      <VedicPopupModal
+        visible={astrologerAccountExistsVisible}
+        type="confirm"
+        title="Account Exists as Astrologer"
+        badgeText="Astrologer Partner Account"
+        subBadgeText={`+91 ${mobileNumber}`}
+        message="An account with this mobile number already exists as an Astrologer. Would you like to sign in as an Astrologer?"
+        confirmText="Sign in as Astrologer"
+        cancelText={strings.cancel || 'Cancel'}
+        onConfirm={() => {
+          setAstrologerAccountExistsVisible(false);
+          if (onNavigateAstrologerLogin) onNavigateAstrologerLogin();
+        }}
+        onCancel={() => setAstrologerAccountExistsVisible(false)}
+      />
     </View>
   );
 }
@@ -399,8 +437,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
+    flexGrow: 1,
     alignItems: 'center',
-    paddingTop: 16,
+    justifyContent: 'center',
   },
   cardContainer: {
     width: '100%',

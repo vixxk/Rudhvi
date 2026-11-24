@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -16,6 +16,7 @@ import { getTranslation } from '../../../i18n/translations';
 import { useNotifications, AppNotification } from '../../../context/NotificationContext';
 import SunLogo from '../UserDashboard/components/SunLogo';
 import DivineConfirmModal from '../common/DivineConfirmModal';
+import { NotificationListSkeleton } from '../common/Skeleton';
 
 interface NotificationsScreenProps {
   onBackPress: () => void;
@@ -23,6 +24,7 @@ interface NotificationsScreenProps {
   onNavigateRecharge?: () => void;
   onNavigatePuja?: () => void;
   onNavigateShop?: () => void;
+  onNavigateOrders?: () => void;
   onNavigateAstrologers?: () => void;
   onNavigateRashifal?: () => void;
 }
@@ -33,6 +35,7 @@ export default function NotificationsScreen({
   onNavigateRecharge,
   onNavigatePuja,
   onNavigateShop,
+  onNavigateOrders,
   onNavigateAstrologers,
   onNavigateRashifal,
 }: NotificationsScreenProps): React.JSX.Element {
@@ -43,11 +46,17 @@ export default function NotificationsScreen({
   const {
     notifications,
     unreadCount,
+    isLoading,
     markAsRead,
     markAllAsRead,
     deleteNotification,
     clearAll,
+    refreshNotifications,
   } = useNotifications();
+
+  useEffect(() => {
+    refreshNotifications();
+  }, [refreshNotifications]);
 
   const [activeFilter, setActiveFilter] = useState<'all' | 'puja' | 'consultation' | 'recharge' | 'offers'>('all');
   const [isClearModalVisible, setIsClearModalVisible] = useState<boolean>(false);
@@ -68,8 +77,10 @@ export default function NotificationsScreen({
 
     if (item.actionRoute === 'recharge' && onNavigateRecharge) {
       onNavigateRecharge();
-    } else if (item.actionRoute === 'puja_booking' && onNavigatePuja) {
+    } else if ((item.actionRoute === 'puja_booking' || item.actionRoute === 'my_puja_bookings') && onNavigatePuja) {
       onNavigatePuja();
+    } else if ((item.actionRoute === 'orders' || item.actionRoute === 'my_orders' || item.type === 'order' || item.actionRoute === 'shop') && onNavigateOrders) {
+      onNavigateOrders();
     } else if (item.actionRoute === 'shop' && onNavigateShop) {
       onNavigateShop();
     } else if (item.actionRoute === 'verified_astrologers' && onNavigateAstrologers) {
@@ -277,7 +288,9 @@ export default function NotificationsScreen({
           },
         ]}
       >
-        {filteredNotifications.length === 0 ? (
+        {isLoading ? (
+          <NotificationListSkeleton />
+        ) : filteredNotifications.length === 0 ? (
           <View style={[styles.emptyContainer, { paddingVertical: scaleHeight(60) }]}>
             <View style={[styles.emptyIconCircle, { width: scaleWidth(68), height: scaleWidth(68), borderRadius: scaleWidth(34) }]}>
               <Ionicons name="notifications-off-outline" size={scaleFont(32)} color={colors.textLight} />
@@ -360,14 +373,58 @@ export default function NotificationsScreen({
                     </View>
                   </View>
 
-                  <TouchableOpacity
-                    activeOpacity={0.6}
-                    onPress={() => deleteNotification(notif.notificationId)}
-                    style={styles.deleteButton}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <Ionicons name="close" size={scaleFont(16)} color="#9E9E9E" />
-                  </TouchableOpacity>
+                  <View style={styles.cardActionsRow}>
+                    <TouchableOpacity
+                      activeOpacity={0.7}
+                      onPress={(e) => {
+                        e?.stopPropagation?.();
+                        if (!notif.isRead) {
+                          markAsRead(notif.notificationId);
+                        }
+                      }}
+                      style={[
+                        styles.cardActionButton,
+                        notif.isRead ? styles.cardActionRead : styles.cardActionUnread,
+                        {
+                          width: scaleWidth(28),
+                          height: scaleWidth(28),
+                          borderRadius: scaleWidth(14),
+                        },
+                      ]}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      accessibilityRole="button"
+                      accessibilityLabel={notif.isRead ? 'Marked as read' : 'Mark as read'}
+                    >
+                      <Ionicons
+                        name={notif.isRead ? 'checkmark-done-circle' : 'checkmark-circle-outline'}
+                        size={scaleFont(18)}
+                        color={notif.isRead ? '#2E7D32' : colors.primary}
+                      />
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      activeOpacity={0.6}
+                      onPress={(e) => {
+                        e?.stopPropagation?.();
+                        deleteNotification(notif.notificationId);
+                      }}
+                      style={[
+                        styles.cardActionButton,
+                        styles.cardActionDelete,
+                        {
+                          width: scaleWidth(28),
+                          height: scaleWidth(28),
+                          borderRadius: scaleWidth(14),
+                          marginLeft: scaleWidth(6),
+                        },
+                      ]}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Delete notification"
+                    >
+                      <Ionicons name="close" size={scaleFont(16)} color="#8E8E93" />
+                    </TouchableOpacity>
+                  </View>
                 </View>
 
                 {/* Message Body */}
@@ -376,7 +433,7 @@ export default function NotificationsScreen({
                 </Text>
 
                 {/* Action Footer if action exists */}
-                {notif.actionRoute ? (
+                {notif.actionRoute || notif.type === 'order' ? (
                   <View style={[styles.actionRow, { marginTop: scaleHeight(10) }]}>
                     <View style={styles.actionPill}>
                       <Text style={[styles.actionPillText, { fontSize: scaleFont(11) }]}>
@@ -384,8 +441,8 @@ export default function NotificationsScreen({
                           ? 'Recharge Wallet →'
                           : notif.actionRoute === 'puja_booking'
                           ? 'View Puja Details →'
-                          : notif.actionRoute === 'shop'
-                          ? 'View Orders →'
+                          : (notif.actionRoute === 'shop' || notif.actionRoute === 'orders' || notif.actionRoute === 'my_orders' || notif.type === 'order')
+                          ? 'View Order →'
                           : notif.actionRoute === 'rashifal'
                           ? 'View Rashifal →'
                           : 'Explore →'}
@@ -588,6 +645,24 @@ const styles = StyleSheet.create({
   timeText: {
     fontFamily: typography.sansRegular,
     color: '#9E9E9E',
+  },
+  cardActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginLeft: 6,
+  },
+  cardActionButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardActionUnread: {
+    backgroundColor: '#FFF1F2',
+  },
+  cardActionRead: {
+    backgroundColor: '#E8F5E9',
+  },
+  cardActionDelete: {
+    backgroundColor: '#F5F5F7',
   },
   deleteButton: {
     padding: 2,

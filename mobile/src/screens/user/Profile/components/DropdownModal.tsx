@@ -1,12 +1,13 @@
-import React from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Modal,
   View,
   Text,
+  TextInput,
   TouchableOpacity,
   FlatList,
   StyleSheet,
-  TouchableWithoutFeedback,
+  Pressable,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../../../theme/colors';
@@ -35,79 +36,171 @@ export default function DropdownModal({
   onSelect,
   onClose,
 }: DropdownModalProps): React.JSX.Element {
-  const { scaleFont } = useResponsive();
+  const { scaleFont, scaleWidth, scaleHeight, height } = useResponsive();
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Reset search when modal opens
+  useEffect(() => {
+    if (visible) {
+      setSearchQuery('');
+    }
+  }, [visible]);
+
+  // Filter options by search query
+  const filteredOptions = useMemo(() => {
+    if (!searchQuery.trim()) return options;
+    const query = searchQuery.toLowerCase().trim();
+    return options.filter((item) => {
+      const label = typeof item === 'object' ? item.label : item;
+      return label.toLowerCase().includes(query);
+    });
+  }, [options, searchQuery]);
 
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType="slide"
       onRequestClose={onClose}
     >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <View style={styles.modalOverlay}>
-          <TouchableWithoutFeedback>
-            <View style={styles.sheetContainer}>
-              <View style={styles.sheetHeader}>
-                <Text style={[styles.sheetTitle, { fontSize: scaleFont(16) }]}>
-                  {title}
-                </Text>
-                <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-                  <Ionicons name="close" size={scaleFont(22)} color="#666666" />
+      <View style={styles.modalOverlay}>
+        {/* Backdrop - pressing closes modal */}
+        <Pressable style={styles.backdrop} onPress={onClose} />
+
+        {/* Modal Sheet Container - isolated from backdrop touches so scrolling works smoothly */}
+        <View
+          style={[
+            styles.sheetContainer,
+            {
+              height: height * 0.72,
+              maxHeight: '85%',
+              borderTopLeftRadius: scaleWidth(22),
+              borderTopRightRadius: scaleWidth(22),
+            },
+          ]}
+        >
+          {/* Header */}
+          <View style={styles.sheetHeader}>
+            <View style={styles.titleColumn}>
+              <Text style={[styles.sheetTitle, { fontSize: scaleFont(17) }]}>
+                {title}
+              </Text>
+              <Text style={[styles.countSubtitle, { fontSize: scaleFont(11.5) }]}>
+                {filteredOptions.length} available
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              onPress={onClose}
+              style={[styles.closeBtn, { width: scaleWidth(32), height: scaleWidth(32) }]}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityLabel="Close"
+            >
+              <Ionicons name="close" size={scaleFont(20)} color="#666666" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Search Bar (shown for lists with > 5 items like Indian States, Languages, Countries) */}
+          {options.length > 5 && (
+            <View style={[styles.searchBox, { marginHorizontal: scaleWidth(16), marginVertical: scaleHeight(8) }]}>
+              <Ionicons name="search" size={scaleFont(16)} color="#9CA3AF" style={{ marginRight: 8 }} />
+              <TextInput
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder={`Search ${title.replace('Select ', '').toLowerCase()}...`}
+                placeholderTextColor="#9CA3AF"
+                style={[styles.searchInput, { fontSize: scaleFont(13) }]}
+                clearButtonMode="while-editing"
+              />
+              {searchQuery.length > 0 && (
+                <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                  <Ionicons name="close-circle" size={scaleFont(16)} color="#9CA3AF" />
                 </TouchableOpacity>
+              )}
+            </View>
+          )}
+
+          {/* Scrollable List */}
+          <FlatList
+            data={filteredOptions}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={true}
+            keyExtractor={(item, index) =>
+              `${typeof item === 'object' ? item.value : item}-${index}`
+            }
+            contentContainerStyle={{ paddingBottom: scaleHeight(32) }}
+            ListEmptyComponent={
+              <View style={[styles.emptyContainer, { paddingVertical: scaleHeight(30) }]}>
+                <Ionicons name="alert-circle-outline" size={scaleFont(28)} color="#9CA3AF" />
+                <Text style={[styles.emptyText, { fontSize: scaleFont(13), marginTop: scaleHeight(6) }]}>
+                  No matching options found
+                </Text>
               </View>
+            }
+            renderItem={({ item }) => {
+              const val = typeof item === 'object' ? item.value : item;
+              const label = typeof item === 'object' ? item.label : item;
+              const isSelected = selectedValue === val;
 
-              <FlatList
-                data={options}
-                keyExtractor={(item, index) =>
-                  `${typeof item === 'object' ? item.value : item}-${index}`
-                }
-                renderItem={({ item }) => {
-                  const val = typeof item === 'object' ? item.value : item;
-                  const label = typeof item === 'object' ? item.label : item;
-                  const isSelected = selectedValue === val;
-
-                  return (
-                    <TouchableOpacity
-                      activeOpacity={0.7}
-                      onPress={() => {
-                        onSelect(val);
-                        onClose();
-                      }}
+              return (
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    onSelect(val);
+                    onClose();
+                  }}
+                  style={[
+                    styles.optionRow,
+                    isSelected && styles.selectedOptionRow,
+                    { paddingVertical: scaleHeight(13), paddingHorizontal: scaleWidth(18) },
+                  ]}
+                >
+                  <View style={styles.optionLeftGroup}>
+                    <View
                       style={[
-                        styles.optionRow,
-                        isSelected && styles.selectedOptionRow,
+                        styles.radioCircle,
+                        isSelected && styles.radioCircleActive,
+                        { width: scaleWidth(18), height: scaleWidth(18), borderRadius: scaleWidth(9), marginRight: scaleWidth(12) },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.optionLabel,
-                          {
-                            fontSize: scaleFont(14),
-                            color: isSelected ? colors.primary : colors.textDark,
-                            fontFamily: isSelected
-                              ? typography.sansBold
-                              : typography.sansRegular,
-                          },
-                        ]}
-                      >
-                        {label}
-                      </Text>
                       {isSelected && (
-                        <Ionicons
-                          name="checkmark"
-                          size={scaleFont(18)}
-                          color={colors.primary}
+                        <View
+                          style={[
+                            styles.radioDot,
+                            { width: scaleWidth(8), height: scaleWidth(8), borderRadius: scaleWidth(4) },
+                          ]}
                         />
                       )}
-                    </TouchableOpacity>
-                  );
-                }}
-              />
-            </View>
-          </TouchableWithoutFeedback>
+                    </View>
+                    <Text
+                      style={[
+                        styles.optionLabel,
+                        {
+                          fontSize: scaleFont(14),
+                          color: isSelected ? colors.primary : '#1E293B',
+                          fontFamily: isSelected
+                            ? typography.sansBold
+                            : typography.sansRegular,
+                        },
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </View>
+
+                  {isSelected && (
+                    <Ionicons
+                      name="checkmark"
+                      size={scaleFont(18)}
+                      color={colors.primary}
+                    />
+                  )}
+                </TouchableOpacity>
+              );
+            }}
+          />
         </View>
-      </TouchableWithoutFeedback>
+      </View>
     </Modal>
   );
 }
@@ -115,45 +208,103 @@ export default function DropdownModal({
 const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
     justifyContent: 'flex-end',
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
   },
   sheetContainer: {
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    maxHeight: '60%',
-    paddingBottom: 24,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    elevation: 10,
+    overflow: 'hidden',
   },
   sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#F0EFEA',
+    borderBottomColor: '#F1EFEA',
+    backgroundColor: '#FAF8F4',
+  },
+  titleColumn: {
+    flex: 1,
   },
   sheetTitle: {
     fontFamily: typography.serifBold,
     color: colors.primary,
   },
+  countSubtitle: {
+    fontFamily: typography.sansRegular,
+    color: '#64748B',
+    marginTop: 1,
+  },
   closeBtn: {
-    padding: 4,
+    backgroundColor: '#EDE8DF',
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8F6F1',
+    borderWidth: 1,
+    borderColor: '#E7E2D6',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  searchInput: {
+    flex: 1,
+    fontFamily: typography.sansRegular,
+    color: '#1E293B',
+    padding: 0,
   },
   optionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 14,
-    paddingHorizontal: 18,
     borderBottomWidth: 1,
-    borderBottomColor: '#F7F6F3',
+    borderBottomColor: '#F3F4F6',
   },
   selectedOptionRow: {
-    backgroundColor: '#FFF7F7',
+    backgroundColor: '#FFF6F6',
+  },
+  optionLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  radioCircle: {
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioCircleActive: {
+    borderColor: colors.primary,
+  },
+  radioDot: {
+    backgroundColor: colors.primary,
   },
   optionLabel: {
+    letterSpacing: 0.1,
+  },
+  emptyContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyText: {
     fontFamily: typography.sansMedium,
+    color: '#9CA3AF',
   },
 });

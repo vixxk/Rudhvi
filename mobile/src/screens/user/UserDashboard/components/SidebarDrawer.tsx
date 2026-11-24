@@ -13,14 +13,17 @@ import {
   Platform,
   StatusBar,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SunLogo from './SunLogo';
+import LotusIcon from './LotusIcon';
 import SignOutModal from '../../common/SignOutModal';
 import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { getTranslation, TranslationDictionary } from '../../../../i18n/translations';
+import { fetchUserPujaBookings, fetchUserOrdersApi } from '../../../../api/apiClient';
 
 import { useWallet } from '../../../../context/WalletContext';
 import { useNotifications } from '../../../../context/NotificationContext';
@@ -30,13 +33,17 @@ export interface SidebarDrawerProps {
   onClose: () => void;
   onNavigateProfile?: () => void;
   onNavigateSettings?: () => void;
-  onNavigatePujaBooking?: () => void;
+  onNavigatePujaBooking?: (step?: 'explore' | 'my_bookings') => void;
   onNavigateVerifiedAstrologers?: () => void;
   onNavigateAiAstrologer?: () => void;
   onNavigateShop?: (mode?: 'puja_samagri' | 'spiritual_store') => void;
   onNavigatePalmReading?: () => void;
   onNavigateRashifal?: () => void;
   onNavigateKundli?: () => void;
+  onNavigateOldOrders?: () => void;
+  onNavigateSavedItems?: () => void;
+  onNavigateSavedKundlis?: () => void;
+  onNavigateTransactions?: () => void;
   onNavigateRecharge?: () => void;
   onNavigateNotifications?: () => void;
   onNavigateAstrologerLogin?: () => void;
@@ -206,6 +213,10 @@ export default function SidebarDrawer({
   onNavigatePalmReading,
   onNavigateRashifal,
   onNavigateKundli,
+  onNavigateOldOrders,
+  onNavigateSavedItems,
+  onNavigateSavedKundlis,
+  onNavigateTransactions,
   onNavigateRecharge,
   onNavigateNotifications,
   onNavigateAstrologerLogin,
@@ -232,6 +243,118 @@ export default function SidebarDrawer({
     'none' | 'pujas' | 'orders' | 'saved' | 'kundlis' | 'support'
   >('none');
   const [pujaFilter, setPujaFilter] = useState<'all' | 'scheduled' | 'completed'>('all');
+
+  // Real Dynamic Counts
+  const [pujaBookingsCount, setPujaBookingsCount] = useState<number>(0);
+  const [myOrdersCount, setMyOrdersCount] = useState<number>(0);
+  const [savedItemsCount, setSavedItemsCount] = useState<number>(0);
+  const [savedKundlisCount, setSavedKundlisCount] = useState<number>(0);
+
+  useEffect(() => {
+    if (!visible) return;
+    let isMounted = true;
+    async function loadDrawerCounts() {
+      try {
+        const userEmail = currentUser?.email || currentUser?.mobileNumber || '';
+        const userId = currentUser?.userId || currentUser?._id || 'default_user';
+
+        // 1. Puja bookings
+        try {
+          const pujaRes = await fetchUserPujaBookings(userEmail || userId);
+          const list = pujaRes?.data?.bookings || pujaRes?.data || [];
+          if (isMounted && Array.isArray(list)) {
+            setPujaBookingsCount(list.length);
+          }
+        } catch {}
+
+        // 2. Orders
+        try {
+          let orderList: any[] = [];
+          const userPhone = currentUser?.mobileNumber || '';
+
+          const ordersRes = await fetchUserOrdersApi(userId, userPhone);
+          const list = ordersRes?.data?.orders || ordersRes?.data || [];
+          if (Array.isArray(list) && list.length > 0) {
+            orderList = list;
+          }
+
+          if (orderList.length === 0 && userId !== 'default_user') {
+            try {
+              const fallbackRes = await fetchUserOrdersApi('default_user', userPhone);
+              const fList = fallbackRes?.data?.orders || fallbackRes?.data || [];
+              if (Array.isArray(fList) && fList.length > 0) {
+                orderList = fList;
+              }
+            } catch {}
+          }
+
+          if (orderList.length === 0 && userEmail) {
+            try {
+              const emailRes = await fetchUserOrdersApi(userEmail);
+              const fList = emailRes?.data?.orders || emailRes?.data || [];
+              if (Array.isArray(fList) && fList.length > 0) {
+                orderList = fList;
+              }
+            } catch {}
+          }
+
+          if (orderList.length === 0) {
+            try {
+              const localKeys = [`@rudhvi_orders_${userId}`, '@rudhvi_orders_default_user', '@rudhvi_orders'];
+              for (const k of localKeys) {
+                const raw = await AsyncStorage.getItem(k);
+                if (raw) {
+                  const parsed = JSON.parse(raw);
+                  if (Array.isArray(parsed) && parsed.length > 0) {
+                    orderList = parsed;
+                    break;
+                  }
+                }
+              }
+            } catch {}
+          }
+
+          if (isMounted) {
+            setMyOrdersCount(orderList.length);
+          }
+        } catch (err) {
+          console.warn('Orders count load error:', err);
+        }
+
+        // 3. Saved Items (Favourites)
+        try {
+          const favsStr = await AsyncStorage.getItem(`@rudhvi_shop_favourites_${userId}`);
+          if (isMounted && favsStr) {
+            const favs = JSON.parse(favsStr);
+            if (Array.isArray(favs)) {
+              setSavedItemsCount(favs.length);
+            }
+          }
+        } catch {}
+
+        // 4. Saved Kundlis
+        try {
+          const kundliKeys = [`@rudhvi_saved_kundlis_${userId}`, `@rudhvi_saved_kundlis`];
+          for (const k of kundliKeys) {
+            const kundliStr = await AsyncStorage.getItem(k);
+            if (kundliStr) {
+              const parsed = JSON.parse(kundliStr);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                if (isMounted) setSavedKundlisCount(parsed.length);
+                break;
+              }
+            }
+          }
+        } catch {}
+      } catch (err) {
+        console.warn('Error loading drawer counts:', err);
+      }
+    }
+    loadDrawerCounts();
+    return () => {
+      isMounted = false;
+    };
+  }, [visible, currentUser]);
 
   useEffect(() => {
     if (visible) {
@@ -326,7 +449,7 @@ export default function SidebarDrawer({
             {
               width: drawerWidth,
               paddingTop: 0,
-              paddingBottom: Math.max(insets.bottom, scaleHeight(16)),
+              paddingBottom: 0,
               transform: [{ translateX: slideAnim }],
             },
           ]}
@@ -385,33 +508,12 @@ export default function SidebarDrawer({
                 <Ionicons name="close" size={scaleFont(20)} color="#1C1C1E" />
               </TouchableOpacity>
             </View>
-
-            {/* Quick Profile Edit Action */}
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => {
-                handleClose();
-                if (onNavigateProfile) onNavigateProfile();
-              }}
-              style={[
-                styles.editProfilePill,
-                {
-                  marginTop: scaleHeight(12),
-                  paddingVertical: scaleHeight(6),
-                  paddingHorizontal: scaleWidth(12),
-                  borderRadius: scaleWidth(16),
-                },
-              ]}
-            >
-              <Text style={[styles.editProfileText, { fontSize: scaleFont(11) }]}>
-                Edit Devotee Profile & Birth Details ›
-              </Text>
-            </TouchableOpacity>
           </View>
 
           {/* Drawer Scrollable Navigation Items */}
           <ScrollView
             showsVerticalScrollIndicator={false}
+            style={{ flex: 1 }}
             contentContainerStyle={[
               styles.scrollList,
               {
@@ -475,59 +577,6 @@ export default function SidebarDrawer({
               </View>
             </TouchableOpacity>
 
-            {/* Notifications Menu Item */}
-            <TouchableOpacity
-              activeOpacity={0.75}
-              onPress={() => {
-                handleClose();
-                if (onNavigateNotifications) onNavigateNotifications();
-              }}
-              style={[styles.menuItem, { paddingVertical: scaleHeight(10.5), marginTop: scaleHeight(6) }]}
-            >
-              <View
-                style={[
-                  styles.iconWrap,
-                  {
-                    backgroundColor: 'rgba(158, 27, 34, 0.1)',
-                    width: scaleWidth(36),
-                    height: scaleWidth(36),
-                    borderRadius: scaleWidth(10),
-                  },
-                ]}
-              >
-                <Ionicons name="notifications-outline" size={scaleFont(18)} color={colors.primary} />
-              </View>
-
-              <View style={[styles.menuItemTextCol, { marginLeft: scaleWidth(12) }]}>
-                <Text style={[styles.menuItemTitle, { fontSize: scaleFont(13) }]}>
-                  {strings.notificationsTitle || 'Notifications'}
-                </Text>
-                <Text style={[styles.menuItemSubtitle, { fontSize: scaleFont(10.5) }]}>
-                  Divine updates & session alerts
-                </Text>
-              </View>
-
-              {unreadCount > 0 ? (
-                <View
-                  style={[
-                    styles.countBadge,
-                    {
-                      backgroundColor: colors.primary,
-                      paddingHorizontal: scaleWidth(7),
-                      paddingVertical: scaleHeight(2),
-                      borderRadius: scaleWidth(10),
-                    },
-                  ]}
-                >
-                  <Text style={[styles.countBadgeText, { fontSize: scaleFont(10.5), color: '#FFFFFF' }]}>
-                    {unreadCount}
-                  </Text>
-                </View>
-              ) : (
-                <Ionicons name="chevron-forward" size={scaleFont(16)} color="#A09E9B" />
-              )}
-            </TouchableOpacity>
-
             {/* SECTION 1: MY SACRED ACTIVITY */}
             <Text
               style={[
@@ -542,10 +591,13 @@ export default function SidebarDrawer({
               {strings.mySpiritualJourney?.toUpperCase() || 'MY SPIRITUAL JOURNEY'}
             </Text>
 
-            {/* History of Pujas */}
+            {/* Puja Bookings */}
             <TouchableOpacity
               activeOpacity={0.75}
-              onPress={() => setActiveSheet('pujas')}
+              onPress={() => {
+                onClose();
+                onNavigatePujaBooking?.('my_bookings');
+              }}
               style={[styles.menuItem, { paddingVertical: scaleHeight(10.5) }]}
             >
               <View
@@ -564,7 +616,7 @@ export default function SidebarDrawer({
 
               <View style={[styles.menuItemTextCol, { marginLeft: scaleWidth(12) }]}>
                 <Text style={[styles.menuItemTitle, { fontSize: scaleFont(13) }]}>
-                  {strings.historyOfPujas || 'Puja History'}
+                  {strings.historyOfPujas || 'Puja Bookings'}
                 </Text>
                 <Text style={[styles.menuItemSubtitle, { fontSize: scaleFont(10.5) }]}>
                   Past & scheduled consecrated rituals
@@ -588,15 +640,18 @@ export default function SidebarDrawer({
                     { fontSize: scaleFont(10.5), color: colors.primary },
                   ]}
                 >
-                  3
+                  {pujaBookingsCount}
                 </Text>
               </View>
             </TouchableOpacity>
 
-            {/* Old Orders */}
+            {/* My Orders */}
             <TouchableOpacity
               activeOpacity={0.75}
-              onPress={() => setActiveSheet('orders')}
+              onPress={() => {
+                onClose();
+                onNavigateOldOrders?.();
+              }}
               style={[styles.menuItem, { paddingVertical: scaleHeight(10.5) }]}
             >
               <View
@@ -615,7 +670,7 @@ export default function SidebarDrawer({
 
               <View style={[styles.menuItemTextCol, { marginLeft: scaleWidth(12) }]}>
                 <Text style={[styles.menuItemTitle, { fontSize: scaleFont(13) }]}>
-                  {strings.oldOrders || 'Old Orders'}
+                  {strings.myOrders || strings.oldOrders || 'My Orders'}
                 </Text>
                 <Text style={[styles.menuItemSubtitle, { fontSize: scaleFont(10.5) }]}>
                   Rudraksha, samagri kits & malas
@@ -639,7 +694,7 @@ export default function SidebarDrawer({
                     { fontSize: scaleFont(10.5), color: colors.primary },
                   ]}
                 >
-                  2
+                  {myOrdersCount}
                 </Text>
               </View>
             </TouchableOpacity>
@@ -647,7 +702,10 @@ export default function SidebarDrawer({
             {/* Saved Items */}
             <TouchableOpacity
               activeOpacity={0.75}
-              onPress={() => setActiveSheet('saved')}
+              onPress={() => {
+                onClose();
+                onNavigateSavedItems?.();
+              }}
               style={[styles.menuItem, { paddingVertical: scaleHeight(10.5) }]}
             >
               <View
@@ -666,7 +724,7 @@ export default function SidebarDrawer({
 
               <View style={[styles.menuItemTextCol, { marginLeft: scaleWidth(12) }]}>
                 <Text style={[styles.menuItemTitle, { fontSize: scaleFont(13) }]}>
-                  {strings.savedThings || 'Saved Items'}
+                  {strings.savedThings || 'Wishlist'}
                 </Text>
                 <Text style={[styles.menuItemSubtitle, { fontSize: scaleFont(10.5) }]}>
                   Wishlisted pujas, astrologers & samagri
@@ -690,60 +748,44 @@ export default function SidebarDrawer({
                     { fontSize: scaleFont(10.5), color: '#E53935' },
                   ]}
                 >
-                  4
+                  {savedItemsCount}
                 </Text>
               </View>
             </TouchableOpacity>
 
-            {/* Saved Kundlis */}
+            {/* Transaction History */}
             <TouchableOpacity
               activeOpacity={0.75}
-              onPress={() => setActiveSheet('kundlis')}
+              onPress={() => {
+                onClose();
+                onNavigateTransactions?.();
+              }}
               style={[styles.menuItem, { paddingVertical: scaleHeight(10.5) }]}
             >
               <View
                 style={[
                   styles.iconWrap,
                   {
-                    backgroundColor: 'rgba(67, 56, 202, 0.1)',
+                    backgroundColor: 'rgba(158, 27, 34, 0.1)',
                     width: scaleWidth(36),
                     height: scaleWidth(36),
                     borderRadius: scaleWidth(10),
                   },
                 ]}
               >
-                <Ionicons name="book-outline" size={scaleFont(18)} color="#4338CA" />
+                <Ionicons name="receipt-outline" size={scaleFont(18)} color="#9E1B22" />
               </View>
 
               <View style={[styles.menuItemTextCol, { marginLeft: scaleWidth(12) }]}>
                 <Text style={[styles.menuItemTitle, { fontSize: scaleFont(13) }]}>
-                  {strings.savedKundlis || 'Saved Kundlis'}
+                  {strings.transactionHistory || 'Transaction History'}
                 </Text>
                 <Text style={[styles.menuItemSubtitle, { fontSize: scaleFont(10.5) }]}>
-                  Family horoscopes & birth charts
+                  Wallet recharges & consultation records
                 </Text>
               </View>
 
-              <View
-                style={[
-                  styles.countBadge,
-                  {
-                    backgroundColor: 'rgba(67, 56, 202, 0.08)',
-                    borderRadius: scaleWidth(12),
-                    paddingHorizontal: scaleWidth(8),
-                    paddingVertical: scaleHeight(2),
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.countBadgeText,
-                    { fontSize: scaleFont(10.5), color: '#4338CA' },
-                  ]}
-                >
-                  3
-                </Text>
-              </View>
+              <Ionicons name="chevron-forward" size={scaleFont(16)} color="#94A3B8" />
             </TouchableOpacity>
 
             <View style={[styles.divider, { marginVertical: scaleHeight(10) }]} />
@@ -770,7 +812,7 @@ export default function SidebarDrawer({
               }}
               style={[styles.menuItem, { paddingVertical: scaleHeight(9.5) }]}
             >
-              <Ionicons name="sparkles-outline" size={scaleFont(18)} color={colors.primary} />
+              <LotusIcon size={scaleFont(18)} color={colors.primary} />
               <Text
                 style={[styles.simpleMenuText, { marginLeft: scaleWidth(12), fontSize: scaleFont(13) }]}
               >
@@ -930,58 +972,58 @@ export default function SidebarDrawer({
                 {strings.shareApp || 'Share App'}
               </Text>
             </TouchableOpacity>
+          </ScrollView>
 
-            {/* Join as Astrologer */}
+          {/* Bottom Pinned Footer with Sign Out Button */}
+          <View
+            style={[
+              styles.drawerFooter,
+              {
+                paddingHorizontal: scaleWidth(14),
+                paddingTop: scaleHeight(10),
+                paddingBottom: Math.max(insets.bottom, scaleHeight(14)),
+              },
+            ]}
+          >
             <TouchableOpacity
-              activeOpacity={0.75}
-              onPress={() => {
-                handleClose();
-                if (onNavigateAstrologerLogin) onNavigateAstrologerLogin();
-              }}
+              activeOpacity={0.82}
+              onPress={() => setSignOutModalVisible(true)}
               style={[
-                styles.astrologerJoinPill,
+                styles.signOutBtn,
                 {
-                  marginTop: scaleHeight(12),
-                  paddingVertical: scaleHeight(9),
-                  paddingHorizontal: scaleWidth(12),
+                  paddingVertical: scaleHeight(10.5),
+                  paddingHorizontal: scaleWidth(14),
                   borderRadius: scaleWidth(12),
                 },
               ]}
+              accessibilityRole="button"
+              accessibilityLabel={strings.signOut || 'Sign Out'}
             >
-              <Ionicons name="school-outline" size={scaleFont(16)} color={colors.goldDark} />
-              <Text
-                style={[
-                  styles.astrologerJoinText,
-                  { marginLeft: scaleWidth(8), fontSize: scaleFont(11.5) },
-                ]}
-              >
-                Join as Pandit / Astrologer
-              </Text>
-              <Ionicons name="arrow-forward" size={scaleFont(13)} color={colors.goldDark} style={styles.chevron} />
+              <View style={styles.signOutBtnLeft}>
+                <View
+                  style={[
+                    styles.signOutIconContainer,
+                    {
+                      width: scaleWidth(32),
+                      height: scaleWidth(32),
+                      borderRadius: scaleWidth(16),
+                    },
+                  ]}
+                >
+                  <Ionicons name="log-out-outline" size={scaleFont(18)} color="#C62828" />
+                </View>
+                <Text
+                  style={[
+                    styles.signOutBtnText,
+                    { marginLeft: scaleWidth(10), fontSize: scaleFont(13.5) },
+                  ]}
+                >
+                  {strings.signOut || 'Sign Out'}
+                </Text>
+              </View>
+              <Ionicons name="arrow-forward" size={scaleFont(15)} color="#C62828" />
             </TouchableOpacity>
-
-            {/* Sign Out */}
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => setSignOutModalVisible(true)}
-              style={[
-                styles.signOutRow,
-                { marginTop: scaleHeight(16), paddingVertical: scaleHeight(8) },
-              ]}
-            >
-              <Ionicons name="log-out-outline" size={scaleFont(16)} color="#E53935" />
-              <Text style={[styles.signOutText, { marginLeft: scaleWidth(8), fontSize: scaleFont(12) }]}>
-                {strings.signOut || 'Sign Out'}
-              </Text>
-            </TouchableOpacity>
-
-            {/* App Version Stamp */}
-            <View style={[styles.versionWrap, { marginTop: scaleHeight(16) }]}>
-              <Text style={[styles.versionText, { fontSize: scaleFont(10) }]}>
-                Rudhvi v2.4.0 • Blessed with Vedic Grace
-              </Text>
-            </View>
-          </ScrollView>
+          </View>
         </Animated.View>
 
         {/* =========================================================================
@@ -1145,7 +1187,11 @@ export default function SidebarDrawer({
                         onPress={() => {
                           setActiveSheet('none');
                           handleClose();
-                          if (onNavigatePujaBooking) onNavigatePujaBooking();
+                          if (onNavigatePujaBooking) {
+                            onNavigatePujaBooking(
+                              item.status === 'scheduled' ? 'my_bookings' : undefined
+                            );
+                          }
                         }}
                         style={[
                           styles.cardActionBtn,
@@ -1191,7 +1237,7 @@ export default function SidebarDrawer({
               <View style={styles.sheetHeader}>
                 <View>
                   <Text style={[styles.sheetTitle, { fontSize: scaleFont(18) }]}>
-                    {strings.oldOrders || 'Old Orders'}
+                    {strings.myOrders || strings.oldOrders || 'My Orders'}
                   </Text>
                   <Text style={[styles.sheetSubtitle, { fontSize: scaleFont(11.5) }]}>
                     Your spiritual store orders & samagri delivery
@@ -1358,10 +1404,10 @@ export default function SidebarDrawer({
               <View style={styles.sheetHeader}>
                 <View>
                   <Text style={[styles.sheetTitle, { fontSize: scaleFont(18) }]}>
-                    {strings.savedThings || 'Saved Items'}
+                    {strings.savedThings || 'Wishlist'}
                   </Text>
                   <Text style={[styles.sheetSubtitle, { fontSize: scaleFont(11.5) }]}>
-                    Your wishlisted items, pujas & favorite astrologers
+                    Your wishlisted items, pujas & astrologers
                   </Text>
                 </View>
                 <TouchableOpacity
@@ -1861,14 +1907,32 @@ const styles = StyleSheet.create({
     color: colors.goldDark,
     fontWeight: '700',
   },
-  signOutRow: {
+  drawerFooter: {
+    borderTopWidth: 1,
+    borderTopColor: '#F2EDE4',
+    backgroundColor: '#FCFAF7',
+  },
+  signOutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFF5F5',
+    borderWidth: 1,
+    borderColor: '#FED7D7',
+  },
+  signOutBtnLeft: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-  signOutText: {
-    fontFamily: typography.sansSemiBold,
-    color: '#E53935',
-    fontWeight: '600',
+  signOutIconContainer: {
+    backgroundColor: '#FEE2E2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  signOutBtnText: {
+    fontFamily: typography.sansBold,
+    color: '#C62828',
+    fontWeight: '700',
   },
   versionWrap: {
     alignItems: 'center',

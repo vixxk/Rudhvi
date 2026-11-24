@@ -2,6 +2,7 @@ import React from 'react';
 import { TouchableOpacity, View, StyleSheet, Alert, ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useResponsive } from '../../../../theme/useResponsive';
+import { useNotifications } from '../../../../context/NotificationContext';
 
 interface NotificationBellProps {
   onPress?: () => void;
@@ -11,10 +12,12 @@ interface NotificationBellProps {
 
 export default function NotificationBell({
   onPress,
-  hasUnread = true,
+  hasUnread,
   style,
 }: NotificationBellProps): React.JSX.Element {
   const { scaleFont, scaleWidth } = useResponsive();
+  const { unreadCount } = useNotifications();
+  const showUnreadDot = hasUnread !== undefined ? hasUnread : unreadCount > 0;
 
   const handlePress = () => {
     if (onPress) {
@@ -38,7 +41,7 @@ export default function NotificationBell({
       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
     >
       <Ionicons name="notifications-outline" size={scaleFont(22)} color="#1C1C1E" />
-      {hasUnread && <View style={styles.badgeDot} />}
+      {showUnreadDot && <View style={styles.badgeDot} />}
     </TouchableOpacity>
   );
 }

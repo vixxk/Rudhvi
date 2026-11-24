@@ -19,17 +19,20 @@ import { useWallet, WalletPlan } from '../../../context/WalletContext';
 import { useNotifications } from '../../../context/NotificationContext';
 import SunLogo from '../UserDashboard/components/SunLogo';
 import DivineConfirmModal from '../common/DivineConfirmModal';
+import { RechargeSkeleton } from '../common/Skeleton';
 
 interface RechargeScreenProps {
   onBackPress: () => void;
   currentLanguage?: string;
   onNavigateHome?: () => void;
+  onNavigateTransactions?: () => void;
 }
 
 export default function RechargeScreen({
   onBackPress,
   currentLanguage = 'English',
   onNavigateHome,
+  onNavigateTransactions,
 }: RechargeScreenProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth, scaleHeight, width } = useResponsive();
@@ -133,15 +136,21 @@ export default function RechargeScreen({
       const res = await recharge(rechargeAmount, bonusAmount, methodLabel, planTitle);
 
       if (res.success) {
-        // Trigger push notification immediately
-        await addNotification({
-          title: 'Wallet Recharged Successfully! ✨',
-          message: `₹${totalCredit} credited to your Rudhvi Wallet (Recharge: ₹${rechargeAmount}${bonusAmount > 0 ? ` + Bonus: ₹${bonusAmount}` : ''}). Current balance: ₹${res.newBalance}.`,
-          type: 'recharge',
-          actionRoute: 'recharge',
-          iconName: 'wallet-outline',
-          iconColor: '#2E7D32',
-        });
+        // Trigger on-app notification immediately (skip remote create when backend already persisted it)
+        const notifTitle = strings.rechargeSuccess || 'Wallet Recharged Successfully! ✨';
+        const notifMessage = `₹${totalCredit} ${strings.rechargeSuccessMsg || 'has been added to your Rudhvi Wallet'}. ${strings.currentBalance || 'Current Balance'}: ₹${res.newBalance}.`;
+
+        await addNotification(
+          {
+            title: notifTitle,
+            message: notifMessage,
+            type: 'recharge',
+            actionRoute: 'recharge',
+            iconName: 'wallet-outline',
+            iconColor: '#2E7D32',
+          },
+          { skipRemoteCreate: !res.offline }
+        );
 
         // App-relevant divine success confirmation modal
         setSuccessModalData({
@@ -152,12 +161,28 @@ export default function RechargeScreen({
         });
       }
     } catch {
+      const fallbackBalance = balance + totalCredit;
+      const notifTitle = strings.rechargeSuccess || 'Wallet Recharged Successfully! ✨';
+      const notifMessage = `₹${totalCredit} ${strings.rechargeSuccessMsg || 'has been added to your Rudhvi Wallet'}. ${strings.currentBalance || 'Current Balance'}: ₹${fallbackBalance}.`;
+
+      addNotification(
+        {
+          title: notifTitle,
+          message: notifMessage,
+          type: 'recharge',
+          actionRoute: 'recharge',
+          iconName: 'wallet-outline',
+          iconColor: '#2E7D32',
+        },
+        { skipRemoteCreate: true }
+      ).catch(() => {});
+
       // In case of network glitch, show success modal fallback or notification
       setSuccessModalData({
         credited: totalCredit,
         recharge: rechargeAmount,
         bonus: bonusAmount,
-        newBalance: balance + totalCredit,
+        newBalance: fallbackBalance,
       });
     } finally {
       setIsProcessing(false);
@@ -217,6 +242,10 @@ export default function RechargeScreen({
           </Text>
         </View>
 
+        {isLoading && !isProcessing ? (
+          <RechargeSkeleton />
+        ) : (
+          <>
         {/* Current Balance Card */}
         <View
           style={[
@@ -512,9 +541,15 @@ export default function RechargeScreen({
             <Text style={[styles.sectionTitle, { fontSize: scaleFont(15) }]}>
               {strings.recentTransactions}
             </Text>
-            <Text style={[styles.historyCount, { fontSize: scaleFont(12) }]}>
-              {transactions.length} Records
-            </Text>
+            <TouchableOpacity
+              onPress={onNavigateTransactions}
+              disabled={!onNavigateTransactions}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.historyCount, { fontSize: scaleFont(12), color: colors.primary, fontWeight: '700' }]}>
+                {transactions.length} Records {onNavigateTransactions ? '• View All →' : ''}
+              </Text>
+            </TouchableOpacity>
           </View>
 
           {transactions.length === 0 ? (
@@ -593,6 +628,8 @@ export default function RechargeScreen({
             </View>
           )}
         </View>
+          </>
+        )}
       </ScrollView>
 
       {/* Minimum Recharge Alert Modal (Branded, No OS popup) */}

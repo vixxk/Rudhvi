@@ -11,6 +11,7 @@ export interface ProductItem {
   title: string;
   price: string;
   image: any;
+  rawProduct?: any;
 }
 
 interface SpiritualProductsSectionProps {
@@ -18,6 +19,7 @@ interface SpiritualProductsSectionProps {
   isLoading?: boolean;
   onViewAllPress?: () => void;
   onSelectProduct?: (product: ProductItem) => void;
+  onAddToCart?: (product: ProductItem) => void;
 }
 
 export default function SpiritualProductsSection({
@@ -25,6 +27,7 @@ export default function SpiritualProductsSection({
   isLoading = false,
   onViewAllPress,
   onSelectProduct,
+  onAddToCart,
 }: SpiritualProductsSectionProps): React.JSX.Element {
   const { scaleFont, scaleWidth, productCardWidth, productImageHeight } = useResponsive();
 
@@ -93,9 +96,16 @@ export default function SpiritualProductsSection({
                   <Text style={[styles.priceText, { fontSize: scaleFont(13) }]}>
                     {product.price}
                   </Text>
-                  <View style={styles.plusIcon}>
+                  <TouchableOpacity
+                    activeOpacity={0.7}
+                    onPress={() => (onAddToCart ? onAddToCart(product) : onSelectProduct && onSelectProduct(product))}
+                    style={styles.plusIcon}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Add ${product.title} to cart`}
+                  >
                     <Ionicons name="add" size={scaleFont(14)} color="#FFFFFF" />
-                  </View>
+                  </TouchableOpacity>
                 </View>
               </View>
             </TouchableOpacity>

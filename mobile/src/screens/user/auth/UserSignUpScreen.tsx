@@ -25,6 +25,8 @@ import { useResponsive } from '../../../theme/useResponsive';
 import { getUserAuthTranslation } from '../../../i18n/userAuthTranslations';
 import { sendUserOtpApi, signupUserOtpApi } from '../../../api/apiClient';
 import VedicPopupModal from '../../common/VedicPopupModal';
+import DobPickerModal from './components/DobPickerModal';
+import { formatDateInput, isValidDateOfBirth } from '../../../utils/dateValidationUtils';
 
 interface UserSignUpScreenProps {
   onSignUpSuccess?: (user: any) => void;
@@ -48,6 +50,7 @@ export default function UserSignUpScreen({
   const [fullName, setFullName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState('');
+  const [dobPickerVisible, setDobPickerVisible] = useState(false);
   const [gender, setGender] = useState<string>('');
   const [otp, setOtp] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -61,9 +64,25 @@ export default function UserSignUpScreen({
     [currentLanguage]
   );
 
+  // Validate date of birth format and calendar correctness
+  const validateDateOfBirth = (dob: string): boolean => {
+    return isValidDateOfBirth(dob, { minYear: 1920 }).isValid;
+  };
+
+  // Masked formatting for direct numeric typing (strictly enforces <= 31 day, <= 12 month, valid calendar dates)
+  const handleDobChange = (val: string) => {
+    const formatted = formatDateInput(val);
+    setDateOfBirth(formatted);
+    if (errorMsg) setErrorMsg('');
+  };
+
   // Hardware back button behavior
   useEffect(() => {
     const handleBack = () => {
+      if (dobPickerVisible) {
+        setDobPickerVisible(false);
+        return true;
+      }
       if (step === 'otp') {
         setStep('form');
         setOtp('');
@@ -75,7 +94,7 @@ export default function UserSignUpScreen({
 
     const sub = BackHandler.addEventListener('hardwareBackPress', handleBack);
     return () => sub.remove();
-  }, [step]);
+  }, [step, dobPickerVisible]);
 
   // Handle Request OTP
   const handleRequestOtp = async () => {
@@ -90,6 +109,10 @@ export default function UserSignUpScreen({
     }
     if (!dateOfBirth.trim()) {
       setErrorMsg(strings.dobRequiredError);
+      return;
+    }
+    if (!validateDateOfBirth(dateOfBirth)) {
+      setErrorMsg(strings.dobInvalidError || 'Please enter a valid date of birth (DD/MM/YYYY).');
       return;
     }
     const cleanPhone = mobileNumber.replace(/[^0-9]/g, '');
@@ -301,21 +324,63 @@ export default function UserSignUpScreen({
 
                 {/* Date of Birth (Required) */}
                 <View style={[styles.inputGroup, { marginBottom: scaleHeight(14) }]}>
-                  <Text style={[styles.fieldLabel, { fontSize: scaleFont(12.5), marginBottom: scaleHeight(6) }]}>
-                    {strings.dobLabel} <Text style={{ color: colors.primary }}>*</Text>
-                  </Text>
+                  <View style={styles.dobLabelRow}>
+                    <Text style={[styles.fieldLabel, { fontSize: scaleFont(12.5), marginBottom: scaleHeight(6) }]}>
+                      {strings.dobLabel} <Text style={{ color: colors.primary }}>*</Text>
+                    </Text>
+                    <TouchableOpacity
+                      activeOpacity={0.7}
+                      onPress={() => setDobPickerVisible(true)}
+                      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    >
+                      <Text style={[styles.calendarLinkText, { fontSize: scaleFont(11.5) }]}>
+                        {strings.selectDobTitle || 'Choose from calendar'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                   <View style={[styles.inputWrapper, { height: scaleHeight(48), paddingHorizontal: scaleWidth(12) }]}>
-                    <Ionicons name="calendar-outline" size={scaleFont(17)} color="#998E82" style={{ marginRight: 8 }} />
+                    <TouchableOpacity
+                      activeOpacity={0.7}
+                      onPress={() => setDobPickerVisible(true)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      style={{ marginRight: 8 }}
+                      accessibilityLabel="Open date picker calendar"
+                    >
+                      <Ionicons name="calendar" size={scaleFont(18)} color={colors.primary} />
+                    </TouchableOpacity>
                     <TextInput
                       value={dateOfBirth}
-                      onChangeText={(val) => {
-                        setDateOfBirth(val);
-                        if (errorMsg) setErrorMsg('');
-                      }}
-                      placeholder="DD/MM/YYYY (e.g. 15/08/1995)"
+                      onChangeText={handleDobChange}
+                      placeholder={strings.dobPlaceholder || 'DD/MM/YYYY'}
                       placeholderTextColor="#A59D94"
-                      style={[styles.textInput, { fontSize: scaleFont(14) }]}
+                      keyboardType="number-pad"
+                      maxLength={10}
+                      style={[styles.textInput, { fontSize: scaleFont(14.5) }]}
                     />
+                    {dateOfBirth.length > 0 && (
+                      <TouchableOpacity
+                        onPress={() => setDateOfBirth('')}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        style={{ marginRight: scaleWidth(6) }}
+                      >
+                        <Ionicons name="close-circle" size={scaleFont(16)} color="#999999" />
+                      </TouchableOpacity>
+                    )}
+                    <TouchableOpacity
+                      activeOpacity={0.75}
+                      onPress={() => setDobPickerVisible(true)}
+                      style={[
+                        styles.calendarPickBtn,
+                        {
+                          paddingHorizontal: scaleWidth(8),
+                          paddingVertical: scaleHeight(4),
+                          borderRadius: scaleWidth(8),
+                        },
+                      ]}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Ionicons name="calendar-outline" size={scaleFont(15)} color={colors.primary} />
+                    </TouchableOpacity>
                   </View>
                 </View>
 
@@ -484,6 +549,18 @@ export default function UserSignUpScreen({
         message={strings.otpResentMessage}
         confirmText="OK"
         onConfirm={() => setOtpResentModalVisible(false)}
+      />
+
+      {/* Date of Birth Interactive Picker Modal */}
+      <DobPickerModal
+        visible={dobPickerVisible}
+        currentValue={dateOfBirth}
+        onConfirm={(formatted) => {
+          setDateOfBirth(formatted);
+          if (errorMsg) setErrorMsg('');
+        }}
+        onClose={() => setDobPickerVisible(false)}
+        strings={strings}
       />
     </View>
   );
@@ -700,5 +777,22 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: typography.sansSemiBold,
     color: colors.goldDark,
+  },
+  dobLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  calendarLinkText: {
+    fontFamily: typography.sansMedium,
+    color: colors.primary,
+    fontWeight: '600',
+  },
+  calendarPickBtn: {
+    backgroundColor: '#FFF7ED',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
   },
 });

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import LotusIcon from '../../UserDashboard/components/LotusIcon';
+import VedicTimePickerModal from '../../common/VedicTimePickerModal';
+import { formatDateInput } from '../../../../utils/dateValidationUtils';
 import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
@@ -20,6 +22,11 @@ interface BirthAstrologyFormProps {
   onOpenCountryPicker: () => void;
   onOpenPeriodPicker: () => void;
   onAddAddressPress: () => void;
+  onOpenRashiPicker?: () => void;
+  onOpenNakshatraPicker?: () => void;
+  onOpenLagnaPicker?: () => void;
+  onOpenManglikPicker?: () => void;
+  onOpenConcernPicker?: () => void;
 }
 
 export default function BirthAstrologyForm({
@@ -30,25 +37,37 @@ export default function BirthAstrologyForm({
   onOpenCountryPicker,
   onOpenPeriodPicker,
   onAddAddressPress,
+  onOpenRashiPicker,
+  onOpenNakshatraPicker,
+  onOpenLagnaPicker,
+  onOpenManglikPicker,
+  onOpenConcernPicker,
 }: BirthAstrologyFormProps): React.JSX.Element {
   const { scaleFont, scaleWidth } = useResponsive();
+  const [showTimePicker, setShowTimePicker] = useState(false);
+
+  const formatTimeInput = (text: string): string => {
+    const digits = text.replace(/\D/g, '').slice(0, 4);
+    if (digits.length === 0) return '';
+    if (digits.length <= 2) {
+      const h = parseInt(digits, 10);
+      if (h > 12) return '12';
+      return digits;
+    }
+    let h = parseInt(digits.slice(0, 2), 10);
+    if (h > 12) h = 12;
+    if (h === 0) h = 12;
+    const hStr = h < 10 ? `0${h}` : `${h}`;
+    let m = parseInt(digits.slice(2), 10);
+    if (m > 59) m = 59;
+    const mStr = digits.length === 4 ? (m < 10 ? `0${m}` : `${m}`) : digits.slice(2);
+    return `${hStr}:${mStr}`;
+  };
 
   return (
     <View style={styles.container}>
-      <Text
-        style={[
-          styles.sectionHeading,
-          { fontSize: scaleFont(22), color: colors.primary },
-        ]}
-      >
-        Birth & Astrology Details
-      </Text>
-      <Text style={[styles.sectionSub, { fontSize: scaleFont(12) }]}>
-        Used for Kundli, Rashifal and personalised guidance.
-      </Text>
-
       {/* Main Birth Details Card */}
-      <View style={[styles.mainCard, { marginTop: scaleWidth(12) }]}>
+      <View style={[styles.mainCard, { marginTop: scaleWidth(4) }]}>
         {/* 1. Date of Birth */}
         <View style={styles.fieldBlock}>
           <View style={styles.labelRow}>
@@ -62,9 +81,11 @@ export default function BirthAstrologyForm({
 
           <TextInput
             value={formData.dateOfBirth}
-            onChangeText={(text) => onChangeField('dateOfBirth', text)}
+            onChangeText={(text) => onChangeField('dateOfBirth', formatDateInput(text))}
             placeholder="DD / MM / YYYY"
             placeholderTextColor="#A09E9B"
+            keyboardType="number-pad"
+            maxLength={10}
             style={[styles.input, { fontSize: scaleFont(13.5) }]}
           />
         </View>
@@ -81,29 +102,66 @@ export default function BirthAstrologyForm({
           </View>
 
           <View style={styles.timeRow}>
-            <TextInput
-              value={formData.birthTime}
-              onChangeText={(text) => onChangeField('birthTime', text)}
-              placeholder="HH : MM"
-              placeholderTextColor="#A09E9B"
-              style={[styles.input, { flex: 1, marginRight: 8, fontSize: scaleFont(13.5) }]}
-            />
-
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={onOpenPeriodPicker}
-              style={styles.periodDropdown}
-            >
-              <Text style={[styles.periodText, { fontSize: scaleFont(13) }]}>
-                {formData.birthPeriod || 'AM'} / {formData.birthPeriod === 'PM' ? 'AM' : 'PM'}
-              </Text>
-              <Ionicons
-                name="chevron-down"
-                size={scaleFont(14)}
-                color="#555555"
-                style={{ marginLeft: 4 }}
+            <View style={[styles.timeInputBox, { flex: 1, marginRight: scaleWidth(8) }]}>
+              <TouchableOpacity
+                onPress={() => setShowTimePicker(true)}
+                activeOpacity={0.7}
+                style={styles.timePickerIconBtn}
+                accessibilityLabel="Open Visual Time Picker"
+              >
+                <Ionicons name="time-outline" size={scaleFont(18)} color={colors.primary} />
+              </TouchableOpacity>
+              <TextInput
+                value={formData.birthTime}
+                onChangeText={(text) => onChangeField('birthTime', formatTimeInput(text))}
+                placeholder="HH : MM"
+                placeholderTextColor="#A09E9B"
+                keyboardType="number-pad"
+                maxLength={5}
+                style={[styles.timeInputField, { fontSize: scaleFont(14) }]}
               />
-            </TouchableOpacity>
+            </View>
+
+            {/* Instant AM / PM Segmented Toggle */}
+            <View style={styles.periodSegmentContainer}>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => onChangeField('birthPeriod', 'AM')}
+                style={[
+                  styles.periodSegmentBtn,
+                  (formData.birthPeriod || 'AM') === 'AM' && styles.periodSegmentBtnActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.periodSegmentText,
+                    (formData.birthPeriod || 'AM') === 'AM' && styles.periodSegmentTextActive,
+                    { fontSize: scaleFont(12.5) },
+                  ]}
+                >
+                  AM
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => onChangeField('birthPeriod', 'PM')}
+                style={[
+                  styles.periodSegmentBtn,
+                  formData.birthPeriod === 'PM' && styles.periodSegmentBtnActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.periodSegmentText,
+                    formData.birthPeriod === 'PM' && styles.periodSegmentTextActive,
+                    { fontSize: scaleFont(12.5) },
+                  ]}
+                >
+                  PM
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
 
@@ -248,8 +306,177 @@ export default function BirthAstrologyForm({
         </View>
       </View>
 
-      {/* Delivery Address Card */}
-      <View style={[styles.addressCard, { marginTop: scaleWidth(12) }]}>
+      {/* Rashi (Moon Sign) & Nakshatra 2-Column Row */}
+      <View style={[styles.mainCard, { marginTop: scaleWidth(12) }]}>
+        <View style={styles.twoColRow}>
+          {/* Rashi */}
+          <View style={styles.halfCol}>
+            <View style={styles.labelRow}>
+              <View style={styles.iconCircle}>
+                <Ionicons name="moon-outline" size={scaleFont(14)} color={colors.primary} />
+              </View>
+              <Text style={[styles.fieldLabel, { fontSize: scaleFont(12.5) }]}>
+                Rashi (Moon)
+              </Text>
+            </View>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={onOpenRashiPicker}
+              style={[styles.dropdownBtn, { marginTop: 4 }]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.dropdownText,
+                  {
+                    fontSize: scaleFont(12),
+                    color: formData.rashi ? colors.textDark : '#A09E9B',
+                  },
+                ]}
+              >
+                {formData.rashi || 'Select Rashi'}
+              </Text>
+              <Ionicons name="chevron-down" size={scaleFont(13)} color="#555555" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Nakshatra */}
+          <View style={styles.halfCol}>
+            <View style={styles.labelRow}>
+              <View style={styles.iconCircle}>
+                <Ionicons name="sparkles-outline" size={scaleFont(14)} color={colors.primary} />
+              </View>
+              <Text style={[styles.fieldLabel, { fontSize: scaleFont(12.5) }]}>
+                Nakshatra
+              </Text>
+            </View>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={onOpenNakshatraPicker}
+              style={[styles.dropdownBtn, { marginTop: 4 }]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.dropdownText,
+                  {
+                    fontSize: scaleFont(12),
+                    color: formData.nakshatra ? colors.textDark : '#A09E9B',
+                  },
+                ]}
+              >
+                {formData.nakshatra || 'Select Star'}
+              </Text>
+              <Ionicons name="chevron-down" size={scaleFont(13)} color="#555555" />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Lagna & Manglik Dosha 2-Column Row */}
+        <View style={[styles.twoColRow, { marginTop: 12 }]}>
+          {/* Lagna */}
+          <View style={styles.halfCol}>
+            <View style={styles.labelRow}>
+              <View style={styles.iconCircle}>
+                <Ionicons name="compass-outline" size={scaleFont(14)} color={colors.primary} />
+              </View>
+              <Text style={[styles.fieldLabel, { fontSize: scaleFont(12.5) }]}>
+                Lagna (Ascendant)
+              </Text>
+            </View>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={onOpenLagnaPicker}
+              style={[styles.dropdownBtn, { marginTop: 4 }]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.dropdownText,
+                  {
+                    fontSize: scaleFont(12),
+                    color: formData.lagna ? colors.textDark : '#A09E9B',
+                  },
+                ]}
+              >
+                {formData.lagna || 'Select Lagna'}
+              </Text>
+              <Ionicons name="chevron-down" size={scaleFont(13)} color="#555555" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Manglik Status */}
+          <View style={styles.halfCol}>
+            <View style={styles.labelRow}>
+              <View style={styles.iconCircle}>
+                <Ionicons name="flame-outline" size={scaleFont(14)} color={colors.primary} />
+              </View>
+              <Text style={[styles.fieldLabel, { fontSize: scaleFont(12.5) }]}>
+                Manglik Status
+              </Text>
+            </View>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={onOpenManglikPicker}
+              style={[styles.dropdownBtn, { marginTop: 4 }]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.dropdownText,
+                  {
+                    fontSize: scaleFont(12),
+                    color: formData.manglikStatus ? colors.textDark : '#A09E9B',
+                  },
+                ]}
+              >
+                {formData.manglikStatus || 'Select Status'}
+              </Text>
+              <Ionicons name="chevron-down" size={scaleFont(13)} color="#555555" />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Primary Consultation Topic / Area of Concern */}
+        <View style={{ marginTop: 12 }}>
+          <View style={styles.labelRow}>
+            <View style={styles.iconCircle}>
+              <Ionicons name="help-buoy-outline" size={scaleFont(14)} color={colors.primary} />
+            </View>
+            <Text style={[styles.fieldLabel, { fontSize: scaleFont(12.5) }]}>
+              Primary Consultation Concern <Text style={styles.optionalText}>(Optional)</Text>
+            </Text>
+          </View>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={onOpenConcernPicker}
+            style={[styles.dropdownBtn, { marginTop: 4 }]}
+          >
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.dropdownText,
+                {
+                  fontSize: scaleFont(12.5),
+                  color: formData.primaryConcern ? colors.textDark : '#A09E9B',
+                },
+              ]}
+            >
+              {formData.primaryConcern || 'Select main consultation area'}
+            </Text>
+            <Ionicons name="chevron-down" size={scaleFont(14)} color="#555555" />
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Delivery Address Card - Full Card Clickable to Open Saved Addresses Popup */}
+      <TouchableOpacity
+        activeOpacity={0.85}
+        onPress={onAddAddressPress}
+        style={[styles.addressCard, { marginTop: scaleWidth(12) }]}
+        accessibilityRole="button"
+        accessibilityLabel="Delivery Address. Tap to open saved addresses."
+      >
         <View style={styles.addressLeft}>
           <View style={styles.iconCircle}>
             <Ionicons name="location" size={scaleFont(16)} color={colors.primary} />
@@ -266,17 +493,13 @@ export default function BirthAstrologyForm({
           </View>
         </View>
 
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={onAddAddressPress}
-          style={styles.addAddressBtn}
-        >
+        <View style={styles.addAddressBtn}>
           <Text style={[styles.addAddressText, { fontSize: scaleFont(11) }]}>
             {formData.deliveryAddress?.addressLine1 ? 'Edit Address' : 'Add Address'}
           </Text>
           <Ionicons name="arrow-forward" size={scaleFont(11)} color="#8D6E63" style={{ marginLeft: 4 }} />
-        </TouchableOpacity>
-      </View>
+        </View>
+      </TouchableOpacity>
 
       <View style={styles.privacyShieldRow}>
         <Ionicons name="shield-checkmark" size={scaleFont(14)} color="#4A6572" />
@@ -284,6 +507,19 @@ export default function BirthAstrologyForm({
           Only share birth details with an astrologer when you choose.
         </Text>
       </View>
+
+      {/* Interactive Vedic Time Picker Modal */}
+      <VedicTimePickerModal
+        visible={showTimePicker}
+        onClose={() => setShowTimePicker(false)}
+        onConfirm={(time, period) => {
+          onChangeField('birthTime', time);
+          onChangeField('birthPeriod', period);
+        }}
+        initialTime={formData.birthTime || '10:30'}
+        initialPeriod={formData.birthPeriod || 'AM'}
+        title="Select Birth Time"
+      />
     </View>
   );
 }
@@ -368,6 +604,55 @@ const styles = StyleSheet.create({
   timeRow: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  timeInputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E3DFD7',
+    paddingHorizontal: 8,
+  },
+  timePickerIconBtn: {
+    padding: 6,
+    marginRight: 4,
+  },
+  timeInputField: {
+    flex: 1,
+    paddingVertical: 8,
+    fontFamily: typography.sansRegular,
+    color: colors.textDark,
+  },
+  periodSegmentContainer: {
+    flexDirection: 'row',
+    backgroundColor: '#F3EDE2',
+    borderRadius: 8,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: '#E8DFC8',
+  },
+  periodSegmentBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  periodSegmentBtnActive: {
+    backgroundColor: colors.primary,
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.25,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  periodSegmentText: {
+    fontFamily: typography.sansBold,
+    color: '#666666',
+  },
+  periodSegmentTextActive: {
+    color: '#FFFFFF',
   },
   periodDropdown: {
     flexDirection: 'row',

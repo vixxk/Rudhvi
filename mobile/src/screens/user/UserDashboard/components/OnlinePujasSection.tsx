@@ -5,13 +5,16 @@ import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { PujaCardSkeleton } from '../../common/Skeleton';
+import { getPujaTranslation } from '../../../../i18n/pujaTranslations';
 
 export interface PujaItem {
   id: string;
+  pujaId?: string;
   title: string;
   subtitle: string;
   price: string;
   image: any;
+  rawPuja?: any;
 }
 
 interface OnlinePujasSectionProps {
@@ -19,6 +22,7 @@ interface OnlinePujasSectionProps {
   isLoading?: boolean;
   onViewAllPress?: () => void;
   onBookPuja?: (puja: PujaItem) => void;
+  currentLanguage?: string;
 }
 
 export default function OnlinePujasSection({
@@ -26,6 +30,7 @@ export default function OnlinePujasSection({
   isLoading = false,
   onViewAllPress,
   onBookPuja,
+  currentLanguage = 'English',
 }: OnlinePujasSectionProps): React.JSX.Element {
   const { scaleFont, scaleWidth, pujaCardWidth, pujaImageHeight } = useResponsive();
 
@@ -61,8 +66,10 @@ export default function OnlinePujasSection({
           </>
         ) : (
           pujas.map((puja) => (
-            <View
+            <TouchableOpacity
               key={puja.id}
+              activeOpacity={0.9}
+              onPress={() => onBookPuja && onBookPuja(puja)}
               style={[
                 styles.card,
                 {
@@ -71,6 +78,7 @@ export default function OnlinePujasSection({
                 },
               ]}
             >
+              {/* Puja Image */}
               <View style={[styles.imageWrapper, { height: pujaImageHeight }]}>
                 <Image
                   source={puja.image}
@@ -95,18 +103,19 @@ export default function OnlinePujasSection({
                 </Text>
 
                 <View style={styles.bottomRow}>
-                  <Text style={[styles.priceText, { fontSize: scaleFont(11.5) }]}>
-                    {puja.price}
-                  </Text>
-
                   <TouchableOpacity
                     activeOpacity={0.8}
-                    onPress={() => onBookPuja && onBookPuja(puja)}
+                    onPress={(e) => {
+                      e?.stopPropagation?.();
+                      if (onBookPuja) onBookPuja(puja);
+                    }}
                     style={[
                       styles.participateBtn,
                       {
-                        paddingHorizontal: scaleWidth(10),
-                        paddingVertical: scaleWidth(4),
+                        width: '100%',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        paddingVertical: scaleWidth(6),
                         borderRadius: scaleWidth(8),
                       },
                     ]}
@@ -114,7 +123,7 @@ export default function OnlinePujasSection({
                     <Text
                       style={[
                         styles.participateBtnText,
-                        { fontSize: scaleFont(11) },
+                        { fontSize: scaleFont(11.5) },
                       ]}
                     >
                       Participate
@@ -122,7 +131,7 @@ export default function OnlinePujasSection({
                   </TouchableOpacity>
                 </View>
               </View>
-            </View>
+            </TouchableOpacity>
           ))
         )}
       </ScrollView>
@@ -174,6 +183,8 @@ const styles = StyleSheet.create({
   imageWrapper: {
     width: '100%',
     backgroundColor: '#F7F4F0',
+    position: 'relative',
+    overflow: 'hidden',
   },
   pujaImage: {
     width: '100%',
@@ -195,17 +206,10 @@ const styles = StyleSheet.create({
     minHeight: 28,
   },
   bottomRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
     marginTop: 8,
     paddingTop: 6,
     borderTopWidth: 1,
     borderTopColor: '#F7F5F2',
-  },
-  priceText: {
-    fontFamily: typography.sansBold,
-    color: colors.textDark,
   },
   participateBtn: {
     backgroundColor: colors.primary,

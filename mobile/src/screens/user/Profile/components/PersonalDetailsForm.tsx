@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   View,
   Text,
@@ -17,6 +17,8 @@ interface PersonalDetailsFormProps {
   onVerifyOtpPress: () => void;
   onOpenGenderPicker: () => void;
   onOpenLanguagePicker: () => void;
+  onOpenMaritalStatusPicker?: () => void;
+  onOpenOccupationPicker?: () => void;
 }
 
 export default function PersonalDetailsForm({
@@ -25,14 +27,48 @@ export default function PersonalDetailsForm({
   onVerifyOtpPress,
   onOpenGenderPicker,
   onOpenLanguagePicker,
+  onOpenMaritalStatusPicker,
+  onOpenOccupationPicker,
 }: PersonalDetailsFormProps): React.JSX.Element {
   const { scaleFont, scaleWidth } = useResponsive();
+
+  // Auto-detect if WhatsApp matches mobile number
+  useEffect(() => {
+    const cleanWhatsApp = (formData.whatsAppNumber || '').trim();
+    const cleanMobile = (formData.mobileNumber || '').trim();
+    if (cleanWhatsApp.length > 0 && cleanWhatsApp === cleanMobile && !formData.isSameAsMobile) {
+      onChangeField('isSameAsMobile', true);
+    }
+  }, [formData.mobileNumber, formData.whatsAppNumber, formData.isSameAsMobile]);
+
+  const handleMobileNumberChange = (text: string) => {
+    onChangeField('mobileNumber', text);
+    if (formData.isSameAsMobile) {
+      onChangeField('whatsAppNumber', text);
+    } else {
+      const cleanWhatsApp = (formData.whatsAppNumber || '').trim();
+      const cleanMobile = text.trim();
+      if (cleanMobile.length > 0 && cleanMobile === cleanWhatsApp) {
+        onChangeField('isSameAsMobile', true);
+      }
+    }
+  };
+
+  const handleWhatsAppChange = (text: string) => {
+    onChangeField('whatsAppNumber', text);
+    const cleanWhatsApp = text.trim();
+    const cleanMobile = (formData.mobileNumber || '').trim();
+    const isMatching = cleanWhatsApp.length > 0 && cleanWhatsApp === cleanMobile;
+    if (formData.isSameAsMobile !== isMatching) {
+      onChangeField('isSameAsMobile', isMatching);
+    }
+  };
 
   const handleToggleSameAsMobile = () => {
     const newVal = !formData.isSameAsMobile;
     onChangeField('isSameAsMobile', newVal);
     if (newVal) {
-      onChangeField('whatsAppNumber', formData.mobileNumber);
+      onChangeField('whatsAppNumber', formData.mobileNumber || '');
     }
   };
 
@@ -96,7 +132,7 @@ export default function PersonalDetailsForm({
 
           <TextInput
             value={formData.mobileNumber}
-            onChangeText={(text) => onChangeField('mobileNumber', text)}
+            onChangeText={handleMobileNumberChange}
             placeholder="Enter mobile number"
             placeholderTextColor="#A09E9B"
             keyboardType="phone-pad"
@@ -173,7 +209,7 @@ export default function PersonalDetailsForm({
 
           <TextInput
             value={formData.whatsAppNumber}
-            onChangeText={(text) => onChangeField('whatsAppNumber', text)}
+            onChangeText={handleWhatsAppChange}
             placeholder="Enter WhatsApp number"
             placeholderTextColor="#A09E9B"
             keyboardType="phone-pad"
@@ -217,7 +253,7 @@ export default function PersonalDetailsForm({
             <Ionicons name="people" size={scaleFont(15)} color={colors.primary} />
           </View>
           <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>
-            Gender <Text style={styles.optionalText}>(Optional)</Text>
+            Gender
           </Text>
         </View>
 
@@ -267,6 +303,68 @@ export default function PersonalDetailsForm({
             ]}
           >
             {formData.preferredLanguage || 'Select language'}
+          </Text>
+          <Ionicons name="chevron-down" size={scaleFont(16)} color="#555555" />
+        </TouchableOpacity>
+      </View>
+
+      {/* 7. Marital Status Field */}
+      <View style={[styles.fieldCard, { marginTop: scaleWidth(12) }]}>
+        <View style={styles.labelRow}>
+          <View style={styles.iconCircle}>
+            <Ionicons name="heart-outline" size={scaleFont(15)} color={colors.primary} />
+          </View>
+          <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>
+            Marital Status <Text style={styles.optionalText}>(Optional)</Text>
+          </Text>
+        </View>
+
+        <TouchableOpacity
+          activeOpacity={0.7}
+          onPress={onOpenMaritalStatusPicker}
+          style={styles.dropdownBtn}
+        >
+          <Text
+            style={[
+              styles.dropdownText,
+              {
+                fontSize: scaleFont(13.5),
+                color: formData.maritalStatus ? colors.textDark : '#A09E9B',
+              },
+            ]}
+          >
+            {formData.maritalStatus || 'Select marital status'}
+          </Text>
+          <Ionicons name="chevron-down" size={scaleFont(16)} color="#555555" />
+        </TouchableOpacity>
+      </View>
+
+      {/* 8. Profession / Occupation Field */}
+      <View style={[styles.fieldCard, { marginTop: scaleWidth(12) }]}>
+        <View style={styles.labelRow}>
+          <View style={styles.iconCircle}>
+            <Ionicons name="briefcase-outline" size={scaleFont(15)} color={colors.primary} />
+          </View>
+          <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>
+            Profession / Occupation <Text style={styles.optionalText}>(Optional)</Text>
+          </Text>
+        </View>
+
+        <TouchableOpacity
+          activeOpacity={0.7}
+          onPress={onOpenOccupationPicker}
+          style={styles.dropdownBtn}
+        >
+          <Text
+            style={[
+              styles.dropdownText,
+              {
+                fontSize: scaleFont(13.5),
+                color: formData.occupation ? colors.textDark : '#A09E9B',
+              },
+            ]}
+          >
+            {formData.occupation || 'Select occupation'}
           </Text>
           <Ionicons name="chevron-down" size={scaleFont(16)} color="#555555" />
         </TouchableOpacity>
