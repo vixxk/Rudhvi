@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -11,17 +11,23 @@ import {
   ActivityIndicator,
   Alert,
   BackHandler,
+  RefreshControl,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import VerifiedAstrologersHeader from './components/VerifiedAstrologersHeader';
 import CategoryPills from './components/CategoryPills';
 import FilterBar from './components/FilterBar';
 import AstrologerCard from './components/AstrologerCard';
+import AstrologerDetailModal from './components/AstrologerDetailModal';
+import SessionConfirmationModal from './components/SessionConfirmationModal';
+import ActiveCallModal from './components/ActiveCallModal';
 import SortModal from './components/SortModal';
 import AiCategoryModal from '../AiAstrologers/components/AiCategoryModal';
 import DropdownModal, { DropdownOption } from '../Profile/components/DropdownModal';
 import BottomNavBar from '../UserDashboard/components/BottomNavBar';
+import VoiceSearchModal from '../UserDashboard/components/VoiceSearchModal';
 import { Astrologer } from '../../../types/astrologer';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
@@ -29,8 +35,10 @@ import { useResponsive } from '../../../theme/useResponsive';
 import { getTranslation, SupportedLanguage } from '../../../i18n/translations';
 import { useWallet } from '../../../context/WalletContext';
 import { useNotifications } from '../../../context/NotificationContext';
-import { fetchAstrologers } from '../../../api/apiClient';
+import { fetchAstrologers, requestConsultationApi } from '../../../api/apiClient';
+import VedicPopupModal from '../../common/VedicPopupModal';
 import { AstrologerCardSkeleton } from '../common/Skeleton';
+import { resolveAstrologerAvatar } from '../../../utils/astrologerImageUtils';
 
 interface VerifiedAstrologersScreenProps {
   onBackPress?: () => void;
@@ -97,6 +105,7 @@ export default function VerifiedAstrologersScreen({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchVisible, setIsSearchVisible] = useState(false);
+  const [isVoiceModalVisible, setIsVoiceModalVisible] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [isAvailableNowOnly, setIsAvailableNowOnly] = useState(false);
@@ -108,13 +117,47 @@ export default function VerifiedAstrologersScreen({
   const [isRatingModalOpen, setIsRatingModalOpen] = useState(false);
   const [selectedSort, setSelectedSort] = useState('rating');
   const [isSortModalOpen, setIsSortModalOpen] = useState(false);
+  const [selectedAstrologerForModal, setSelectedAstrologerForModal] = useState<Astrologer | null>(null);
+  const [sessionConfirmModal, setSessionConfirmModal] = useState<{
+    visible: boolean;
+    astrologer: Astrologer | null;
+    mode: 'chat' | 'call';
+  }>({
+    visible: false,
+    astrologer: null,
+    mode: 'chat',
+  });
+  const [activeCallModal, setActiveCallModal] = useState<{
+    visible: boolean;
+    astrologer: Astrologer | null;
+    callType?: 'audio' | 'video';
+  }>({
+    visible: false,
+    astrologer: null,
+    callType: 'audio',
+  });
+  const [offlineModalAstrologer, setOfflineModalAstrologer] = useState<Astrologer | null>(null);
+  const [offlineSuccessMessage, setOfflineSuccessMessage] = useState<string | null>(null);
 
   const [astrologers, setAstrologers] = useState<Astrologer[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
 
   // Hardware Back button handling on mobile
   useEffect(() => {
     const handleHardwareBack = () => {
+      if (activeCallModal.visible) {
+        setActiveCallModal({ visible: false, astrologer: null });
+        return true;
+      }
+      if (sessionConfirmModal.visible) {
+        setSessionConfirmModal({ visible: false, astrologer: null, mode: 'chat' });
+        return true;
+      }
+      if (selectedAstrologerForModal) {
+        setSelectedAstrologerForModal(null);
+        return true;
+      }
       if (isCategoryModalOpen) {
         setIsCategoryModalOpen(false);
         return true;
@@ -153,6 +196,7 @@ export default function VerifiedAstrologersScreen({
     const backSub = BackHandler.addEventListener('hardwareBackPress', handleHardwareBack);
     return () => backSub.remove();
   }, [
+    selectedAstrologerForModal,
     isCategoryModalOpen,
     isPriceModalOpen,
     isRatingModalOpen,
@@ -163,40 +207,117 @@ export default function VerifiedAstrologersScreen({
     onNavigateHome,
   ]);
 
-  // Load from API with fallback
-  useEffect(() => {
-    let isMounted = true;
-    const loadData = async () => {
-      try {
-        setIsLoading(true);
-        const res = await fetchAstrologers({ type: 'verified' });
-        if (isMounted && res?.data && Array.isArray(res.data) && res.data.length > 0) {
-          // Merge API data with images
-          const merged = res.data.map((item: any, idx: number) => ({
+  // Load all verified astrologers (both online and offline) from API
+  const loadData = useCallback(async (silent = false) => {
+    try {
+      if (!silent) setIsLoading(true);
+      const res = await fetchAstrologers({ type: 'verified' });
+      if (res?.data && Array.isArray(res.data)) {
+        // Strictly filter for approved/active & verified astrologers (keep both online & offline)
+        const approvedOnly = res.data.filter((item: any) => {
+          if (item.isVerified === false) return false;
+          if (item.isBanned === true) return false;
+          const status = (item.status || '').toLowerCase();
+          if (status === 'submitted' || status === 'pending' || status === 'rejected' || status === 'suspended' || status === 'banned') {
+            return false;
+          }
+          return true;
+        });
+
+        // Merge API data resolving real avatar URLs or local asset requires
+        const merged = approvedOnly.map((item: any, idx: number) => {
+          const rawAvatar = item.avatarUrl || item.profilePhoto;
+          return {
             ...item,
-            id: item._id || String(idx),
-            avatarUrl:
-              idx % 2 === 0
-                ? require('../../../../assets/astrologers/verified_acharya.jpg')
-                : require('../../../../assets/astrologers/ai_guru.jpg'),
-          }));
-          setAstrologers(merged);
+            id: item._id || item.id || String(idx),
+            avatarUrl: resolveAstrologerAvatar(rawAvatar, item.name),
+          };
+        });
+
+        // Check if a real astrologer signed up & is approved locally
+        try {
+          const [storedAstroSession, storedCustomAvatar] = await Promise.all([
+            AsyncStorage.getItem('@rudhvi_auth_astrologer_session'),
+            AsyncStorage.getItem('@rudhvi_astrologer_avatar'),
+          ]);
+          if (storedAstroSession) {
+            const parsed = JSON.parse(storedAstroSession);
+            if (parsed && (parsed.status === 'approved' || parsed.status === 'active') && parsed.isVerified === true) {
+              const realName = parsed.displayName || parsed.name;
+              const existingIdx = merged.findIndex(
+                (a: any) =>
+                  a.name === realName ||
+                  a.name === parsed.name ||
+                  (a.id && parsed._id && String(a.id) === String(parsed._id))
+              );
+              const localAvatar =
+                storedCustomAvatar ||
+                parsed.profilePhoto ||
+                parsed.avatarUrl ||
+                parsed.profilePhotoUri;
+              const realAstro: any = {
+                ...parsed,
+                id: parsed._id || 'local_approved_astro',
+                name: realName,
+                avatarUrl:
+                  localAvatar && typeof localAvatar === 'string'
+                    ? localAvatar
+                    : require('../../../../assets/astrologers/verified_acharya.jpg'),
+                isVerified: true,
+                isOnline: parsed.isOnline !== false,
+                skills: parsed.specializations?.length ? parsed.specializations : ['Vedic Astrology'],
+                categories: parsed.consultationCategories?.length
+                  ? ['all', ...parsed.consultationCategories.map((c: string) => String(c).toLowerCase())]
+                  : ['all', 'career', 'marriage', 'love'],
+                languages: parsed.languages?.length ? parsed.languages : ['Hindi', 'English'],
+                experienceYears: Number(parsed.experience) || 8,
+                pricePerMin: Number(parsed.pricing?.chatRate) || 25,
+                rating: 5.0,
+                reviewCount: 24,
+                callEnabled: true,
+                chatEnabled: true,
+                bio: parsed.bio || 'Verified Vedic Astrologer partner on Rudhvi council.',
+              };
+              if (existingIdx >= 0) {
+                merged[existingIdx] = { ...merged[existingIdx], ...realAstro };
+              } else {
+                merged.unshift(realAstro);
+              }
+            }
+          }
+        } catch (storageErr) {
+          console.warn('Local approved astrologer check:', storageErr);
         }
-      } catch {
-        // Fallback to local offline data
-      } finally {
-        if (isMounted) setIsLoading(false);
+
+        setAstrologers(merged);
       }
-    };
-    loadData();
-    return () => {
-      isMounted = false;
-    };
+    } catch {
+      // Fallback to existing state
+    } finally {
+      if (!silent) setIsLoading(false);
+    }
   }, []);
 
-  // Filtered and sorted astrologers
+  useEffect(() => {
+    loadData(false);
+  }, [loadData]);
+
+  const handleRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    await loadData(true);
+    setIsRefreshing(false);
+  }, [loadData]);
+
+  // Filtered and sorted astrologers (strictly approved only on user side)
   const filteredAstrologers = useMemo(() => {
-    let list = [...astrologers];
+    let list = astrologers.filter((a: any) => {
+      if (a.isVerified === false) return false;
+      const status = (a.status || '').toLowerCase();
+      if (status === 'submitted' || status === 'pending' || status === 'rejected' || status === 'suspended') {
+        return false;
+      }
+      return true;
+    });
 
     // Search query filter
     if (searchQuery.trim()) {
@@ -276,47 +397,66 @@ export default function VerifiedAstrologersScreen({
   ]);
 
   const handleChatPress = (item: Astrologer) => {
-    Alert.alert(
-      `${strings.chat} with ${item.name}`,
-      `Start private consultation chat with ${item.name} at ₹${item.pricePerMin}${strings.perMin}?`,
-      [
-        { text: strings.cancelAction || 'Cancel', style: 'cancel' },
-        {
-          text: strings.chat || 'Start Chat',
-          onPress: () => {
-            if (onNavigateChat) {
-              onNavigateChat(item);
-            } else {
-              Alert.alert(
-                `${strings.chat} with ${item.name}`,
-                `Connecting to astrologer consultation at ₹${item.pricePerMin}${strings.perMin}.`,
-                [{ text: strings.close }]
-              );
-            }
-          },
-        },
-      ]
-    );
+    if (!item.isOnline) {
+      setOfflineModalAstrologer(item);
+      return;
+    }
+    setSessionConfirmModal({
+      visible: true,
+      astrologer: item,
+      mode: 'chat',
+    });
   };
 
   const handleCallPress = (item: Astrologer) => {
-    Alert.alert(
-      `${strings.call} with ${item.name}`,
-      `Start direct audio consultation with ${item.name} at ₹${item.pricePerMin}${strings.perMin}?\n\nYour session will be billed per minute from your balance.`,
-      [
-        { text: strings.cancelAction || 'Cancel', style: 'cancel' },
-        {
-          text: strings.call || 'Start Call',
-          onPress: () => {
-            Alert.alert(
-              'Call Connected',
-              `Connecting audio call to ${item.name}...`,
-              [{ text: strings.close }]
-            );
-          },
-        },
-      ]
-    );
+    if (!item.isOnline) {
+      setOfflineModalAstrologer(item);
+      return;
+    }
+    setSessionConfirmModal({
+      visible: true,
+      astrologer: item,
+      mode: 'call',
+    });
+  };
+
+  const handleConfirmSession = () => {
+    const astro = sessionConfirmModal.astrologer;
+    const mode = sessionConfirmModal.mode;
+    setSessionConfirmModal({ visible: false, astrologer: null, mode: 'chat' });
+
+    if (!astro) return;
+
+    if (mode === 'chat') {
+      if (onNavigateChat) {
+        onNavigateChat(astro);
+      }
+    } else {
+      setActiveCallModal({
+        visible: true,
+        astrologer: astro,
+        callType: 'audio',
+      });
+    }
+  };
+
+  const handleSendOfflineRequest = async () => {
+    if (!offlineModalAstrologer) return;
+    const astro = offlineModalAstrologer;
+    setOfflineModalAstrologer(null);
+    try {
+      await requestConsultationApi({
+        astrologerId: String(astro.id),
+        astrologerName: astro.name,
+        astrologerAvatar: typeof astro.avatarUrl === 'string' ? astro.avatarUrl : '',
+        channel: 'chat',
+        ratePerMin: astro.pricePerMin,
+        topic: 'Priority Offline Janam Kundli Guidance',
+      });
+      setOfflineSuccessMessage(`✓ Priority request sent to ${astro.name}! You will receive a notification as soon as Acharya is online.`);
+    } catch {
+      setOfflineSuccessMessage(`✓ Request noted for ${astro.name}. You will be notified as soon as they come online.`);
+    }
   };
 
   const handleTabPress = (tabId: string) => {
@@ -347,6 +487,14 @@ export default function VerifiedAstrologersScreen({
         data={filteredAstrologers}
         keyExtractor={(item) => item.id || item._id || item.name}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
         contentContainerStyle={[
           styles.listContainer,
           { paddingBottom: Math.max(insets.bottom, 16) + 60 },
@@ -406,6 +554,15 @@ export default function VerifiedAstrologersScreen({
                     <Ionicons name="close-circle" size={scaleFont(17)} color="#8E8E93" />
                   </TouchableOpacity>
                 )}
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => setIsVoiceModalVisible(true)}
+                  style={{ padding: 4, marginLeft: 6 }}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityLabel="Voice Search"
+                >
+                  <Ionicons name="mic" size={scaleFont(18)} color={colors.primary} />
+                </TouchableOpacity>
               </View>
             )}
 
@@ -460,6 +617,7 @@ export default function VerifiedAstrologersScreen({
             astrologer={item}
             onChatPress={handleChatPress}
             onCallPress={handleCallPress}
+            onCardPress={(astro) => setSelectedAstrologerForModal(astro)}
             strings={strings}
           />
         )}
@@ -544,6 +702,82 @@ export default function VerifiedAstrologersScreen({
         activeTab="astrologer"
         onTabPress={handleTabPress}
         bottomInset={insets.bottom}
+      />
+
+      {/* Voice Search Interactive Modal with STT & Auto-Search */}
+      <VoiceSearchModal
+        visible={isVoiceModalVisible}
+        onClose={() => setIsVoiceModalVisible(false)}
+        onSelectQuery={(q) => setSearchQuery(q)}
+        currentLanguage={currentLanguage}
+      />
+
+      {/* Astrologer Details Popup Modal */}
+      <AstrologerDetailModal
+        visible={!!selectedAstrologerForModal}
+        astrologer={selectedAstrologerForModal}
+        onClose={() => setSelectedAstrologerForModal(null)}
+        onChatPress={(astro) => {
+          setSelectedAstrologerForModal(null);
+          handleChatPress(astro);
+        }}
+        onCallPress={(astro) => {
+          setSelectedAstrologerForModal(null);
+          handleCallPress(astro);
+        }}
+        strings={strings}
+      />
+
+      {/* Session Confirmation Popup Modal (Chat & Call) */}
+      <SessionConfirmationModal
+        visible={sessionConfirmModal.visible}
+        astrologer={sessionConfirmModal.astrologer}
+        mode={sessionConfirmModal.mode}
+        userBalance={balance}
+        onClose={() => setSessionConfirmModal({ visible: false, astrologer: null, mode: 'chat' })}
+        onConfirm={handleConfirmSession}
+        onRechargePress={() => {
+          setSessionConfirmModal({ visible: false, astrologer: null, mode: 'chat' });
+          if (onNavigateRecharge) onNavigateRecharge();
+        }}
+        onNavigateProfile={() => {
+          setSessionConfirmModal({ visible: false, astrologer: null, mode: 'chat' });
+          if (onNavigateProfile) onNavigateProfile();
+        }}
+        currentLanguage={currentLanguage}
+      />
+
+      {/* Active Agora Audio / Video Call Modal */}
+      <ActiveCallModal
+        visible={activeCallModal.visible}
+        astrologer={activeCallModal.astrologer}
+        initialCallType={activeCallModal.callType || 'audio'}
+        userBalance={balance}
+        onClose={() => setActiveCallModal({ visible: false, astrologer: null, callType: 'audio' })}
+      />
+
+      {/* Offline Astrologer Modal */}
+      <VedicPopupModal
+        visible={Boolean(offlineModalAstrologer)}
+        type="confirm"
+        title="Astrologer is Offline"
+        badgeText="Away from Sanctum"
+        message={`${offlineModalAstrologer?.name} is currently offline and not taking live consultations. Would you like to leave a priority consultation request? They will be notified immediately upon coming online.`}
+        confirmText="Leave Priority Request"
+        cancelText="Cancel"
+        onConfirm={handleSendOfflineRequest}
+        onCancel={() => setOfflineModalAstrologer(null)}
+      />
+
+      {/* Offline Request Success Modal */}
+      <VedicPopupModal
+        visible={Boolean(offlineSuccessMessage)}
+        type="info"
+        title="Request Submitted 🙏"
+        badgeText="Priority Queue"
+        message={offlineSuccessMessage || ''}
+        confirmText="Done"
+        onConfirm={() => setOfflineSuccessMessage(null)}
       />
     </View>
   );

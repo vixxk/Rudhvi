@@ -31,7 +31,7 @@ export const KundliHeader: React.FC<KundliHeaderProps> = ({ onBack, onHelp, onNo
       </View>
 
       <View style={styles.rightActionsRow}>
-        <NotificationBell onPress={onNotificationPress} hasUnread={true} />
+        <NotificationBell onPress={onNotificationPress} />
         <TouchableOpacity
           onPress={onHelp}
           style={[styles.helpCircle, { width: scaleWidth(26), height: scaleWidth(26), borderRadius: scaleWidth(13), marginLeft: scaleWidth(6) }]}

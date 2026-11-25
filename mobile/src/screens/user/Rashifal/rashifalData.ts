@@ -283,100 +283,38 @@ export function getDynamicDateTabs(): { key: string; label: string; date: Date }
 }
 
 /**
- * Canonical fallback predictions matching the user screenshots exactly for Cancer
+ * Maps raw backend API Daily Rashifal response to DailyPredictionData
  */
-export const CANCER_TODAY_MOCK: DailyPredictionData = {
-  zodiacId: 'cancer',
-  dateKey: 'today',
-  dateLabel: 'Today',
-  dateFormatted: '21 June - 22 July',
-  scores: {
-    finance: 66,
-    love: 59,
-    health: 48,
-    overall: 57,
-  },
-  luckyNumber: 4,
-  luckyColour: 'Milky',
-  tipOfTheDay:
-    'Focus on domestic harmony and clear communication within your home. Review your plans carefully before making any significant decisions.',
-  overview:
-    'Today, the Moon joins the Sun and Mercury in your fourth house, bringing focus to home and family matters. While there’s potential for domestic harmony, be mindful of communication, especially with Mercury moving backward. Your personal drive is highlighted with Mars in your first house.',
-  careerAndFinance:
-    'Your career may feel a bit unsettled as Mercury’s backward motion in your fourth house can cause minor delays or misunderstandings. Focus on clarifying existing projects rather than initiating new ones. The Sun’s presence here also brings attention to your domestic responsibilities impacting work.',
-  loveAndRelationship:
-    'Friendships might feel a little distant as your focus turns inward towards home. Reach out to close confidantes for support if needed, but prioritize your immediate circle. Home and family are central today, with the Moon and Sun in your fourth house encouraging emotional connection. However, Mercury’s backward path may lead to misinterpretations, so speak with clarity and listen attentively to loved ones. Mars in your first house adds a protective energy towards your family.',
-  health:
-    'Prioritize self-care by creating a calming atmosphere at home. Gentle exercise or meditation can help manage any heightened emotions. Your emotional well-being is closely linked to your home environment today. Pay attention to any feelings of restlessness or minor discomfort, as Mars in your first house can amplify physical sensations. Ensure you are getting adequate rest and nurturing your inner peace.',
-};
-
-/**
- * Deterministic generator for all signs and dynamic days
- */
-export function getDailyHoroscopeData(zodiacId: string, dayOffset = 0): DailyPredictionData {
-  if (zodiacId === 'cancer' && dayOffset === 0) {
-    return CANCER_TODAY_MOCK;
-  }
-
-  const sign = ZODIAC_SIGNS.find((s) => s.id === zodiacId) || ZODIAC_SIGNS[5]; // Default Cancer
+export function mapApiPredictionToData(
+  apiData: any,
+  signId: string,
+  dayOffset = 0,
+  signDateRange = ''
+): DailyPredictionData {
   const d = new Date(Date.now() + dayOffset * 86400000);
   const day = d.getDate();
   const month = d.toLocaleString('en-US', { month: 'short' });
   const dateKey = dayOffset === 0 ? 'today' : dayOffset === 1 ? 'tomorrow' : `day_${dayOffset}`;
   const dateLabel = dayOffset === 0 ? 'Today' : dayOffset === 1 ? 'Tomorrow' : `${day} ${month}`;
 
-  // Deterministic astrological seed
-  const signIndex = ZODIAC_SIGNS.findIndex((s) => s.id === zodiacId);
-  const seed = (day * 17 + (d.getMonth() + 1) * 31 + signIndex * 23 + dayOffset * 19) % 1000;
-
-  const financeScore = 55 + (seed % 35);
-  const loveScore = 50 + ((seed + 13) % 40);
-  const healthScore = 45 + ((seed + 27) % 42);
-  const overallScore = Math.round((financeScore * 0.35 + loveScore * 0.35 + healthScore * 0.3));
-
-  const luckyNumbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14, 21];
-  const luckyColors = [
-    'Milky',
-    'Saffron',
-    'Crimson',
-    'Pearl White',
-    'Emerald',
-    'Sun Gold',
-    'Ocean Blue',
-    'Coral Red',
-    'Rose Pink',
-    'Deep Amethyst',
-  ];
-
-  const luckyNum = luckyNumbers[(seed + signIndex) % luckyNumbers.length];
-  const luckyCol = luckyColors[(seed * 3 + signIndex) % luckyColors.length];
-
-  const tips = [
-    'Focus on domestic harmony and clear communication within your home. Review your plans carefully before making any significant decisions.',
-    'Channel your fiery resolve into creative breakthroughs today. A mindful morning prayer brings sustained clarity to your professional pursuits.',
-    'Patience in personal dialogues opens doors to deeper understanding. Honor your financial commitments and avoid impulsive expenses.',
-    'Spiritual reflection restores your inner peace. Trust the timing of the universe and celebrate small family blessings today.',
-    'Collaborate openly with colleagues; shared wisdom yields lasting success. Stay grounded and hydrated during afternoon transit shifts.',
-  ];
-
   return {
-    zodiacId: sign.id,
+    zodiacId: signId,
     dateKey,
     dateLabel,
-    dateFormatted: sign.dateRange,
+    dateFormatted: signDateRange,
     scores: {
-      finance: Math.min(95, Math.max(40, financeScore)),
-      love: Math.min(95, Math.max(40, loveScore)),
-      health: Math.min(95, Math.max(40, healthScore)),
-      overall: Math.min(95, Math.max(40, overallScore)),
+      finance: apiData?.scores?.finance ?? 0,
+      love: apiData?.scores?.love ?? 0,
+      health: apiData?.scores?.health ?? 0,
+      overall: apiData?.scores?.overall ?? 0,
     },
-    luckyNumber: luckyNum,
-    luckyColour: luckyCol,
-    tipOfTheDay: tips[seed % tips.length],
-    overview: `Today, the planetary alignments cast an auspicious light on ${sign.name} (${sign.sanskritName}). As ${sign.ruler} governs this transit window, prioritize emotional equilibrium and thoughtful decisions. Opportunities for harmony and constructive progress are heightened.`,
-    careerAndFinance: `In professional and financial realms, steady discipline is your greatest asset. Maintain meticulous documentation and align your efforts with high-integrity collaborators. Favorable planetary aspects encourage wise stewardship of your resources.`,
-    loveAndRelationship: `Venus and Mercury nurture compassionate understanding in your close circle. Transparent and heart-centered communication effortlessly dissolves subtle tensions. Cherish moments of togetherness and cultivate mutual appreciation.`,
-    health: `High vitality and serene focus are indicated today. Nourish your body with sattvic nutrition, mindful hydration, and gentle stretches or pranayama. Balanced rest rejuvenates your mental resilience.`,
+    luckyNumber: apiData?.luckyNumber ?? 0,
+    luckyColour: apiData?.luckyColor || apiData?.luckyColour || '',
+    tipOfTheDay: apiData?.tipOfTheDay || '',
+    overview: apiData?.overview || '',
+    careerAndFinance: apiData?.career || apiData?.careerAndFinance || '',
+    loveAndRelationship: apiData?.love || apiData?.loveAndRelationship || '',
+    health: apiData?.health || '',
   };
 }
 

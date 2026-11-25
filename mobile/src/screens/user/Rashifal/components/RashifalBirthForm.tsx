@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { AstrologyTranslationDictionary } from '../../../../i18n/astrologyTranslations';
+import { formatDateInput } from '../../../../utils/dateValidationUtils';
 
 interface RashifalBirthFormProps {
   strings: AstrologyTranslationDictionary;
@@ -113,7 +114,9 @@ export const RashifalBirthForm: React.FC<RashifalBirthFormProps> = ({
               placeholder={strings.dobPlaceholder}
               placeholderTextColor="#A0AAB8"
               value={dob}
-              onChangeText={onChangeDob}
+              onChangeText={(text) => onChangeDob(formatDateInput(text))}
+              keyboardType="number-pad"
+              maxLength={10}
             />
           </View>
         </View>

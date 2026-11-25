@@ -14,6 +14,7 @@ import PalmStepTracker from './components/PalmStepTracker';
 import PalmViewfinder from './components/PalmViewfinder';
 import ScanProgressCard from './components/ScanProgressCard';
 import BottomNavBar from '../UserDashboard/components/BottomNavBar';
+import PageExplanationModal from '../common/PageExplanationModal';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { useResponsive } from '../../../theme/useResponsive';
@@ -26,6 +27,7 @@ interface PalmReadingScreenProps {
   onNavigatePuja?: () => void;
   onNavigateShop?: () => void;
   onNavigateProfile?: () => void;
+  onNavigateNotifications?: () => void;
   currentLanguage?: string;
 }
 
@@ -36,6 +38,7 @@ export default function PalmReadingScreen({
   onNavigatePuja,
   onNavigateShop,
   onNavigateProfile,
+  onNavigateNotifications,
   currentLanguage = 'English',
 }: PalmReadingScreenProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
@@ -44,13 +47,10 @@ export default function PalmReadingScreen({
   const strings = useMemo(() => getTranslation(currentLanguage), [currentLanguage]);
 
   const [scanProgress, setScanProgress] = useState(76);
+  const [showHelpModal, setShowHelpModal] = useState(false);
 
   const handleHelpPress = () => {
-    Alert.alert(
-      'Palm Reading Guide',
-      'Position your left palm flat within the viewfinder under good lighting. Keep your hand steady until all three lines (Heart, Head, Life) are scanned.',
-      [{ text: strings.close }]
-    );
+    setShowHelpModal(true);
   };
 
   const handleUploadPhoto = () => {
@@ -95,6 +95,7 @@ export default function PalmReadingScreen({
       <PalmReadingHeader
         onBackPress={onBackPress || onNavigateHome}
         onHelpPress={handleHelpPress}
+        onNotificationPress={onNavigateNotifications}
       />
 
       <ScrollView
@@ -131,6 +132,39 @@ export default function PalmReadingScreen({
         activeTab="home"
         onTabPress={handleTabPress}
         bottomInset={insets.bottom}
+      />
+
+      {/* Vedic Palm Reading Explanation Modal */}
+      <PageExplanationModal
+        visible={showHelpModal}
+        onClose={() => setShowHelpModal(false)}
+        kicker="HASTAREKHA SHASTRA"
+        title="About Vedic Palmistry"
+        subtitle="Ancient Indian palm wisdom decoded by AI"
+        description="Hastarekha Shastra examines the lines, mounts, and signs on your palm to decode natural strengths, emotional tendencies, vitality, and life patterns."
+        points={[
+          {
+            icon: 'heart-outline',
+            title: 'Heart Line (Hriday Rekha)',
+            description: 'Reflects emotional equilibrium, relationships, empathy, and your emotional heart.',
+          },
+          {
+            icon: 'bulb-outline',
+            title: 'Head Line (Mastishk Rekha)',
+            description: 'Indicates wisdom, intellectual appetite, decision making, and clarity of mind.',
+          },
+          {
+            icon: 'shield-checkmark-outline',
+            title: 'Life Line (Jeevan Rekha)',
+            description: 'Represents vitality, core energy reserves, overall health, and stability.',
+          },
+          {
+            icon: 'camera-outline',
+            title: 'Scanning Best Practices',
+            description: 'Ensure well-lit environment, keep your left hand open and steady inside the scanner grid.',
+          },
+        ]}
+        buttonText="Understand & Continue"
       />
     </View>
   );

@@ -4,6 +4,7 @@ import {
   Text,
   FlatList,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   StyleSheet,
   StatusBar,
@@ -69,6 +70,29 @@ export default function AiAstrologyChatScreen({
   const [isClearModalVisible, setIsClearModalVisible] = useState(false);
   const [isInfoModalVisible, setIsInfoModalVisible] = useState(false);
   const [isUnlockedModalVisible, setIsUnlockedModalVisible] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => {
+        setKeyboardHeight(e.endCoordinates.height);
+        setTimeout(() => {
+          flatListRef.current?.scrollToEnd({ animated: true });
+        }, 100);
+      }
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => {
+        setKeyboardHeight(0);
+      }
+    );
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const isPaused = !isUnlocked && remainingSeconds <= 0;
 
@@ -253,7 +277,7 @@ export default function AiAstrologyChatScreen({
 
       {/* Chat Messages */}
       <KeyboardAvoidingView
-        style={styles.chatArea}
+        style={[styles.chatArea, { paddingBottom: Platform.OS === 'android' ? keyboardHeight : 0 }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <FlatList

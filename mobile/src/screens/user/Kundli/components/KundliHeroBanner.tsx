@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, Image } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { AstrologyTranslationDictionary } from '../../../../i18n/astrologyTranslations';
 
@@ -8,16 +9,28 @@ interface KundliHeroBannerProps {
 }
 
 export const KundliHeroBanner: React.FC<KundliHeroBannerProps> = ({ strings }) => {
-  const { scaleWidth, scaleHeight, scaleFont } = useResponsive();
+  const { scaleWidth, scaleHeight, scaleFont, contentWidth } = useResponsive();
+  const bannerHeight = Math.round(contentWidth * 0.46);
 
   return (
-    <View style={[styles.cardContainer, { borderRadius: scaleWidth(16), height: scaleHeight(170) }]}>
+    <View style={[styles.cardContainer, { borderRadius: scaleWidth(16), height: bannerHeight }]}>
       <Image
         source={require('../../../../../assets/dashboard/kundli.jpg')}
-        style={styles.backgroundImage}
-        resizeMode="cover"
+        style={styles.squareImage}
+        resizeMode="contain"
       />
-      <View style={styles.gradientOverlay}>
+      <LinearGradient
+        colors={[
+          '#FFF9EE',
+          '#FFF9EE',
+          'rgba(255, 249, 238, 0.85)',
+          'rgba(255, 249, 238, 0)',
+        ]}
+        locations={[0, 0.48, 0.62, 0.82]}
+        start={{ x: 0, y: 0.5 }}
+        end={{ x: 1, y: 0.5 }}
+        style={[styles.gradientOverlay, { paddingHorizontal: scaleWidth(16) }]}
+      >
         <View style={styles.textContainer}>
           <Text style={[styles.heroTag, { fontSize: scaleFont(11) }]}>
             {strings.kundliHeroTag}
@@ -29,7 +42,7 @@ export const KundliHeroBanner: React.FC<KundliHeroBannerProps> = ({ strings }) =
             {strings.kundliSubtitle}
           </Text>
         </View>
-      </View>
+      </LinearGradient>
     </View>
   );
 };
@@ -37,7 +50,7 @@ export const KundliHeroBanner: React.FC<KundliHeroBannerProps> = ({ strings }) =
 const styles = StyleSheet.create({
   cardContainer: {
     overflow: 'hidden',
-    backgroundColor: '#FFF7E6',
+    backgroundColor: '#FFF9EE',
     borderWidth: 1,
     borderColor: '#F3E5C8',
     position: 'relative',
@@ -47,19 +60,17 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 3 },
   },
-  backgroundImage: {
+  squareImage: {
     position: 'absolute',
     right: 0,
     top: 0,
-    width: '58%',
     height: '100%',
+    aspectRatio: 1,
   },
   gradientOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(255, 252, 245, 0.88)',
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
   },
   textContainer: {
     width: '64%',

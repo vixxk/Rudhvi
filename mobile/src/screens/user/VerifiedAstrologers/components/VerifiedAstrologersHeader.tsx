@@ -22,7 +22,7 @@ export default function VerifiedAstrologersHeader({
   onNotificationPress,
   onSearchPress,
   walletBalance = 0,
-  unreadCount = 1,
+  unreadCount = 0,
 }: VerifiedAstrologersHeaderProps): React.JSX.Element {
   const { scaleFont, scaleWidth } = useResponsive();
 

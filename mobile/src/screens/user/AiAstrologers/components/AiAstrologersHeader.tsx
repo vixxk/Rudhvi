@@ -22,7 +22,7 @@ export default function AiAstrologersHeader({
   onNotificationPress,
   onSearchPress,
   walletBalance = 0,
-  unreadCount = 1,
+  unreadCount = 0,
 }: AiAstrologersHeaderProps): React.JSX.Element {
   const { scaleFont, scaleWidth } = useResponsive();
 

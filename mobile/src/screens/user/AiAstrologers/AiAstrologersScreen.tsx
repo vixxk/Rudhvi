@@ -21,6 +21,7 @@ import PriceTypeFilter, { PriceFilterType } from './components/PriceTypeFilter';
 import AiAstrologerCard from './components/AiAstrologerCard';
 import SortModal from '../VerifiedAstrologers/components/SortModal';
 import BottomNavBar from '../UserDashboard/components/BottomNavBar';
+import VoiceSearchModal from '../UserDashboard/components/VoiceSearchModal';
 import { Astrologer } from '../../../types/astrologer';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
@@ -65,6 +66,7 @@ export default function AiAstrologersScreen({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchVisible, setIsSearchVisible] = useState(false);
+  const [isVoiceModalVisible, setIsVoiceModalVisible] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [selectedPriceType, setSelectedPriceType] = useState<PriceFilterType>('all');
   const [selectedSort, setSelectedSort] = useState('rating');
@@ -259,6 +261,15 @@ export default function AiAstrologersScreen({
                     <Ionicons name="close-circle" size={scaleFont(17)} color="#8E8E93" />
                   </TouchableOpacity>
                 )}
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => setIsVoiceModalVisible(true)}
+                  style={{ padding: 4, marginLeft: 6 }}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityLabel="Voice Search"
+                >
+                  <Ionicons name="mic" size={scaleFont(18)} color={colors.primary} />
+                </TouchableOpacity>
               </View>
             )}
 
@@ -333,6 +344,14 @@ export default function AiAstrologersScreen({
         activeTab="ai_astrologer"
         onTabPress={handleTabPress}
         bottomInset={insets.bottom}
+      />
+
+      {/* Voice Search Interactive Modal with STT & Auto-Search */}
+      <VoiceSearchModal
+        visible={isVoiceModalVisible}
+        onClose={() => setIsVoiceModalVisible(false)}
+        onSelectQuery={(q) => setSearchQuery(q)}
+        currentLanguage={currentLanguage}
       />
     </View>
   );

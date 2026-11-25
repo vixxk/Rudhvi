@@ -12,42 +12,72 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsive } from '../../../theme/useResponsive';
+import { useAuth } from '../../../context/AuthContext';
 import { getAstrologyTranslation } from '../../../i18n/astrologyTranslations';
 import { generateKundliApi } from '../../../api/apiClient';
 
 import { KundliHeader } from './components/KundliHeader';
 import { KundliHeroBanner } from './components/KundliHeroBanner';
 import { KundliBirthForm } from './components/KundliBirthForm';
+import PageExplanationModal from '../common/PageExplanationModal';
+import DivineConfirmModal from '../common/DivineConfirmModal';
+import { isValidDateOfBirth } from '../../../utils/dateValidationUtils';
 
 interface KundliScreenProps {
   onBackPress: () => void;
+  onNavigateNotifications?: () => void;
+  onNotificationPress?: () => void;
   currentLanguage?: string;
 }
 
 export default function KundliScreen({
   onBackPress,
+  onNavigateNotifications,
+  onNotificationPress,
   currentLanguage = 'English',
 }: KundliScreenProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
 
   const strings = useMemo(() => getAstrologyTranslation(currentLanguage), [currentLanguage]);
+  const { user } = useAuth();
 
-  // Form State
-  const [name, setName] = useState('');
-  const [dob, setDob] = useState('');
-  const [birthTime, setBirthTime] = useState('');
-  const [birthPeriod, setBirthPeriod] = useState<'AM' | 'PM'>('AM');
-  const [city, setCity] = useState('');
-  const [district, setDistrict] = useState('');
-  const [state, setState] = useState('');
-  const [pincode, setPincode] = useState('');
-  const [country, setCountry] = useState('India');
+  // Form State initialized with user profile & birth details
+  const [name, setName] = useState(user?.fullName || '');
+  const [dob, setDob] = useState(user?.dateOfBirth || '');
+  const [birthTime, setBirthTime] = useState(user?.birthTime || '');
+  const [birthPeriod, setBirthPeriod] = useState<'AM' | 'PM'>(user?.birthPeriod || 'AM');
+  const [city, setCity] = useState(user?.birthPlace?.city || '');
+  const [district, setDistrict] = useState(user?.birthPlace?.district || '');
+  const [state, setState] = useState(user?.birthPlace?.state || '');
+  const [pincode, setPincode] = useState(user?.birthPlace?.pincode || '');
+  const [country, setCountry] = useState(user?.birthPlace?.country || 'India');
+
+  // Keep form synced with user profile
+  useEffect(() => {
+    if (user) {
+      if (user.fullName && !name) setName(user.fullName);
+      if (user.dateOfBirth && !dob) setDob(user.dateOfBirth);
+      if (user.birthTime && !birthTime) setBirthTime(user.birthTime);
+      if (user.birthPeriod) setBirthPeriod(user.birthPeriod);
+      if (user.birthPlace?.city && !city) setCity(user.birthPlace.city);
+      if (user.birthPlace?.district && !district) setDistrict(user.birthPlace.district);
+      if (user.birthPlace?.state && !state) setState(user.birthPlace.state);
+      if (user.birthPlace?.pincode && !pincode) setPincode(user.birthPlace.pincode);
+      if (user.birthPlace?.country) setCountry(user.birthPlace.country);
+    }
+  }, [user]);
 
   // Submission & Result Modal
   const [isLoading, setIsLoading] = useState(false);
   const [generatedChart, setGeneratedChart] = useState<any | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [showHelpModal, setShowHelpModal] = useState(false);
+  const [validationModal, setValidationModal] = useState<{ visible: boolean; title: string; message: string }>({
+    visible: false,
+    title: '',
+    message: '',
+  });
 
   // Hardware Back button handling on mobile
   useEffect(() => {
@@ -66,11 +96,20 @@ export default function KundliScreen({
 
   const handleSubmit = async () => {
     if (!name.trim()) {
-      Alert.alert('Name Required', 'Please enter your full name.');
+      setValidationModal({
+        visible: true,
+        title: 'Full Name Required',
+        message: 'Please enter your full name to generate your personalized Vedic Kundli.',
+      });
       return;
     }
-    if (!dob.trim()) {
-      Alert.alert('Date of Birth Required', 'Please enter your date of birth (DD / MM / YYYY).');
+    const dobVal = isValidDateOfBirth(dob);
+    if (!dobVal.isValid) {
+      setValidationModal({
+        visible: true,
+        title: strings.dobLabel || 'Date of Birth Invalid',
+        message: dobVal.error || 'Please enter a valid Date of Birth (DD / MM / YYYY).',
+      });
       return;
     }
 
@@ -132,7 +171,8 @@ export default function KundliScreen({
       {/* Top Header */}
       <KundliHeader
         onBack={onBackPress}
-        onHelp={() => Alert.alert('Kundli Guidance', 'Kundli is your Vedic birth horoscope calculated according to your date, time and place of birth.')}
+        onHelp={() => setShowHelpModal(true)}
+        onNotificationPress={onNotificationPress || onNavigateNotifications}
       />
 
       <ScrollView
@@ -228,6 +268,52 @@ export default function KundliScreen({
           </View>
         </View>
       </Modal>
+
+      {/* Kundli Vedic Explanation Modal */}
+      <PageExplanationModal
+        visible={showHelpModal}
+        onClose={() => setShowHelpModal(false)}
+        title="Vedic Kundli (Janmapatri)"
+        kicker="ANCIENT CELESTIAL BLUEPRINT"
+        subtitle="Understanding your cosmic map and planetary influences"
+        description="A Kundli is a sacred snapshot of the heavens calculated at your exact moment of birth. It maps the celestial positions of the 9 Grahas across 12 houses and 27 Nakshatras."
+        points={[
+          {
+            icon: 'compass-outline',
+            title: 'Lagna (Ascendant) & Rashi',
+            description: 'Identifies your rising sign, physical constitution, mindset, and Moon sign emotional core.',
+          },
+          {
+            icon: 'grid-outline',
+            title: '12 Sacred Houses (Bhavas)',
+            description: 'Encompasses all aspects of life: Wealth, Family, Intellect, Health, Marriage, Career, and Spiritual Liberation.',
+          },
+          {
+            icon: 'time-outline',
+            title: 'Vimshottari Dasha Periods',
+            description: 'Chronicles planetary timing cycles, revealing peak opportunities and cautionary phases in life.',
+          },
+          {
+            icon: 'shield-checkmark-outline',
+            title: 'Doshas & Remedial Guidance',
+            description: 'Analyzes planetary yogas and doshas (like Manglik or Kaal Sarp) with time-tested Vedic remedies and mantras.',
+          },
+        ]}
+      />
+
+      {/* Input Validation Feedback Modal */}
+      <DivineConfirmModal
+        visible={validationModal.visible}
+        onClose={() => setValidationModal((prev) => ({ ...prev, visible: false }))}
+        onConfirm={() => setValidationModal((prev) => ({ ...prev, visible: false }))}
+        title={validationModal.title}
+        message={validationModal.message}
+        iconName="alert-circle-outline"
+        iconColor="#B45309"
+        iconBg="#FEF3C7"
+        singleButton
+        confirmText="Understood"
+      />
     </View>
   );
 }

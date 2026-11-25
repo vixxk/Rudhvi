@@ -1,8 +1,10 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { typography } from '../../../../theme/typography';
+import { colors } from '../../../../theme/colors';
 import { DailyPredictionData, ZodiacSign } from '../rashifalData';
 
 interface RashifalScoreMatrixProps {
@@ -17,6 +19,20 @@ interface RashifalScoreMatrixProps {
     luckyColourLabel?: string;
   };
 }
+
+const getLuckyColorHex = (colour: string): string => {
+  const c = (colour || '').toLowerCase().trim();
+  if (c.includes('gold') || c.includes('yellow')) return '#F59E0B';
+  if (c.includes('crimson') || c.includes('red')) return '#EF4444';
+  if (c.includes('saffron') || c.includes('orange')) return '#F97316';
+  if (c.includes('emerald') || c.includes('green')) return '#10B981';
+  if (c.includes('blue')) return '#3B82F6';
+  if (c.includes('milky') || c.includes('pearl') || c.includes('white')) return '#E2E8F0';
+  if (c.includes('pink') || c.includes('rose')) return '#EC4899';
+  if (c.includes('amethyst') || c.includes('purple')) return '#8B5CF6';
+  if (c.includes('coral')) return '#FB7185';
+  return '#D99426';
+};
 
 export const RashifalScoreMatrix: React.FC<RashifalScoreMatrixProps> = ({
   prediction,
@@ -33,210 +49,232 @@ export const RashifalScoreMatrix: React.FC<RashifalScoreMatrixProps> = ({
   const barHeight = scaleHeight(28);
   const barRadius = scaleWidth(12);
   const verticalBarHeight = scaleHeight(146);
-  const verticalBarWidth = scaleWidth(56);
-  const statCardWidth = scaleWidth(68);
-  const statCardHeight = scaleHeight(58);
+  const verticalBarWidth = scaleWidth(62);
+
+  const cleanColorHex = getLuckyColorHex(prediction.luckyColour);
 
   return (
-    <View style={[styles.matrixContainer, { paddingHorizontal: horizontalPadding }]}>
-      {/* Column 1: 3 Horizontal Progress Bars */}
-      <View style={styles.horizontalBarsColumn}>
-        {/* Finance Bar */}
-        <View style={styles.barItem}>
-          <View
-            style={[
-              styles.barTrack,
-              { height: barHeight, borderRadius: barRadius },
-            ]}
-          >
-            <View style={[styles.barFillContainer, { width: `${financeScore}%` }]}>
-              <LinearGradient
-                colors={sign.theme.gradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={[styles.barFillGradient, { borderRadius: barRadius }]}
-              >
-                <Text style={[styles.scoreInsideText, { fontSize: scaleFont(12) }]}>
-                  {financeScore}%
-                </Text>
-              </LinearGradient>
+    <View style={[styles.container, { paddingHorizontal: horizontalPadding }]}>
+      {/* Row 1: Scores (Horizontal Category Bars + Vertical Overall Meter) */}
+      <View style={styles.scoresRow}>
+        {/* Left: 3 Horizontal Progress Bars */}
+        <View style={styles.horizontalBarsColumn}>
+          {/* Finance Bar */}
+          <View style={styles.barItem}>
+            <View
+              style={[
+                styles.barTrack,
+                { height: barHeight, borderRadius: barRadius },
+              ]}
+            >
+              <View style={[styles.barFillContainer, { width: `${financeScore}%` }]}>
+                <LinearGradient
+                  colors={sign.theme.gradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[styles.barFillGradient, { borderRadius: barRadius }]}
+                >
+                  <Text style={[styles.scoreInsideText, { fontSize: scaleFont(12) }]}>
+                    {financeScore}%
+                  </Text>
+                </LinearGradient>
+              </View>
             </View>
+            <Text style={[styles.barLabel, { fontSize: scaleFont(12), marginTop: scaleHeight(3) }]}>
+              {strings?.finance || 'Finance'}
+            </Text>
           </View>
-          <Text style={[styles.barLabel, { fontSize: scaleFont(12.5), marginTop: scaleHeight(4) }]}>
-            {strings?.finance || 'Finance'}
-          </Text>
+
+          {/* Love Bar */}
+          <View style={[styles.barItem, { marginTop: scaleHeight(8) }]}>
+            <View
+              style={[
+                styles.barTrack,
+                { height: barHeight, borderRadius: barRadius },
+              ]}
+            >
+              <View style={[styles.barFillContainer, { width: `${loveScore}%` }]}>
+                <LinearGradient
+                  colors={sign.theme.gradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[styles.barFillGradient, { borderRadius: barRadius }]}
+                >
+                  <Text style={[styles.scoreInsideText, { fontSize: scaleFont(12) }]}>
+                    {loveScore}%
+                  </Text>
+                </LinearGradient>
+              </View>
+            </View>
+            <Text style={[styles.barLabel, { fontSize: scaleFont(12), marginTop: scaleHeight(3) }]}>
+              {strings?.love || 'Love'}
+            </Text>
+          </View>
+
+          {/* Health Bar */}
+          <View style={[styles.barItem, { marginTop: scaleHeight(8) }]}>
+            <View
+              style={[
+                styles.barTrack,
+                { height: barHeight, borderRadius: barRadius },
+              ]}
+            >
+              <View style={[styles.barFillContainer, { width: `${healthScore}%` }]}>
+                <LinearGradient
+                  colors={sign.theme.gradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[styles.barFillGradient, { borderRadius: barRadius }]}
+                >
+                  <Text style={[styles.scoreInsideText, { fontSize: scaleFont(12) }]}>
+                    {healthScore}%
+                  </Text>
+                </LinearGradient>
+              </View>
+            </View>
+            <Text style={[styles.barLabel, { fontSize: scaleFont(12), marginTop: scaleHeight(3) }]}>
+              {strings?.health || 'Health'}
+            </Text>
+          </View>
         </View>
 
-        {/* Love Bar */}
-        <View style={[styles.barItem, { marginTop: scaleHeight(10) }]}>
+        {/* Right: Vertical Overall Meter */}
+        <View style={[styles.verticalBarColumn, { marginLeft: scaleWidth(12) }]}>
           <View
             style={[
-              styles.barTrack,
-              { height: barHeight, borderRadius: barRadius },
+              styles.verticalBarTrack,
+              {
+                width: verticalBarWidth,
+                height: verticalBarHeight,
+                borderRadius: scaleWidth(14),
+              },
             ]}
           >
-            <View style={[styles.barFillContainer, { width: `${loveScore}%` }]}>
+            <View
+              style={[
+                styles.verticalBarFillContainer,
+                {
+                  height: `${overallScore}%`,
+                  borderBottomLeftRadius: scaleWidth(14),
+                  borderBottomRightRadius: scaleWidth(14),
+                  borderTopLeftRadius: overallScore >= 95 ? scaleWidth(14) : 0,
+                  borderTopRightRadius: overallScore >= 95 ? scaleWidth(14) : 0,
+                },
+              ]}
+            >
               <LinearGradient
                 colors={sign.theme.gradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={[styles.barFillGradient, { borderRadius: barRadius }]}
+                start={{ x: 0, y: 1 }}
+                end={{ x: 0, y: 0 }}
+                style={styles.verticalFillGradient}
               >
-                <Text style={[styles.scoreInsideText, { fontSize: scaleFont(12) }]}>
-                  {loveScore}%
+                <Text
+                  style={[
+                    styles.scoreInsideText,
+                    { fontSize: scaleFont(13), marginTop: scaleHeight(8) },
+                  ]}
+                >
+                  {overallScore}%
                 </Text>
               </LinearGradient>
             </View>
           </View>
-          <Text style={[styles.barLabel, { fontSize: scaleFont(12.5), marginTop: scaleHeight(4) }]}>
-            {strings?.love || 'Love'}
-          </Text>
-        </View>
-
-        {/* Health Bar */}
-        <View style={[styles.barItem, { marginTop: scaleHeight(10) }]}>
-          <View
+          <Text
             style={[
-              styles.barTrack,
-              { height: barHeight, borderRadius: barRadius },
+              styles.barLabel,
+              { fontSize: scaleFont(12), marginTop: scaleHeight(5), textAlign: 'center' },
             ]}
           >
-            <View style={[styles.barFillContainer, { width: `${healthScore}%` }]}>
-              <LinearGradient
-                colors={sign.theme.gradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={[styles.barFillGradient, { borderRadius: barRadius }]}
-              >
-                <Text style={[styles.scoreInsideText, { fontSize: scaleFont(12) }]}>
-                  {healthScore}%
-                </Text>
-              </LinearGradient>
-            </View>
-          </View>
-          <Text style={[styles.barLabel, { fontSize: scaleFont(12.5), marginTop: scaleHeight(4) }]}>
-            {strings?.health || 'Health'}
+            {strings?.overall || 'Overall'}
           </Text>
         </View>
       </View>
 
-      {/* Column 2: Vertical Overall Bar */}
-      <View style={styles.verticalBarColumn}>
+      {/* Row 2: Auspicious Daily Cards (Lucky Number & Lucky Colour with generous space) */}
+      <View style={[styles.luckyStatsRow, { marginTop: scaleHeight(12) }]}>
+        {/* Lucky Number Card */}
         <View
           style={[
-            styles.verticalBarTrack,
+            styles.luckyCard,
             {
-              width: verticalBarWidth,
-              height: verticalBarHeight,
+              paddingHorizontal: scaleWidth(14),
+              paddingVertical: scaleHeight(11),
               borderRadius: scaleWidth(14),
             },
           ]}
         >
-          <View
-            style={[
-              styles.verticalBarFillContainer,
-              {
-                height: `${overallScore}%`,
-                borderBottomLeftRadius: scaleWidth(14),
-                borderBottomRightRadius: scaleWidth(14),
-                borderTopLeftRadius: overallScore >= 95 ? scaleWidth(14) : 0,
-                borderTopRightRadius: overallScore >= 95 ? scaleWidth(14) : 0,
-              },
-            ]}
-          >
-            <LinearGradient
-              colors={sign.theme.gradient}
-              start={{ x: 0, y: 1 }}
-              end={{ x: 0, y: 0 }}
-              style={styles.verticalFillGradient}
-            >
-              <Text
-                style={[
-                  styles.scoreInsideText,
-                  { fontSize: scaleFont(13), marginTop: scaleHeight(8) },
-                ]}
-              >
-                {overallScore}%
-              </Text>
-            </LinearGradient>
+          <View style={styles.cardHeaderRow}>
+            <View style={[styles.cardIconCircle, { width: scaleWidth(24), height: scaleWidth(24), borderRadius: scaleWidth(12) }]}>
+              <Ionicons name="sparkles" size={scaleFont(12)} color="#D99426" />
+            </View>
+            <Text style={[styles.cardHeaderLabel, { fontSize: scaleFont(11.5), marginLeft: scaleWidth(6) }]}>
+              {strings?.luckyNumberLabel?.replace('\n', ' ') || 'Lucky Number'}
+            </Text>
           </View>
-        </View>
-        <Text
-          style={[
-            styles.barLabel,
-            { fontSize: scaleFont(12.5), marginTop: scaleHeight(6), textAlign: 'center' },
-          ]}
-        >
-          {strings?.overall || 'Overall'}
-        </Text>
-      </View>
 
-      {/* Column 3: Two Stat Boxes (Lucky Number & Lucky Colour) */}
-      <View style={styles.statCardsColumn}>
-        {/* Lucky Number */}
-        <View style={styles.statItem}>
-          <View
-            style={[
-              styles.statCardBox,
-              {
-                width: statCardWidth,
-                height: statCardHeight,
-                borderRadius: scaleWidth(12),
-              },
-            ]}
-          >
+          <View style={[styles.cardValueRow, { marginTop: scaleHeight(6) }]}>
             <Text
               style={[
-                styles.luckyNumberValue,
+                styles.luckyNumberBig,
                 {
-                  fontSize: scaleFont(24),
+                  fontSize: scaleFont(26),
                   fontFamily: typography.serifBold || 'serif',
                 },
               ]}
             >
               {prediction.luckyNumber}
             </Text>
+            <Text style={[styles.subValueTag, { fontSize: scaleFont(10.5), marginLeft: scaleWidth(6) }]}>
+              Shubh Ank
+            </Text>
           </View>
-          <Text
-            style={[
-              styles.statLabel,
-              { fontSize: scaleFont(11.5), marginTop: scaleHeight(4) },
-            ]}
-          >
-            {strings?.luckyNumberLabel || 'Lucky\nNumber'}
-          </Text>
         </View>
 
-        {/* Lucky Colour */}
-        <View style={[styles.statItem, { marginTop: scaleHeight(8) }]}>
-          <View
-            style={[
-              styles.statCardBox,
-              {
-                width: statCardWidth,
-                height: statCardHeight,
-                borderRadius: scaleWidth(12),
-              },
-            ]}
-          >
-            <Text
-              numberOfLines={1}
+        {/* Lucky Colour Card - Full generous width & clear color presentation */}
+        <View
+          style={[
+            styles.luckyCard,
+            {
+              paddingHorizontal: scaleWidth(14),
+              paddingVertical: scaleHeight(11),
+              borderRadius: scaleWidth(14),
+            },
+          ]}
+        >
+          <View style={styles.cardHeaderRow}>
+            <View style={[styles.cardIconCircle, { width: scaleWidth(24), height: scaleWidth(24), borderRadius: scaleWidth(12) }]}>
+              <Ionicons name="color-palette" size={scaleFont(12)} color={colors.primary} />
+            </View>
+            <Text style={[styles.cardHeaderLabel, { fontSize: scaleFont(11.5), marginLeft: scaleWidth(6) }]}>
+              {strings?.luckyColourLabel?.replace('\n', ' ') || 'Lucky Colour'}
+            </Text>
+          </View>
+
+          <View style={[styles.colorContentRow, { marginTop: scaleHeight(6) }]}>
+            <View
               style={[
-                styles.luckyColorValue,
-                { fontSize: scaleFont(14), fontWeight: '700' },
+                styles.colorDot,
+                {
+                  backgroundColor: cleanColorHex,
+                  width: scaleWidth(18),
+                  height: scaleWidth(18),
+                  borderRadius: scaleWidth(9),
+                },
               ]}
+            />
+            <Text
+              style={[
+                styles.luckyColorName,
+                {
+                  fontSize: scaleFont(14.5),
+                  marginLeft: scaleWidth(8),
+                },
+              ]}
+              numberOfLines={2}
             >
               {prediction.luckyColour}
             </Text>
           </View>
-          <Text
-            style={[
-              styles.statLabel,
-              { fontSize: scaleFont(11.5), marginTop: scaleHeight(4) },
-            ]}
-          >
-            {strings?.luckyColourLabel || 'Lucky\nColour'}
-          </Text>
         </View>
       </View>
     </View>
@@ -244,15 +282,16 @@ export const RashifalScoreMatrix: React.FC<RashifalScoreMatrixProps> = ({
 };
 
 const styles = StyleSheet.create({
-  matrixContainer: {
+  container: {
+    marginVertical: 8,
+  },
+  scoresRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    marginVertical: 8,
   },
   horizontalBarsColumn: {
-    flex: 1.35,
-    marginRight: 10,
+    flex: 1,
   },
   barItem: {
     width: '100%',
@@ -280,11 +319,10 @@ const styles = StyleSheet.create({
   },
   barLabel: {
     color: '#475569',
-    fontWeight: '500',
+    fontFamily: typography.sansMedium,
   },
   verticalBarColumn: {
     alignItems: 'center',
-    marginRight: 10,
   },
   verticalBarTrack: {
     backgroundColor: '#FFFFFF',
@@ -303,38 +341,61 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'flex-start',
   },
-  statCardsColumn: {
-    alignItems: 'center',
+  luckyStatsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'stretch',
   },
-  statItem: {
-    alignItems: 'center',
-  },
-  statCardBox: {
-    backgroundColor: '#FAFAFA',
+  luckyCard: {
+    width: '48.5%',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#EFE7DA',
+    shadowColor: '#800000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 2,
+    justifyContent: 'center',
+  },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  cardIconCircle: {
+    backgroundColor: '#FFF7E8',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 4,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 2,
-    elevation: 1,
   },
-  luckyNumberValue: {
-    color: '#0F172A',
-    fontWeight: '800',
-  },
-  luckyColorValue: {
-    color: '#0F172A',
-    textAlign: 'center',
-  },
-  statLabel: {
+  cardHeaderLabel: {
+    fontFamily: typography.sansMedium,
     color: '#64748B',
-    fontWeight: '500',
-    textAlign: 'center',
-    lineHeight: 15,
+  },
+  cardValueRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+  },
+  luckyNumberBig: {
+    color: '#800000',
+    fontWeight: '800',
+    lineHeight: 30,
+  },
+  subValueTag: {
+    fontFamily: typography.sansRegular,
+    color: '#94A3B8',
+  },
+  colorContentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  colorDot: {
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+  },
+  luckyColorName: {
+    flex: 1,
+    fontFamily: typography.sansBold,
+    color: '#0F172A',
+    fontWeight: '700',
   },
 });
-

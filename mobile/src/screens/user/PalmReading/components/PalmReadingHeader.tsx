@@ -42,7 +42,7 @@ export default function PalmReadingHeader({
 
       {/* Right Actions: Notification Bell & Help */}
       <View style={styles.rightActionsRow}>
-        <NotificationBell onPress={onNotificationPress} hasUnread={true} />
+        <NotificationBell onPress={onNotificationPress} />
         <TouchableOpacity
           activeOpacity={0.7}
           onPress={onHelpPress}

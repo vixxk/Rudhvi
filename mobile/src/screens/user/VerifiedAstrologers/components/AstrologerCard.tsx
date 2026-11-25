@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Astrologer } from '../../../../types/astrologer';
@@ -6,6 +6,7 @@ import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { TranslationDictionary } from '../../../../i18n/translations';
+import { resolveAstrologerAvatar } from '../../../../utils/astrologerImageUtils';
 
 interface AstrologerCardProps {
   astrologer: Astrologer;
@@ -23,13 +24,11 @@ export default function AstrologerCard({
   strings,
 }: AstrologerCardProps): React.JSX.Element {
   const { scaleFont, scaleWidth } = useResponsive();
+  const [imageError, setImageError] = useState(false);
 
-  const avatarSource =
-    typeof astrologer.avatarUrl === 'number'
-      ? astrologer.avatarUrl
-      : astrologer.avatarUrl && !astrologer.avatarUrl.startsWith('http')
-      ? require('../../../../../assets/astrologers/verified_acharya.jpg')
-      : { uri: astrologer.avatarUrl };
+  const avatarSource = imageError
+    ? require('../../../../../assets/astrologers/verified_acharya.jpg')
+    : resolveAstrologerAvatar(astrologer.avatarUrl, astrologer.name);
 
   return (
     <TouchableOpacity
@@ -41,15 +40,23 @@ export default function AstrologerCard({
       <View style={styles.avatarWrapper}>
         <Image
           source={avatarSource}
+          onError={() => setImageError(true)}
           style={[styles.avatar, { width: scaleWidth(76), height: scaleWidth(76) }]}
           resizeMode="cover"
         />
 
-        {astrologer.isOnline && (
+        {astrologer.isOnline ? (
           <View style={styles.onlinePill}>
             <View style={styles.onlineDot} />
             <Text style={[styles.onlineText, { fontSize: scaleFont(9.5) }]}>
-              {strings.online}
+              {strings.online || 'Online'}
+            </Text>
+          </View>
+        ) : (
+          <View style={[styles.onlinePill, { backgroundColor: '#F3F4F6', borderColor: '#E5E7EB' }]}>
+            <View style={[styles.onlineDot, { backgroundColor: '#9CA3AF' }]} />
+            <Text style={[styles.onlineText, { fontSize: scaleFont(9.5), color: '#6B7280' }]}>
+              {strings.offline || 'Offline'}
             </Text>
           </View>
         )}

@@ -8,8 +8,11 @@ import {
   Modal,
   ActivityIndicator,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { AstrologyTranslationDictionary } from '../../../../i18n/astrologyTranslations';
+import VedicTimePickerModal from '../../common/VedicTimePickerModal';
+import { formatDateInput } from '../../../../utils/dateValidationUtils';
 
 interface KundliBirthFormProps {
   strings: AstrologyTranslationDictionary;
@@ -67,8 +70,26 @@ export const KundliBirthForm: React.FC<KundliBirthFormProps> = ({
   isLoading = false,
 }) => {
   const { scaleWidth, scaleHeight, scaleFont } = useResponsive();
-
   const [activeModal, setActiveModal] = useState<'period' | 'state' | 'country' | null>(null);
+  const [showTimePicker, setShowTimePicker] = useState(false);
+
+  const formatTimeInput = (text: string): string => {
+    const digits = text.replace(/\D/g, '').slice(0, 4);
+    if (digits.length === 0) return '';
+    if (digits.length <= 2) {
+      const h = parseInt(digits, 10);
+      if (h > 12) return '12';
+      return digits;
+    }
+    let h = parseInt(digits.slice(0, 2), 10);
+    if (h > 12) h = 12;
+    if (h === 0) h = 12;
+    const hStr = h < 10 ? `0${h}` : `${h}`;
+    let m = parseInt(digits.slice(2), 10);
+    if (m > 59) m = 59;
+    const mStr = digits.length === 4 ? (m < 10 ? `0${m}` : `${m}`) : digits.slice(2);
+    return `${hStr}:${mStr}`;
+  };
 
   return (
     <View style={styles.container}>
@@ -118,7 +139,9 @@ export const KundliBirthForm: React.FC<KundliBirthFormProps> = ({
             placeholder={strings.dobPlaceholder}
             placeholderTextColor="#A0AAB8"
             value={dob}
-            onChangeText={onChangeDob}
+            onChangeText={(text) => onChangeDob(formatDateInput(text))}
+            keyboardType="number-pad"
+            maxLength={10}
           />
         </View>
 
@@ -133,23 +156,65 @@ export const KundliBirthForm: React.FC<KundliBirthFormProps> = ({
             </Text>
           </View>
           <View style={styles.splitRow}>
-            <TextInput
-              style={[styles.input, styles.splitInputLeft, { height: scaleHeight(42), borderRadius: scaleWidth(8), fontSize: scaleFont(13) }]}
-              placeholder={strings.birthTimePlaceholder}
-              placeholderTextColor="#A0AAB8"
-              value={birthTime}
-              onChangeText={onChangeBirthTime}
-            />
-            <TouchableOpacity
-              style={[styles.dropdownSelect, styles.splitInputRight, { height: scaleHeight(42), borderRadius: scaleWidth(8) }]}
-              onPress={() => setActiveModal('period')}
-              activeOpacity={0.8}
-            >
-              <Text style={[styles.dropdownValue, { fontSize: scaleFont(13) }]}>
-                {birthPeriod}
-              </Text>
-              <Text style={[styles.dropdownChevron, { fontSize: scaleFont(12) }]}> ⌵</Text>
-            </TouchableOpacity>
+            <View style={[styles.timeInputBox, { height: scaleHeight(42), borderRadius: scaleWidth(8), flex: 1, marginRight: scaleWidth(8) }]}>
+              <TouchableOpacity
+                onPress={() => setShowTimePicker(true)}
+                activeOpacity={0.7}
+                style={styles.timeIconBtn}
+                accessibilityLabel="Open Visual Time Picker"
+              >
+                <Ionicons name="time-outline" size={scaleFont(18)} color="#800000" />
+              </TouchableOpacity>
+              <TextInput
+                style={[styles.timeInputText, { fontSize: scaleFont(13.5) }]}
+                placeholder="HH : MM"
+                placeholderTextColor="#A0AAB8"
+                keyboardType="number-pad"
+                maxLength={5}
+                value={birthTime}
+                onChangeText={(text) => onChangeBirthTime(formatTimeInput(text))}
+              />
+            </View>
+
+            {/* Direct Segmented AM/PM Toggle */}
+            <View style={[styles.periodSegmentBox, { height: scaleHeight(42), borderRadius: scaleWidth(8) }]}>
+              <TouchableOpacity
+                style={[
+                  styles.periodToggleBtn,
+                  birthPeriod === 'AM' && styles.periodToggleBtnActive,
+                ]}
+                onPress={() => onChangeBirthPeriod('AM')}
+                activeOpacity={0.8}
+              >
+                <Text
+                  style={[
+                    styles.periodToggleText,
+                    birthPeriod === 'AM' && styles.periodToggleTextActive,
+                    { fontSize: scaleFont(12.5) },
+                  ]}
+                >
+                  AM
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.periodToggleBtn,
+                  birthPeriod === 'PM' && styles.periodToggleBtnActive,
+                ]}
+                onPress={() => onChangeBirthPeriod('PM')}
+                activeOpacity={0.8}
+              >
+                <Text
+                  style={[
+                    styles.periodToggleText,
+                    birthPeriod === 'PM' && styles.periodToggleTextActive,
+                    { fontSize: scaleFont(12.5) },
+                  ]}
+                >
+                  PM
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
 
@@ -357,6 +422,19 @@ export const KundliBirthForm: React.FC<KundliBirthFormProps> = ({
           </View>
         </TouchableOpacity>
       </Modal>
+
+      {/* Visual Vedic Time Picker Modal */}
+      <VedicTimePickerModal
+        visible={showTimePicker}
+        onClose={() => setShowTimePicker(false)}
+        onConfirm={(time, period) => {
+          onChangeBirthTime(time);
+          onChangeBirthPeriod(period);
+        }}
+        initialTime={birthTime || '10:30'}
+        initialPeriod={birthPeriod || 'AM'}
+        title="Select Birth Time"
+      />
     </View>
   );
 };
@@ -416,6 +494,48 @@ const styles = StyleSheet.create({
   splitRow: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  timeInputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 8,
+  },
+  timeIconBtn: {
+    padding: 6,
+    marginRight: 4,
+  },
+  timeInputText: {
+    flex: 1,
+    color: '#1E293B',
+    paddingVertical: 4,
+  },
+  periodSegmentBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F3EDE2',
+    borderWidth: 1,
+    borderColor: '#E8DFC8',
+    padding: 3,
+  },
+  periodToggleBtn: {
+    paddingHorizontal: 12,
+    height: '100%',
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  periodToggleBtnActive: {
+    backgroundColor: '#8B0D18',
+  },
+  periodToggleText: {
+    fontWeight: '700',
+    color: '#666666',
+  },
+  periodToggleTextActive: {
+    color: '#FFFFFF',
   },
   splitInputLeft: {
     flex: 2,
