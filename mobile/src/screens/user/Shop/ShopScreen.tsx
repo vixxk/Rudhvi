@@ -11,6 +11,7 @@ import {
   BackHandler,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import ShopHeader from './components/ShopHeader';
 import ShopSearchBar from './components/ShopSearchBar';
@@ -19,18 +20,26 @@ import ShopCategories from './components/ShopCategories';
 import TrustStrip from './components/TrustStrip';
 import ProductCard from './components/ProductCard';
 import FloatingCartBar from './components/FloatingCartBar';
-import CartView from './components/CartView';
+import CartView, { SavedAddress } from './components/CartView';
 import AllSamagriView from './components/AllSamagriView';
+import MyOrdersView from './components/MyOrdersView';
+import FavouritesView from './components/FavouritesView';
 import SortModal from '../VerifiedAstrologers/components/SortModal';
 import BottomNavBar from '../UserDashboard/components/BottomNavBar';
+import VoiceSearchModal from '../UserDashboard/components/VoiceSearchModal';
 import { Product, CartItem } from '../../../types/product';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { useResponsive } from '../../../theme/useResponsive';
 import { getTranslation } from '../../../i18n/translations';
-import { fetchProducts, createOrderApi } from '../../../api/apiClient';
+import { fetchProducts, createOrderApi, syncCartApi, fetchCartApi } from '../../../api/apiClient';
 import { useNotifications } from '../../../context/NotificationContext';
+import { useAuth } from '../../../context/AuthContext';
 import { ProductCardSkeleton } from '../common/Skeleton';
+import DivineConfirmModal from '../common/DivineConfirmModal';
+import CheckoutConfirmationModal from './components/CheckoutConfirmationModal';
+import OrderSuccessModal from './components/OrderSuccessModal';
+import { resolveStoreImage } from '../../../utils/productImageUtils';
 
 interface ShopScreenProps {
   onBackPress?: () => void;
@@ -41,6 +50,7 @@ interface ShopScreenProps {
   onNavigateNotifications?: () => void;
   currentLanguage?: string;
   initialStoreMode?: 'puja_samagri' | 'spiritual_store';
+  initialView?: 'store' | 'cart' | 'all_samagri' | 'my_orders' | 'favourites';
 }
 
 export default function ShopScreen({
@@ -52,10 +62,12 @@ export default function ShopScreen({
   onNavigateNotifications,
   currentLanguage = 'English',
   initialStoreMode = 'puja_samagri',
+  initialView = 'store',
 }: ShopScreenProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth, scaleHeight } = useResponsive();
   const { addNotification, unreadCount } = useNotifications();
+  const { user } = useAuth();
 
   const strings = useMemo(() => getTranslation(currentLanguage), [currentLanguage]);
 
@@ -67,11 +79,18 @@ export default function ShopScreen({
     }
   }, [initialStoreMode]);
 
-  const [currentView, setCurrentView] = useState<'store' | 'cart' | 'all_samagri'>('store');
+  const [currentView, setCurrentView] = useState<'store' | 'cart' | 'all_samagri' | 'my_orders' | 'favourites'>(initialView);
+
+  useEffect(() => {
+    if (initialView) {
+      setCurrentView(initialView);
+    }
+  }, [initialView]);
   const [allSamagriInitialCategory, setAllSamagriInitialCategory] = useState('all');
   const [allSamagriInitialTitle, setAllSamagriInitialTitle] = useState('');
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [isVoiceModalVisible, setIsVoiceModalVisible] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [isInStockOnly, setIsInStockOnly] = useState(false);
   const [selectedSort, setSelectedSort] = useState('rating');
@@ -80,6 +99,217 @@ export default function ShopScreen({
   const [allDbProducts, setAllDbProducts] = useState<Product[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [removeTarget, setRemoveTarget] = useState<{ id: string; title: string } | null>(null);
+  const [favourites, setFavourites] = useState<Product[]>([]);
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
+
+  // Modals for Checkout and Order Placed
+  const [showCheckoutModal, setShowCheckoutModal] = useState<boolean>(false);
+  const [isPlacingOrder, setIsPlacingOrder] = useState<boolean>(false);
+  const [showOrderSuccessModal, setShowOrderSuccessModal] = useState<boolean>(false);
+  const [lastPlacedOrderInfo, setLastPlacedOrderInfo] = useState<{
+    itemsCount: number;
+    totalAmount: number;
+    deliveryAddress: any;
+  } | null>(null);
+  const [shopNoticeModal, setShopNoticeModal] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    iconName?: any;
+    iconColor?: string;
+    confirmText?: string;
+    onConfirm?: () => void;
+  }>({
+    visible: false,
+    title: '',
+    message: '',
+  });
+
+  const favouritesStorageKey = `@rudhvi_shop_favourites_${user?.userId || 'default_user'}`;
+  const addressesStorageKey = `@rudhvi_saved_addresses_${user?.userId || 'default_user'}`;
+  const selectedAddressStorageKey = `@rudhvi_selected_address_${user?.userId || 'default_user'}`;
+  const cartStorageKey = `@rudhvi_shop_cart_${user?.userId || 'default_user'}`;
+
+  // Load cart from AsyncStorage and sync with backend on mount
+  useEffect(() => {
+    let isMounted = true;
+    async function loadCartData() {
+      try {
+        const local = await AsyncStorage.getItem(cartStorageKey);
+        if (local && isMounted) {
+          const parsed = JSON.parse(local);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setCartItems(parsed);
+          }
+        }
+      } catch (e) {
+        console.warn('Failed to load local cart:', e);
+      }
+
+      // If user is authenticated, sync with server active cart
+      const uId = user?.userId;
+      if (uId) {
+        try {
+          const res = await fetchCartApi(uId);
+          if (isMounted && res?.data?.items && Array.isArray(res.data.items) && res.data.items.length > 0) {
+            const serverItems: CartItem[] = res.data.items.map((it: any) => ({
+              product: {
+                id: it.productId,
+                title: it.title,
+                price: it.price,
+                imageUrl: it.imageUrl || require('../../../../assets/shop/samagri.jpg'),
+                category: it.category || 'samagri',
+                inStock: true,
+                rating: 4.8,
+                reviewCount: 42,
+              } as any,
+              quantity: it.quantity || 1,
+            }));
+            setCartItems((prev) => (prev.length > 0 ? prev : serverItems));
+          }
+        } catch {}
+      }
+    }
+
+    loadCartData();
+    return () => {
+      isMounted = false;
+    };
+  }, [cartStorageKey, user?.userId]);
+
+  // Helper to persist cart locally and sync with backend
+  const persistCart = (updatedCart: CartItem[]) => {
+    AsyncStorage.setItem(cartStorageKey, JSON.stringify(updatedCart)).catch(() => {});
+    const payload = {
+      userId: user?.userId || 'guest_user',
+      customerName: user?.fullName || (user as any)?.name || selectedAddress?.fullName || 'Devotee Customer',
+      customerPhone: user?.mobileNumber || selectedAddress?.phoneNumber || '',
+      customerEmail: user?.email || '',
+      storeMode,
+      items: updatedCart.map((item) => ({
+        productId: item.product.id || (item.product as any)._id || item.product.title,
+        title: item.product.title,
+        price: item.product.price,
+        quantity: item.quantity,
+        imageUrl: typeof item.product.imageUrl === 'string' ? item.product.imageUrl : '',
+        category: item.product.category || storeMode,
+      })),
+    };
+    syncCartApi(payload).catch(() => {});
+  };
+
+  useEffect(() => {
+    Promise.all([
+      AsyncStorage.getItem(addressesStorageKey),
+      AsyncStorage.getItem(selectedAddressStorageKey),
+    ])
+      .then(([rawList, rawSelected]) => {
+        const parsedList: SavedAddress[] = rawList ? JSON.parse(rawList) : [];
+        if (Array.isArray(parsedList)) {
+          let list = parsedList;
+          if (list.length === 0 && user?.deliveryAddress?.addressLine1) {
+            const profileAddr: SavedAddress = {
+              id: `addr_profile_${Date.now()}`,
+              label: 'Home',
+              fullName: user.deliveryAddress.fullName || user.fullName,
+              phoneNumber: user.deliveryAddress.phoneNumber || user.mobileNumber || '',
+              addressLine1: user.deliveryAddress.addressLine1,
+              addressLine2: user.deliveryAddress.addressLine2,
+              city: user.deliveryAddress.city,
+              state: user.deliveryAddress.state,
+              pincode: user.deliveryAddress.pincode,
+            };
+            list = [profileAddr];
+            AsyncStorage.setItem(addressesStorageKey, JSON.stringify(list)).catch(() => {});
+          }
+          setSavedAddresses(list);
+          if (rawSelected && list.some((a) => a.id === rawSelected)) {
+            setSelectedAddressId(rawSelected);
+          } else if (list.length > 0) {
+            setSelectedAddressId(list[0].id);
+          } else {
+            setSelectedAddressId(null);
+          }
+        }
+      })
+      .catch(() => {
+        setSavedAddresses([]);
+        setSelectedAddressId(null);
+      });
+  }, [addressesStorageKey, selectedAddressStorageKey]);
+
+  const selectedAddress = useMemo(
+    () => savedAddresses.find((a) => a.id === selectedAddressId) || null,
+    [savedAddresses, selectedAddressId]
+  );
+
+  const handleSelectAddress = (id: string) => {
+    setSelectedAddressId(id);
+    AsyncStorage.setItem(selectedAddressStorageKey, id).catch(() => {});
+  };
+
+  const handleAddAddress = (addr: Omit<SavedAddress, 'id'>) => {
+    const newAddr: SavedAddress = {
+      ...addr,
+      id: `addr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    };
+    setSavedAddresses((prev) => {
+      const next = [newAddr, ...prev];
+      AsyncStorage.setItem(addressesStorageKey, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+    setSelectedAddressId(newAddr.id);
+    AsyncStorage.setItem(selectedAddressStorageKey, newAddr.id).catch(() => {});
+  };
+
+  const handleDeleteAddress = (id: string) => {
+    setSavedAddresses((prev) => {
+      const next = prev.filter((a) => a.id !== id);
+      AsyncStorage.setItem(addressesStorageKey, JSON.stringify(next)).catch(() => {});
+      if (selectedAddressId === id) {
+        const fallbackId = next.length > 0 ? next[0].id : null;
+        setSelectedAddressId(fallbackId);
+        if (fallbackId) {
+          AsyncStorage.setItem(selectedAddressStorageKey, fallbackId).catch(() => {});
+        } else {
+          AsyncStorage.removeItem(selectedAddressStorageKey).catch(() => {});
+        }
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    AsyncStorage.getItem(favouritesStorageKey)
+      .then((raw) => {
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) setFavourites(parsed);
+        } else {
+          setFavourites([]);
+        }
+      })
+      .catch(() => {});
+  }, [favouritesStorageKey]);
+
+  const favouriteIds = useMemo(
+    () => favourites.map((p) => p.id || (p as any)._id || p.title),
+    [favourites]
+  );
+
+  const handleToggleFavourite = (product: Product) => {
+    const prodId = product.id || (product as any)._id || product.title;
+    setFavourites((prev) => {
+      const exists = prev.some((p) => (p.id || (p as any)._id || p.title) === prodId);
+      const next = exists
+        ? prev.filter((p) => (p.id || (p as any)._id || p.title) !== prodId)
+        : [product, ...prev];
+      AsyncStorage.setItem(favouritesStorageKey, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  };
 
   useEffect(() => {
     setSelectedCategory('all');
@@ -125,32 +355,11 @@ export default function ShopScreen({
         const res = await fetchProducts();
         if (isMounted && res?.data && Array.isArray(res.data) && res.data.length > 0) {
           const mapped: Product[] = res.data.map((item: any, idx: number) => {
-            let img = require('../../../../assets/shop/brass_thali.jpg');
-            const title = (item.title || '').toLowerCase();
-            const cat = (item.category || '').toLowerCase();
-            if (title.includes('rudraksha') || cat.includes('rudraksha')) {
-              img = require('../../../../assets/shop/rudraksha_mala.jpg');
-            } else if (title.includes('bracelet') || cat.includes('bracelets')) {
-              img = require('../../../../assets/shop/chakra_bracelet.jpg');
-            } else if (title.includes('diya')) {
-              img = require('../../../../assets/shop/brass_diya.jpg');
-            } else if (title.includes('gangajal')) {
-              img = require('../../../../assets/shop/gangajal.jpg');
-            } else if (title.includes('havan')) {
-              img = require('../../../../assets/shop/havan_samagri.jpg');
-            } else if (title.includes('kumkum') || title.includes('samagri') || cat.includes('samagri')) {
-              img = require('../../../../assets/shop/samagri.jpg');
-            } else if (title.includes('crystal') || cat.includes('crystals')) {
-              img = require('../../../../assets/shop/crystals.jpg');
-            } else if (title.includes('gemstone') || cat.includes('gemstones')) {
-              img = require('../../../../assets/shop/gemstones.jpg');
-            } else if (title.includes('thali') || cat.includes('puja_kits')) {
-              img = require('../../../../assets/shop/brass_thali.jpg');
-            }
+            const resolvedImg = resolveStoreImage(item.imageUrl || item.image, item.title, item.category);
             return {
               ...item,
               id: item._id || String(idx),
-              imageUrl: img,
+              imageUrl: resolvedImg,
             };
           });
           setAllDbProducts(mapped);
@@ -162,7 +371,8 @@ export default function ShopScreen({
       }
     };
     loadProducts();
-    return () => {
+
+  return () => {
       isMounted = false;
     };
   }, []);
@@ -190,7 +400,8 @@ export default function ShopScreen({
     };
 
     const backSub = BackHandler.addEventListener('hardwareBackPress', handleHardwareBack);
-    return () => backSub.remove();
+
+  return () => backSub.remove();
   }, [isSortModalOpen, currentView, onBackPress, onNavigateHome]);
 
   // Filter products
@@ -243,15 +454,18 @@ export default function ShopScreen({
       const existingIdx = prev.findIndex(
         (item) => (item.product.id || item.product._id || item.product.title) === prodId
       );
+      let next: CartItem[];
       if (existingIdx > -1) {
-        const updated = [...prev];
-        updated[existingIdx] = {
-          ...updated[existingIdx],
-          quantity: updated[existingIdx].quantity + 1,
+        next = [...prev];
+        next[existingIdx] = {
+          ...next[existingIdx],
+          quantity: next[existingIdx].quantity + 1,
         };
-        return updated;
+      } else {
+        next = [...prev, { product, quantity: 1 }];
       }
-      return [...prev, { product, quantity: 1 }];
+      persistCart(next);
+      return next;
     });
   };
 
@@ -264,25 +478,8 @@ export default function ShopScreen({
     const existing = cartItems.find(
       (item) => (item.product.id || item.product._id || item.product.title) === prodId
     );
-    if (existing && existing.quantity === 1) {
-      Alert.alert(
-        strings.remove || 'Remove Item',
-        `Remove "${product.title}" from your cart?`,
-        [
-          { text: strings.cancelAction || 'Cancel', style: 'cancel' },
-          {
-            text: strings.remove || 'Remove',
-            style: 'destructive',
-            onPress: () => {
-              setCartItems((prev) =>
-                prev.filter(
-                  (item) => (item.product.id || item.product._id || item.product.title) !== prodId
-                )
-              );
-            },
-          },
-        ]
-      );
+    if (existing && existing.quantity <= 1) {
+      setRemoveTarget({ id: prodId, title: product.title });
       return;
     }
     setCartItems((prev) => {
@@ -290,15 +487,13 @@ export default function ShopScreen({
         (item) => (item.product.id || item.product._id || item.product.title) === prodId
       );
       if (existingIdx > -1) {
-        if (prev[existingIdx].quantity <= 1) {
-          return prev.filter((_, idx) => idx !== existingIdx);
-        }
-        const updated = [...prev];
-        updated[existingIdx] = {
-          ...updated[existingIdx],
-          quantity: updated[existingIdx].quantity - 1,
+        const next = [...prev];
+        next[existingIdx] = {
+          ...next[existingIdx],
+          quantity: next[existingIdx].quantity - 1,
         };
-        return updated;
+        persistCart(next);
+        return next;
       }
       return prev;
     });
@@ -309,93 +504,141 @@ export default function ShopScreen({
       (i) => (i.product.id || i.product._id || i.product.title) === productId
     );
     const title = item ? item.product.title : 'this item';
-    Alert.alert(
-      strings.remove || 'Remove Item',
-      `Remove "${title}" from your cart?`,
-      [
-        { text: strings.cancelAction || 'Cancel', style: 'cancel' },
-        {
-          text: strings.remove || 'Remove',
-          style: 'destructive',
-          onPress: () => {
-            setCartItems((prev) =>
-              prev.filter(
-                (i) => (i.product.id || i.product._id || i.product.title) !== productId
-              )
-            );
-          },
-        },
-      ]
-    );
+    setRemoveTarget({ id: productId, title });
+  };
+
+  const confirmRemoveItem = () => {
+    if (!removeTarget) return;
+    const targetId = removeTarget.id;
+    setCartItems((prev) => {
+      const next = prev.filter(
+        (i) => (i.product.id || i.product._id || i.product.title) !== targetId
+      );
+      persistCart(next);
+      return next;
+    });
+    setRemoveTarget(null);
   };
 
   const handleClearCart = () => {
     setCartItems([]);
+    persistCart([]);
   };
 
   const handleCheckout = () => {
     if (cartItems.length === 0) {
-      Alert.alert(strings.myCart || 'Cart', strings.emptyCartSubtitle || 'Your sacred cart is currently empty.');
+      setShopNoticeModal({
+        visible: true,
+        title: strings.myCart || 'Cart',
+        message: strings.emptyCartSubtitle || 'Your sacred cart is currently empty.',
+        iconName: 'cart-outline',
+        iconColor: colors.primary,
+        confirmText: strings.close || 'OK',
+      });
       return;
     }
+    if (!selectedAddress) {
+      setShopNoticeModal({
+        visible: true,
+        title: 'Delivery Address Required',
+        message: 'Please add or select a delivery address before proceeding to checkout.',
+        iconName: 'location-outline',
+        iconColor: colors.primary,
+        confirmText: strings.close || 'OK',
+      });
+      return;
+    }
+    setShowCheckoutModal(true);
+  };
+
+  const handleConfirmOrder = async () => {
+    if (!selectedAddress) return;
     const cartTotal = cartItems.reduce(
       (acc, curr) => acc + (curr.product.price || 0) * curr.quantity,
       0
     );
-    Alert.alert(
-      strings.proceedToCheckout || 'Confirm Order & Checkout',
-      `Proceed to checkout with ${totalCartCount} item(s) for ₹${cartTotal.toLocaleString('en-IN')}?`,
-      [
-        { text: strings.cancelAction || 'Cancel', style: 'cancel' },
-        {
-          text: strings.proceedToCheckout || 'Proceed',
-          onPress: async () => {
-            try {
-              const orderPayload = {
-                items: cartItems.map((item) => ({
-                  productId: item.product.id || (item.product as any)._id || 'prod_default',
-                  title: item.product.title,
-                  price: item.product.price,
-                  quantity: item.quantity,
-                  imageUrl: typeof item.product.imageUrl === 'string' ? item.product.imageUrl : '/assets/shop/brass_thali.jpg',
-                  category: item.product.category,
-                })),
-                subtotal: cartTotal,
-                deliveryFee: cartTotal >= 499 ? 0 : 49,
-                totalAmount: cartTotal >= 499 ? cartTotal : cartTotal + 49,
-              };
-              await createOrderApi(orderPayload);
-            } catch (err) {
-              console.warn('Order sync fallback:', err);
-            }
+    const subtotal = cartTotal;
+    const deliveryFee = cartTotal >= 499 ? 0 : 49;
+    const totalAmount = cartTotal >= 499 ? cartTotal : cartTotal + 49;
+    const count = totalCartCount;
+    const addr = selectedAddress;
 
-            // Trigger real app notification
-            addNotification({
-              title: 'Order Placed with Blessings! 📦',
-              message: `Your sacred order for ${totalCartCount} item(s) (₹${cartTotal.toLocaleString('en-IN')}) has been confirmed. Our Vedic pandits will energize your items with sacred mantras.`,
-              type: 'order',
-              actionRoute: 'shop',
-              iconName: 'cube-outline',
-              iconColor: '#1976D2',
-            }).catch(() => {});
-
-            Alert.alert(
-              'Order Placed with Blessings!',
-              `Your sacred order for ${totalCartCount} item(s) (₹${cartTotal.toLocaleString('en-IN')}) has been placed.\n\nOur Vedic pandits will energize your items with sacred mantras before delivery.`,
-              [
-                {
-                  text: strings.close || 'OK',
-                  onPress: () => {
-                    handleClearCart();
-                    setCurrentView('store');
-                  },
-                },
-              ]
-            );
-          },
+    try {
+      setIsPlacingOrder(true);
+      const orderPayload = {
+        userId: user?.userId || 'default_user',
+        customerName: user?.fullName || 'Devotee Customer',
+        customerPhone: selectedAddress.phoneNumber || user?.mobileNumber || '',
+        customerEmail: user?.email || '',
+        shippingAddress: {
+          phoneNumber: selectedAddress.phoneNumber,
+          addressLine1: selectedAddress.addressLine1,
+          addressLine2: selectedAddress.addressLine2 || '',
+          city: selectedAddress.city,
+          state: selectedAddress.state,
+          pincode: selectedAddress.pincode,
+          country: 'India',
         },
-      ]
-    );
+        items: cartItems.map((item) => ({
+          productId: item.product.id || (item.product as any)._id || 'prod_default',
+          title: item.product.title,
+          price: item.product.price,
+          quantity: item.quantity,
+          imageUrl: typeof item.product.imageUrl === 'string' ? item.product.imageUrl : '/assets/shop/brass_thali.jpg',
+          category: item.product.category,
+        })),
+        subtotal,
+        deliveryFee,
+        totalAmount,
+      };
+      const res = await createOrderApi(orderPayload);
+      try {
+        const savedOrder = res?.data || {
+          orderId: `ORD-${Date.now()}`,
+          ...orderPayload,
+          status: 'confirmed',
+          createdAt: new Date().toISOString(),
+        };
+        const uId = user?.userId || 'default_user';
+        const key = `@rudhvi_orders_${uId}`;
+        const existingStr = await AsyncStorage.getItem(key);
+        const existingList = existingStr ? JSON.parse(existingStr) : [];
+        const updatedList = [savedOrder, ...(Array.isArray(existingList) ? existingList : [])];
+        await AsyncStorage.setItem(key, JSON.stringify(updatedList));
+        await AsyncStorage.setItem('@rudhvi_orders_default_user', JSON.stringify(updatedList));
+      } catch (storageErr) {
+        console.warn('Failed saving order to local storage:', storageErr);
+      }
+    } catch (err) {
+      console.warn('Order sync fallback:', err);
+    } finally {
+      setIsPlacingOrder(false);
+      setShowCheckoutModal(false);
+    }
+
+    // Trigger real app notification
+    addNotification({
+      title: 'Order Placed with Blessings! 📦',
+      message: `Your sacred order for ${count} item(s) (₹${totalAmount.toLocaleString('en-IN')}) has been confirmed. Our Vedic pandits will energize your items with sacred mantras.`,
+      type: 'order',
+      actionRoute: 'shop',
+      iconName: 'cube-outline',
+      iconColor: '#1976D2',
+    }).catch(() => {});
+
+    // Open Celebratory Order Success Modal
+    setLastPlacedOrderInfo({
+      itemsCount: count,
+      totalAmount,
+      deliveryAddress: addr,
+    });
+    setShowOrderSuccessModal(true);
+  };
+
+  const handleCloseOrderSuccess = () => {
+    setShowOrderSuccessModal(false);
+    handleClearCart();
+    setCurrentView('store');
   };
 
   const handleViewCart = () => {
@@ -411,37 +654,163 @@ export default function ShopScreen({
     } else if (tabId === 'profile' && onNavigateProfile) onNavigateProfile();
   };
 
+  const removeConfirmModal = (
+    <DivineConfirmModal
+      visible={Boolean(removeTarget)}
+      onClose={() => setRemoveTarget(null)}
+      onConfirm={confirmRemoveItem}
+      title={strings.remove || 'Remove Item'}
+      message={`Remove "${removeTarget?.title || 'this item'}" from your cart?`}
+      iconName="trash-outline"
+      iconColor="#C62828"
+      iconBg="#FEE2E2"
+      confirmText={strings.remove || 'Remove'}
+      cancelText={strings.cancelAction || 'Cancel'}
+      isDestructive
+    />
+  );
+
+  const cartSubtotal = cartItems.reduce(
+    (acc, curr) => acc + (curr.product.price || 0) * curr.quantity,
+    0
+  );
+  const cartDeliveryFee = cartSubtotal >= 499 ? 0 : 49;
+  const cartTotalPayable = cartSubtotal >= 499 ? cartSubtotal : cartSubtotal + 49;
+
+  const renderSharedShopModals = () => (
+    <>
+      {removeConfirmModal}
+
+      {/* Checkout Confirmation Modal */}
+      <CheckoutConfirmationModal
+        visible={showCheckoutModal}
+        onClose={() => setShowCheckoutModal(false)}
+        onConfirm={handleConfirmOrder}
+        itemsCount={totalCartCount}
+        subtotal={cartSubtotal}
+        deliveryFee={cartDeliveryFee}
+        totalAmount={cartTotalPayable}
+        deliveryAddress={selectedAddress}
+        currentLanguage={currentLanguage}
+        isSubmitting={isPlacingOrder}
+      />
+
+      {/* Celebratory Order Success Modal */}
+      <OrderSuccessModal
+        visible={showOrderSuccessModal}
+        onClose={handleCloseOrderSuccess}
+        itemsCount={lastPlacedOrderInfo?.itemsCount || totalCartCount}
+        totalAmount={lastPlacedOrderInfo?.totalAmount || cartTotalPayable}
+        deliveryAddress={lastPlacedOrderInfo?.deliveryAddress || selectedAddress}
+        currentLanguage={currentLanguage}
+      />
+
+      {/* Shop Notice Modal */}
+      <DivineConfirmModal
+        visible={shopNoticeModal.visible}
+        onClose={() => setShopNoticeModal({ visible: false, title: '', message: '' })}
+        onConfirm={() => {
+          if (shopNoticeModal.onConfirm) shopNoticeModal.onConfirm();
+          setShopNoticeModal({ visible: false, title: '', message: '' });
+        }}
+        title={shopNoticeModal.title}
+        message={shopNoticeModal.message}
+        iconName={shopNoticeModal.iconName || 'alert-circle-outline'}
+        iconColor={shopNoticeModal.iconColor || colors.primary}
+        confirmText={shopNoticeModal.confirmText || strings.close || 'OK'}
+        singleButton
+      />
+    </>
+  );
+
   if (currentView === 'cart') {
     return (
-      <CartView
-        cartItems={cartItems}
-        onBackPress={() => setCurrentView('store')}
-        onIncrement={handleIncrement}
-        onDecrement={handleDecrement}
-        onRemove={handleRemove}
-        onClearCart={handleClearCart}
-        onCheckout={handleCheckout}
-        onStartShopping={() => setCurrentView('store')}
-        strings={strings}
-      />
+      <>
+        <CartView
+          cartItems={cartItems}
+          onBackPress={() => setCurrentView('store')}
+          onIncrement={handleIncrement}
+          onDecrement={handleDecrement}
+          onRemove={handleRemove}
+          onClearCart={handleClearCart}
+          onCheckout={handleCheckout}
+          onStartShopping={() => setCurrentView('store')}
+          addresses={savedAddresses}
+          selectedAddress={selectedAddress}
+          onSelectAddress={handleSelectAddress}
+          onAddAddress={handleAddAddress}
+          onDeleteAddress={handleDeleteAddress}
+          strings={strings}
+        />
+        {renderSharedShopModals()}
+      </>
     );
   }
 
   if (currentView === 'all_samagri') {
     return (
-      <AllSamagriView
-        initialCategory={allSamagriInitialCategory}
-        initialTitle={allSamagriInitialTitle}
-        cartCount={totalCartCount}
-        cartItems={cartItems}
-        onBackPress={() => setCurrentView('store')}
-        onCartPress={() => setCurrentView('cart')}
-        onAddToCart={handleAddToCart}
-        onIncrement={handleIncrement}
-        onDecrement={handleDecrement}
-        strings={strings}
-        storeMode={storeMode}
+      <>
+        <AllSamagriView
+          initialCategory={allSamagriInitialCategory}
+          initialTitle={allSamagriInitialTitle}
+          cartCount={totalCartCount}
+          cartItems={cartItems}
+          onBackPress={() => setCurrentView('store')}
+          onCartPress={() => setCurrentView('cart')}
+          onAddToCart={handleAddToCart}
+          onIncrement={handleIncrement}
+          onDecrement={handleDecrement}
+          favouriteIds={favouriteIds}
+          onToggleWishlist={handleToggleFavourite}
+          strings={strings}
+          storeMode={storeMode}
+          currentLanguage={currentLanguage}
+        />
+        {renderSharedShopModals()}
+      </>
+    );
+  }
+
+  if (currentView === 'my_orders') {
+    return (
+      <MyOrdersView
+        currentLanguage={currentLanguage}
+        onBackPress={() => {
+          if (initialView === 'my_orders' && onBackPress) {
+            onBackPress();
+          } else {
+            setCurrentView('store');
+          }
+        }}
+        onBrowseStore={() => setCurrentView('store')}
       />
+    );
+  }
+
+  if (currentView === 'favourites') {
+    return (
+      <>
+        <FavouritesView
+          favourites={favourites}
+          cartItems={cartItems}
+          cartCount={totalCartCount}
+          onBackPress={() => {
+            if (initialView === 'favourites' && onBackPress) {
+              onBackPress();
+            } else {
+              setCurrentView('store');
+            }
+          }}
+          onExploreStore={() => setCurrentView('store')}
+          onCartPress={() => setCurrentView('cart')}
+          onAddToCart={handleAddToCart}
+          onIncrement={handleIncrement}
+          onDecrement={handleDecrement}
+          onToggleWishlist={handleToggleFavourite}
+          strings={strings}
+        />
+        {renderSharedShopModals()}
+      </>
     );
   }
 
@@ -545,7 +914,7 @@ export default function ShopScreen({
                 ? strings.searchSpiritualPlaceholder
                 : strings.storeSearchPlaceholder
             }
-            onMicPress={() => Alert.alert('Voice Search', 'Listening...')}
+            onMicPress={() => setIsVoiceModalVisible(true)}
           />
         </View>
 
@@ -649,63 +1018,6 @@ export default function ShopScreen({
               {strings.inStock}
             </Text>
           </TouchableOpacity>
-
-          {/* Price dropdown toggle */}
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() =>
-              setSelectedSort((prev) => (prev === 'price_asc' ? 'price_desc' : 'price_asc'))
-            }
-            style={[
-              styles.filterPill,
-              styles.filterPillWithArrow,
-              selectedSort.startsWith('price') && styles.outlineActivePill,
-            ]}
-          >
-            <Text
-              style={[
-                styles.filterPillText,
-                {
-                  fontSize: scaleFont(12),
-                  color: selectedSort.startsWith('price') ? colors.primary : '#2C2C2E',
-                },
-              ]}
-            >
-              {strings.price}
-            </Text>
-            <Ionicons
-              name="chevron-down"
-              size={scaleFont(11)}
-              color={selectedSort.startsWith('price') ? colors.primary : '#2C2C2E'}
-              style={{ marginLeft: scaleWidth(3) }}
-            />
-          </TouchableOpacity>
-
-          {/* Sort dropdown */}
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => setIsSortModalOpen(true)}
-            style={[styles.filterPill, styles.filterPillWithArrow]}
-          >
-            <Text style={[styles.filterPillText, { fontSize: scaleFont(12) }]}>
-              {strings.sort}
-            </Text>
-            <Ionicons
-              name="chevron-down"
-              size={scaleFont(11)}
-              color="#2C2C2E"
-              style={{ marginLeft: scaleWidth(3) }}
-            />
-          </TouchableOpacity>
-
-          {/* Funnel Icon */}
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => setIsSortModalOpen(true)}
-            style={styles.iconFilterPill}
-          >
-            <Ionicons name="filter-outline" size={scaleFont(14)} color="#2C2C2E" />
-          </TouchableOpacity>
         </View>
 
         {/* 2-Column Product Grid for Best Sellers */}
@@ -723,11 +1035,14 @@ export default function ShopScreen({
               const inCart = cartItems.find(
                 (c) => (c.product.id || c.product._id || c.product.title) === prodId
               );
-              return (
+
+  return (
                 <ProductCard
                   key={prodId}
                   product={prod}
                   quantity={inCart ? inCart.quantity : 0}
+                  isWishlisted={favouriteIds.includes(prodId)}
+                  onToggleWishlist={handleToggleFavourite}
                   onAddToCart={handleAddToCart}
                   onIncrement={handleIncrement}
                   onDecrement={handleDecrement}
@@ -770,11 +1085,14 @@ export default function ShopScreen({
               const inCart = cartItems.find(
                 (c) => (c.product.id || c.product._id || c.product.title) === prodId
               );
-              return (
+
+  return (
                 <ProductCard
                   key={`ritual-${prodId}`}
                   product={prod}
                   quantity={inCart ? inCart.quantity : 0}
+                  isWishlisted={favouriteIds.includes(prodId)}
+                  onToggleWishlist={handleToggleFavourite}
                   onAddToCart={handleAddToCart}
                   onIncrement={handleIncrement}
                   onDecrement={handleDecrement}
@@ -793,21 +1111,22 @@ export default function ShopScreen({
         strings={strings}
       />
 
-      {/* Sort Modal */}
-      <SortModal
-        visible={isSortModalOpen}
-        selectedSort={selectedSort}
-        onSelectSort={setSelectedSort}
-        onClose={() => setIsSortModalOpen(false)}
-        strings={strings}
-      />
-
       {/* Bottom Navigation Bar */}
       <BottomNavBar
         activeTab="shop"
         onTabPress={handleTabPress}
         bottomInset={insets.bottom}
       />
+
+      {/* Voice Search Interactive Modal with STT & Auto-Search */}
+      <VoiceSearchModal
+        visible={isVoiceModalVisible}
+        onClose={() => setIsVoiceModalVisible(false)}
+        onSelectQuery={(q) => setSearchQuery(q)}
+        currentLanguage={currentLanguage}
+      />
+
+      {renderSharedShopModals()}
     </View>
   );
 }

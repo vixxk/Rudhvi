@@ -45,11 +45,16 @@ export interface PujaBookingPayload {
     name: string;
     price: number;
   }[];
+  deliveryAddress?: any;
+  requiresShipping?: boolean;
   totalAmount: number;
 }
 
 export interface PujaBookingRecord extends PujaBookingPayload {
   _id: string;
   status: 'pending' | 'confirmed' | 'completed';
+  proofVideoUrl?: string;
+  proofUploadedAt?: string;
+  sentOnWhatsapp?: boolean;
   createdAt: string;
 }

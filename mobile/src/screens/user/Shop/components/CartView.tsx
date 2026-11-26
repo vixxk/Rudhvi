@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,11 @@ import {
   StyleSheet,
   StatusBar,
   Modal,
+  TextInput,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Keyboard,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,6 +22,21 @@ import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { TranslationDictionary } from '../../../../i18n/translations';
+import { resolveStoreImage } from '../../../../utils/productImageUtils';
+import { useAuth } from '../../../../context/AuthContext';
+import StateCityPickerModal from '../../common/StateCityPickerModal';
+
+export interface SavedAddress {
+  id: string;
+  label: string;
+  fullName?: string;
+  phoneNumber: string;
+  addressLine1: string;
+  addressLine2?: string;
+  city: string;
+  state: string;
+  pincode: string;
+}
 
 interface CartViewProps {
   cartItems: CartItem[];
@@ -27,6 +47,11 @@ interface CartViewProps {
   onClearCart: () => void;
   onCheckout: () => void;
   onStartShopping: () => void;
+  addresses: SavedAddress[];
+  selectedAddress: SavedAddress | null;
+  onSelectAddress: (id: string) => void;
+  onAddAddress: (address: Omit<SavedAddress, 'id'>) => void;
+  onDeleteAddress: (id: string) => void;
   strings: TranslationDictionary;
 }
 
@@ -39,11 +64,100 @@ export default function CartView({
   onClearCart,
   onCheckout,
   onStartShopping,
+  addresses,
+  selectedAddress,
+  onSelectAddress,
+  onAddAddress,
+  onDeleteAddress,
   strings,
 }: CartViewProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
-  const { scaleFont, scaleWidth, scaleHeight } = useResponsive();
+  const { scaleFont, scaleWidth, scaleHeight, height } = useResponsive();
+  const { user } = useAuth();
   const [showEmptyCartModal, setShowEmptyCartModal] = useState(false);
+  const [showAddressModal, setShowAddressModal] = useState(false);
+  const [isAddingAddress, setIsAddingAddress] = useState(false);
+
+  // Track keyboard height to prevent covering modal content
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => {
+        setKeyboardHeight(e.endCoordinates.height);
+      }
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => {
+        setKeyboardHeight(0);
+      }
+    );
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const [label, setLabel] = useState<'Home' | 'Work' | 'Other'>('Home');
+  const [addressLine1, setAddressLine1] = useState('');
+  const [addressLine2, setAddressLine2] = useState('');
+  const [city, setCity] = useState('');
+  const [stateName, setStateName] = useState('');
+  const [pincode, setPincode] = useState('');
+  const [showStatePicker, setShowStatePicker] = useState(false);
+  const [showCityPicker, setShowCityPicker] = useState(false);
+
+  const resetAddressForm = () => {
+    setLabel('Home');
+    setAddressLine1('');
+    setAddressLine2('');
+    setCity('');
+    setStateName('');
+    setPincode('');
+  };
+
+  const openAddressModal = (startInAddMode = false) => {
+    setIsAddingAddress(startInAddMode || addresses.length === 0);
+    setShowAddressModal(true);
+  };
+
+  const handleSaveNewAddress = () => {
+    const cleanPin = pincode.replace(/\D/g, '');
+    if (!addressLine1.trim()) {
+      Alert.alert('Missing Details', 'Please enter House / Flat No. and Street.');
+      return;
+    }
+    if (!addressLine2.trim()) {
+      Alert.alert('Missing Details', 'Please enter Area / Landmark.');
+      return;
+    }
+    if (!city.trim() || !stateName.trim()) {
+      Alert.alert('Missing Details', 'Please enter your City and State.');
+      return;
+    }
+    if (cleanPin.length !== 6) {
+      Alert.alert('Invalid Pincode', 'Please enter a valid 6-digit pincode.');
+      return;
+    }
+
+    const userPhone = (user?.mobileNumber || '').replace(/\D/g, '');
+
+    onAddAddress({
+      label,
+      fullName: user?.fullName,
+      phoneNumber: userPhone || user?.mobileNumber || '',
+      addressLine1: addressLine1.trim(),
+      addressLine2: addressLine2.trim(),
+      city: city.trim(),
+      state: stateName.trim(),
+      pincode: cleanPin,
+    });
+    resetAddressForm();
+    setIsAddingAddress(false);
+    setShowAddressModal(false);
+  };
 
   const totalItemCount = cartItems.reduce((acc, curr) => acc + curr.quantity, 0);
   const subtotal = cartItems.reduce(
@@ -196,12 +310,7 @@ export default function CartView({
               {cartItems.map((item) => {
                 const prod = item.product;
                 const prodId = prod.id || prod._id || prod.title;
-                const imageSource =
-                  typeof prod.imageUrl === 'number'
-                    ? prod.imageUrl
-                    : prod.imageUrl && !prod.imageUrl.startsWith('http')
-                    ? require('../../../../../assets/shop/brass_thali.jpg')
-                    : { uri: prod.imageUrl };
+                const imageSource = resolveStoreImage(prod.imageUrl, prod.title, prod.category);
 
                 return (
                   <View
@@ -328,6 +437,7 @@ export default function CartView({
                   borderRadius: scaleWidth(14),
                   padding: scaleWidth(14),
                   marginTop: scaleHeight(12),
+                  borderColor: selectedAddress ? '#EFEAE0' : '#F59E0B',
                 },
               ]}
             >
@@ -338,16 +448,48 @@ export default function CartView({
                     {strings.deliveryAddress}
                   </Text>
                 </View>
-                <TouchableOpacity activeOpacity={0.7}>
+                <TouchableOpacity activeOpacity={0.7} onPress={() => openAddressModal(false)}>
                   <Text style={[styles.changeAddressText, { fontSize: scaleFont(12) }]}>
-                    {strings.changeAddress}
+                    {selectedAddress ? strings.changeAddress : '+ Add Address'}
                   </Text>
                 </TouchableOpacity>
               </View>
 
-              <Text style={[styles.addressDetails, { fontSize: scaleFont(12), marginTop: scaleHeight(6) }]}>
-                Flat 402, Shanti Kunj, Near Vishwanath Mandir, Varanasi, Uttar Pradesh - 221001
-              </Text>
+              {selectedAddress ? (
+                <View style={{ marginTop: scaleHeight(8) }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: scaleHeight(4) }}>
+                    <View style={styles.addressLabelBadge}>
+                      <Text style={[styles.addressLabelBadgeText, { fontSize: scaleFont(10) }]}>
+                        {selectedAddress.label}
+                      </Text>
+                    </View>
+                    <Text style={[styles.addressRecipient, { fontSize: scaleFont(12.5), marginLeft: scaleWidth(8) }]}>
+                      {selectedAddress.phoneNumber || user?.mobileNumber || ''}
+                    </Text>
+                  </View>
+                  <Text style={[styles.addressDetails, { fontSize: scaleFont(12) }]}>
+                    {[
+                      selectedAddress.addressLine1,
+                      selectedAddress.addressLine2,
+                      selectedAddress.city,
+                      `${selectedAddress.state} - ${selectedAddress.pincode}`,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </Text>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  activeOpacity={0.75}
+                  onPress={() => openAddressModal(true)}
+                  style={[styles.noAddressBox, { marginTop: scaleHeight(8), padding: scaleWidth(10), borderRadius: scaleWidth(10) }]}
+                >
+                  <Ionicons name="add-circle-outline" size={scaleFont(18)} color={colors.primary} />
+                  <Text style={[styles.noAddressText, { fontSize: scaleFont(12), marginLeft: scaleWidth(8) }]}>
+                    No delivery address selected. Tap to add an address.
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
 
             {/* Order Bill Summary */}
@@ -438,7 +580,17 @@ export default function CartView({
 
             <TouchableOpacity
               activeOpacity={0.88}
-              onPress={onCheckout}
+              onPress={() => {
+                if (!selectedAddress) {
+                  Alert.alert(
+                    'Delivery Address Required',
+                    'Please add or select a delivery address before proceeding to checkout.',
+                    [{ text: 'Add / Select Address', onPress: () => openAddressModal(addresses.length === 0) }]
+                  );
+                  return;
+                }
+                onCheckout();
+              }}
               style={[
                 styles.checkoutBtn,
                 {
@@ -446,11 +598,12 @@ export default function CartView({
                   borderRadius: scaleWidth(23),
                   paddingHorizontal: scaleWidth(18),
                   marginLeft: scaleWidth(12),
+                  opacity: selectedAddress ? 1 : 0.55,
                 },
               ]}
             >
               <Text style={[styles.checkoutBtnText, { fontSize: scaleFont(13) }]}>
-                {strings.proceedToCheckout}  →
+                {selectedAddress ? `${strings.proceedToCheckout}  →` : 'Select Address  →'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -577,6 +730,322 @@ export default function CartView({
           </View>
         </View>
       </Modal>
+
+      {/* Delivery Address Picker / Add Address Modal */}
+      <Modal
+        visible={showAddressModal}
+        transparent={true}
+        animationType="slide"
+        statusBarTranslucent={true}
+        onRequestClose={() => {
+          Keyboard.dismiss();
+          setShowAddressModal(false);
+        }}
+      >
+        <View style={styles.addrModalOverlay}>
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => {
+              Keyboard.dismiss();
+              setShowAddressModal(false);
+            }}
+          />
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            keyboardVerticalOffset={Platform.OS === 'ios' ? insets.bottom : 0}
+            style={{ width: '100%', justifyContent: 'flex-end' }}
+          >
+            <View
+              style={[
+                styles.addrModalSheet,
+                {
+                  paddingHorizontal: scaleWidth(18),
+                  paddingTop: scaleHeight(18),
+                  paddingBottom: Math.max(insets.bottom, scaleHeight(16)),
+                  borderTopLeftRadius: scaleWidth(22),
+                  borderTopRightRadius: scaleWidth(22),
+                  maxHeight: keyboardHeight > 0
+                    ? (Platform.OS === 'ios'
+                        ? Math.max(height - keyboardHeight - insets.top - scaleHeight(16), scaleHeight(280))
+                        : Math.round(height * 0.58))
+                    : Math.round(height * 0.88),
+                },
+              ]}
+            >
+            <View style={styles.addrModalHeader}>
+              <Text style={[styles.addrModalTitle, { fontSize: scaleFont(17) }]}>
+                {isAddingAddress ? 'Add Delivery Address' : 'Select Delivery Address'}
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setShowAddressModal(false);
+                }}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Ionicons name="close" size={scaleFont(22)} color="#1C1C1E" />
+              </TouchableOpacity>
+            </View>
+
+            {isAddingAddress ? (
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                style={{ flexShrink: 1 }}
+                contentContainerStyle={{ paddingBottom: scaleHeight(24) }}
+              >
+                <Text style={[styles.formFieldLabel, { fontSize: scaleFont(12), marginTop: scaleHeight(10) }]}>
+                  Address Label
+                </Text>
+                <View style={styles.labelChipsRow}>
+                  {(['Home', 'Work', 'Other'] as const).map((item) => (
+                    <TouchableOpacity
+                      key={item}
+                      onPress={() => setLabel(item)}
+                      style={[
+                        styles.labelChip,
+                        label === item && styles.labelChipActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.labelChipText,
+                          label === item && styles.labelChipTextActive,
+                          { fontSize: scaleFont(12) },
+                        ]}
+                      >
+                        {item}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <Text style={[styles.formFieldLabel, { fontSize: scaleFont(12), marginTop: scaleHeight(10) }]}>
+                  House / Flat No., Building, Street *
+                </Text>
+                <TextInput
+                  style={[styles.addrInput, { fontSize: scaleFont(13.5) }]}
+                  placeholder="e.g. Flat 402, Shanti Kunj"
+                  placeholderTextColor="#9CA3AF"
+                  value={addressLine1}
+                  onChangeText={setAddressLine1}
+                />
+
+                <Text style={[styles.formFieldLabel, { fontSize: scaleFont(12), marginTop: scaleHeight(10) }]}>
+                  Area / Landmark *
+                </Text>
+                <TextInput
+                  style={[styles.addrInput, { fontSize: scaleFont(13.5) }]}
+                  placeholder="e.g. Near Vishwanath Mandir"
+                  placeholderTextColor="#9CA3AF"
+                  value={addressLine2}
+                  onChangeText={setAddressLine2}
+                />
+
+                {/* Custom Rudhvi State & City Picker Touchables (No Native Pickers) */}
+                <View style={{ flexDirection: 'row', gap: scaleWidth(10), marginTop: scaleHeight(10) }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.formFieldLabel, { fontSize: scaleFont(12) }]}>State *</Text>
+                    <TouchableOpacity
+                      activeOpacity={0.75}
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        setShowStatePicker(true);
+                      }}
+                      style={[
+                        styles.pickerTouchable,
+                        {
+                          height: scaleHeight(44),
+                          borderRadius: scaleWidth(10),
+                          paddingHorizontal: scaleWidth(12),
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.pickerTouchableText,
+                          {
+                            fontSize: scaleFont(13),
+                            color: stateName ? '#1C1C1E' : '#9CA3AF',
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {stateName || 'Select State'}
+                      </Text>
+                      <Ionicons name="chevron-down" size={scaleFont(16)} color="#800000" />
+                    </TouchableOpacity>
+                  </View>
+
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.formFieldLabel, { fontSize: scaleFont(12) }]}>City *</Text>
+                    <TouchableOpacity
+                      activeOpacity={0.75}
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        setShowCityPicker(true);
+                      }}
+                      style={[
+                        styles.pickerTouchable,
+                        {
+                          height: scaleHeight(44),
+                          borderRadius: scaleWidth(10),
+                          paddingHorizontal: scaleWidth(12),
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.pickerTouchableText,
+                          {
+                            fontSize: scaleFont(13),
+                            color: city ? '#1C1C1E' : '#9CA3AF',
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {city || 'Select City'}
+                      </Text>
+                      <Ionicons name="chevron-down" size={scaleFont(16)} color="#800000" />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <Text style={[styles.formFieldLabel, { fontSize: scaleFont(12), marginTop: scaleHeight(10) }]}>
+                  Pincode *
+                </Text>
+                <TextInput
+                  style={[styles.addrInput, { fontSize: scaleFont(13.5) }]}
+                  placeholder="6-digit PIN"
+                  placeholderTextColor="#9CA3AF"
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  value={pincode}
+                  onChangeText={setPincode}
+                />
+
+                <View style={{ flexDirection: 'row', gap: scaleWidth(10), marginTop: scaleHeight(18) }}>
+                  {addresses.length > 0 && (
+                    <TouchableOpacity
+                      onPress={() => setIsAddingAddress(false)}
+                      style={[styles.modalCancelBtn, { height: scaleHeight(44), borderRadius: scaleWidth(12) }]}
+                    >
+                      <Text style={[styles.modalCancelBtnText, { fontSize: scaleFont(13.5) }]}>Back</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    onPress={handleSaveNewAddress}
+                    style={[styles.modalConfirmBtn, { height: scaleHeight(44), borderRadius: scaleWidth(12) }]}
+                  >
+                    <Text style={[styles.modalConfirmBtnText, { fontSize: scaleFont(13.5) }]}>
+                      Save &amp; Use Address
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
+            ) : (
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                style={{ flexShrink: 1 }}
+                contentContainerStyle={{ paddingBottom: scaleHeight(24) }}
+              >
+                {addresses.map((addr) => {
+                  const isSelected = selectedAddress?.id === addr.id;
+                  return (
+                    <TouchableOpacity
+                      key={addr.id}
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        onSelectAddress(addr.id);
+                        setShowAddressModal(false);
+                      }}
+                      style={[
+                        styles.savedAddrOption,
+                        isSelected && styles.savedAddrOptionActive,
+                        { padding: scaleWidth(12), borderRadius: scaleWidth(12), marginTop: scaleHeight(10) },
+                      ]}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                          <Ionicons
+                            name={isSelected ? 'radio-button-on' : 'radio-button-off'}
+                            size={scaleFont(18)}
+                            color={isSelected ? colors.primary : '#9CA3AF'}
+                          />
+                          <View style={[styles.addressLabelBadge, { marginLeft: scaleWidth(8) }]}>
+                            <Text style={[styles.addressLabelBadgeText, { fontSize: scaleFont(10) }]}>
+                              {addr.label}
+                            </Text>
+                          </View>
+                          <Text style={[styles.addressRecipient, { fontSize: scaleFont(13), marginLeft: scaleWidth(8) }]}>
+                            {addr.phoneNumber || user?.mobileNumber || ''}
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          onPress={() => onDeleteAddress(addr.id)}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Ionicons name="trash-outline" size={scaleFont(17)} color="#B91C1C" />
+                        </TouchableOpacity>
+                      </View>
+                      <Text style={[styles.addressDetails, { fontSize: scaleFont(12), marginTop: scaleHeight(6), marginLeft: scaleWidth(26) }]}>
+                        {[addr.addressLine1, addr.addressLine2, addr.city, `${addr.state} - ${addr.pincode}`]
+                          .filter(Boolean)
+                          .join(', ')}
+                      </Text>
+                      {(addr.phoneNumber || user?.mobileNumber) ? (
+                        <Text style={[styles.addressPhoneSub, { fontSize: scaleFont(11.5), marginTop: scaleHeight(2), marginLeft: scaleWidth(26) }]}>
+                          Phone: {addr.phoneNumber || user?.mobileNumber}
+                        </Text>
+                      ) : null}
+                    </TouchableOpacity>
+                  );
+                })}
+
+                <TouchableOpacity
+                  onPress={() => setIsAddingAddress(true)}
+                  activeOpacity={0.85}
+                  style={[
+                    styles.addAnotherAddrBtn,
+                    {
+                      marginTop: scaleHeight(14),
+                      paddingVertical: scaleHeight(12),
+                      borderRadius: scaleWidth(12),
+                    },
+                  ]}
+                >
+                  <Ionicons name="add-circle-outline" size={scaleFont(18)} color={colors.primary} />
+                  <Text style={[styles.addAnotherAddrText, { fontSize: scaleFont(13.5), marginLeft: scaleWidth(6) }]}>
+                    Add New Address
+                  </Text>
+                </TouchableOpacity>
+              </ScrollView>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+        </View>
+      </Modal>
+      {/* Sacred Rudhvi Custom Selection Popups for State and City */}
+      <StateCityPickerModal
+        visible={showStatePicker}
+        mode="state"
+        selectedValue={stateName}
+        onSelect={(val) => {
+          setStateName(val);
+        }}
+        onClose={() => setShowStatePicker(false)}
+      />
+
+      <StateCityPickerModal
+        visible={showCityPicker}
+        mode="city"
+        selectedState={stateName}
+        selectedValue={city}
+        onSelect={(val) => setCity(val)}
+        onClose={() => setShowCityPicker(false)}
+      />
     </View>
   );
 }
@@ -938,6 +1407,133 @@ const styles = StyleSheet.create({
     fontFamily: typography.sansBold,
     color: '#FFFFFF',
     fontWeight: '700',
+  },
+  addressLabelBadge: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  addressLabelBadgeText: {
+    fontFamily: typography.sansBold,
+    color: '#92400E',
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  addressRecipient: {
+    fontFamily: typography.sansSemiBold,
+    color: '#1C1C1E',
+    fontWeight: '600',
+  },
+  noAddressBox: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#F59E0B',
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  noAddressText: {
+    flex: 1,
+    fontFamily: typography.sansMedium,
+    color: '#92400E',
+  },
+  addrModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  addrModalSheet: {
+    backgroundColor: '#FFFFFF',
+    width: '100%',
+  },
+  addrModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  addrModalTitle: {
+    fontFamily: typography.serifBold,
+    color: '#1C1C1E',
+    fontWeight: '700',
+  },
+  formFieldLabel: {
+    fontFamily: typography.sansSemiBold,
+    color: '#374151',
+    marginBottom: 4,
+  },
+  labelChipsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  labelChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    backgroundColor: '#F9FAFB',
+  },
+  labelChipActive: {
+    borderColor: colors.primary,
+    backgroundColor: '#FEF2F2',
+  },
+  labelChipText: {
+    fontFamily: typography.sansMedium,
+    color: '#4B5563',
+  },
+  labelChipTextActive: {
+    color: colors.primary,
+    fontWeight: '700',
+  },
+  addrInput: {
+    backgroundColor: '#FAF7F2',
+    borderWidth: 1,
+    borderColor: '#E6E1D9',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: '#1C1C1E',
+    fontFamily: typography.sansRegular,
+  },
+  savedAddrOption: {
+    backgroundColor: '#FAF7F2',
+    borderWidth: 1,
+    borderColor: '#E6E1D9',
+  },
+  savedAddrOptionActive: {
+    borderColor: colors.primary,
+    backgroundColor: '#FFF8F6',
+  },
+  addressPhoneSub: {
+    fontFamily: typography.sansRegular,
+    color: '#6B7280',
+  },
+  addAnotherAddrBtn: {
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderStyle: 'dashed',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addAnotherAddrText: {
+    fontFamily: typography.sansBold,
+    color: colors.primary,
+    fontWeight: '700',
+  },
+  pickerTouchable: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FAF7F2',
+    borderWidth: 1,
+    borderColor: '#E6E1D9',
+  },
+  pickerTouchableText: {
+    fontFamily: typography.sansRegular,
+    flex: 1,
   },
 });
 

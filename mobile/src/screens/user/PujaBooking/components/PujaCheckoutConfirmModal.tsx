@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { Devotee, OptionalSeva, PujaPackage } from '../../../../types/pujaBooking';
 import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
+import { SavedAddress } from '../../Shop/components/CartView';
 
 export interface PujaCheckoutConfirmModalProps {
   visible: boolean;
@@ -27,6 +28,8 @@ export interface PujaCheckoutConfirmModalProps {
   selectedSevas: OptionalSeva[];
   contactPhone?: string;
   contactEmail?: string;
+  requiresShipping?: boolean;
+  selectedAddress?: SavedAddress | null;
   strings: PujaTranslationDictionary;
 }
 
@@ -43,6 +46,8 @@ export default function PujaCheckoutConfirmModal({
   selectedSevas,
   contactPhone,
   contactEmail,
+  requiresShipping = false,
+  selectedAddress = null,
   strings,
 }: PujaCheckoutConfirmModalProps): React.JSX.Element {
   const { scaleWidth, scaleHeight, scaleFont, width } = useResponsive();
@@ -55,6 +60,8 @@ export default function PujaCheckoutConfirmModal({
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent={true}
+      navigationBarTranslucent={true}
       animationType="fade"
       onRequestClose={isSubmitting ? undefined : onClose}
     >
@@ -167,6 +174,24 @@ export default function PujaCheckoutConfirmModal({
                         Email: {contactEmail}
                       </Text>
                     )}
+                  </View>
+                )}
+
+                {/* Prasad Delivery Address (when shipping included) */}
+                {requiresShipping && selectedAddress && (
+                  <View style={[styles.summaryCardBox, { borderRadius: scaleWidth(12), padding: scaleWidth(10), marginBottom: scaleHeight(10) }]}>
+                    <View style={styles.sectionHeaderRow}>
+                      <Ionicons name="location-outline" size={scaleFont(14)} color="#800000" />
+                      <Text style={[styles.sectionHeading, { fontSize: scaleFont(11.5), marginLeft: scaleWidth(6) }]}>
+                        {strings.deliveryAddressTitle || 'Prasad Delivery Address'}
+                      </Text>
+                    </View>
+                    <Text style={[styles.contactLine, { fontSize: scaleFont(12), marginTop: scaleHeight(4), fontWeight: '700' }]}>
+                      {selectedAddress.fullName || devotees[0]?.name} • {selectedAddress.phoneNumber || contactPhone}
+                    </Text>
+                    <Text style={[styles.contactLine, { fontSize: scaleFont(11), marginTop: scaleHeight(2), color: '#475569' }]}>
+                      {[selectedAddress.addressLine1, selectedAddress.addressLine2, selectedAddress.city, `${selectedAddress.state} - ${selectedAddress.pincode}`].filter(Boolean).join(', ')}
+                    </Text>
                   </View>
                 )}
               </ScrollView>

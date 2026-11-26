@@ -1,15 +1,27 @@
 import React, { useState } from 'react';
-import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
+import {
+  View,
+  Text,
+  Image,
+  TouchableOpacity,
+  StyleSheet,
+  Modal,
+  TouchableWithoutFeedback,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Product } from '../../../../types/product';
 import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { TranslationDictionary } from '../../../../i18n/translations';
+import { resolveStoreImage } from '../../../../utils/productImageUtils';
 
 interface ProductCardProps {
   product: Product;
   quantity?: number;
+  isWishlisted?: boolean;
+  onToggleWishlist?: (product: Product) => void;
   onAddToCart: (product: Product) => void;
   onIncrement?: (product: Product) => void;
   onDecrement?: (product: Product) => void;
@@ -20,37 +32,58 @@ interface ProductCardProps {
 export default function ProductCard({
   product,
   quantity = 0,
+  isWishlisted: controlledWishlisted,
+  onToggleWishlist,
   onAddToCart,
   onIncrement,
   onDecrement,
   onProductPress,
   strings,
 }: ProductCardProps): React.JSX.Element {
-  const { scaleFont, scaleWidth, scaleHeight } = useResponsive();
-  const [isWishlisted, setIsWishlisted] = useState(false);
+  const insets = useSafeAreaInsets();
+  const { scaleFont, scaleWidth, scaleHeight, width, height } = useResponsive();
+  const [localWishlisted, setLocalWishlisted] = useState(false);
+  const [isFullScreenOpen, setIsFullScreenOpen] = useState(false);
+  const isWishlisted = onToggleWishlist ? Boolean(controlledWishlisted) : localWishlisted;
 
-  const imageSource =
-    typeof product.imageUrl === 'number'
-      ? product.imageUrl
-      : product.imageUrl && !product.imageUrl.startsWith('http')
-      ? require('../../../../../assets/shop/brass_thali.jpg')
-      : { uri: product.imageUrl };
+  const imageSource = resolveStoreImage(product.imageUrl, product.title, product.category);
 
   return (
-    <TouchableOpacity
-      activeOpacity={0.92}
-      onPress={() => onProductPress && onProductPress(product)}
-      style={[
-        styles.card,
-        {
-          borderRadius: scaleWidth(14),
-          marginBottom: scaleHeight(12),
-        },
-      ]}
-    >
-      {/* Product Image + Overlays */}
-      <View style={[styles.imageContainer, { height: scaleHeight(116) }]}>
-        <Image source={imageSource} style={styles.image} resizeMode="cover" />
+    <>
+      <TouchableOpacity
+        activeOpacity={0.92}
+        onPress={() => onProductPress && onProductPress(product)}
+        style={[
+          styles.card,
+          {
+            borderRadius: scaleWidth(14),
+            marginBottom: scaleHeight(12),
+          },
+        ]}
+      >
+        {/* Product Image + Overlays */}
+        <View style={[styles.imageContainer, { height: scaleHeight(116) }]}>
+          <TouchableOpacity
+            activeOpacity={0.88}
+            onPress={() => setIsFullScreenOpen(true)}
+            style={StyleSheet.absoluteFill}
+            accessibilityLabel={`View full screen image of ${product.title}`}
+          >
+            <Image source={imageSource} style={styles.image} resizeMode="cover" />
+            <View
+              style={[
+                styles.expandBadge,
+                {
+                  bottom: scaleHeight(5),
+                  right: scaleWidth(5),
+                  borderRadius: scaleWidth(8),
+                  padding: scaleWidth(3),
+                },
+              ]}
+            >
+              <Ionicons name="scan-outline" size={scaleFont(10.5)} color="#FFFFFF" />
+            </View>
+          </TouchableOpacity>
 
         {/* Badge (Popular or 10% OFF) */}
         {product.badge ? (
@@ -75,7 +108,13 @@ export default function ProductCard({
         {/* Wishlist Heart Icon */}
         <TouchableOpacity
           activeOpacity={0.7}
-          onPress={() => setIsWishlisted(!isWishlisted)}
+          onPress={() => {
+            if (onToggleWishlist) {
+              onToggleWishlist(product);
+            } else {
+              setLocalWishlisted(!localWishlisted);
+            }
+          }}
           style={[
             styles.heartCircle,
             {
@@ -207,6 +246,148 @@ export default function ProductCard({
         </View>
       </View>
     </TouchableOpacity>
+
+    {/* Full-Screen Image Preview Modal */}
+    <Modal
+      visible={isFullScreenOpen}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setIsFullScreenOpen(false)}
+      statusBarTranslucent
+    >
+      <View style={styles.fullScreenOverlay}>
+        {/* Header Bar with Safe Top Padding */}
+        <View
+          style={[
+            styles.fullScreenHeader,
+            {
+              paddingTop: Math.max(insets.top, scaleHeight(16)) + scaleHeight(6),
+              paddingHorizontal: scaleWidth(18),
+              paddingBottom: scaleHeight(12),
+            },
+          ]}
+        >
+          <View style={{ flex: 1, marginRight: scaleWidth(12) }}>
+            <Text numberOfLines={1} style={[styles.fullScreenTitle, { fontSize: scaleFont(16) }]}>
+              {product.title}
+            </Text>
+            {product.subtitle ? (
+              <Text numberOfLines={1} style={[styles.fullScreenSubtitle, { fontSize: scaleFont(11.5) }]}>
+                {product.subtitle}
+              </Text>
+            ) : null}
+          </View>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => setIsFullScreenOpen(false)}
+            style={[
+              styles.fullScreenCloseBtn,
+              {
+                width: scaleWidth(36),
+                height: scaleWidth(36),
+                borderRadius: scaleWidth(18),
+              },
+            ]}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityLabel="Close full screen image"
+          >
+            <Ionicons name="close" size={scaleFont(22)} color="#FFFFFF" />
+          </TouchableOpacity>
+        </View>
+
+        {/* Centered Image Preview */}
+        <TouchableWithoutFeedback onPress={() => setIsFullScreenOpen(false)}>
+          <View style={styles.fullScreenImageWrapper}>
+            <TouchableWithoutFeedback>
+              <Image
+                source={imageSource}
+                style={[
+                  styles.fullScreenImage,
+                  {
+                    width: width,
+                    height: Math.min(height * 0.68, scaleHeight(520)),
+                  },
+                ]}
+                resizeMode="contain"
+              />
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+
+        {/* Bottom Bar with Price & Add to Cart action */}
+        <View
+          style={[
+            styles.fullScreenFooter,
+            {
+              paddingBottom: Math.max(insets.bottom, scaleHeight(16)) + scaleHeight(10),
+              paddingHorizontal: scaleWidth(20),
+              paddingTop: scaleHeight(14),
+            },
+          ]}
+        >
+          <View>
+            <Text style={[styles.fullScreenPrice, { fontSize: scaleFont(18) }]}>
+              ₹{product.price}
+            </Text>
+            <View style={[styles.stockRow, { marginTop: scaleHeight(2) }]}>
+              <View style={styles.stockDot} />
+              <Text style={[styles.stockText, { fontSize: scaleFont(11), color: '#4ADE80' }]}>
+                {strings.inStock}
+              </Text>
+            </View>
+          </View>
+
+          {quantity > 0 ? (
+            <View
+              style={[
+                styles.qtyContainer,
+                {
+                  borderRadius: scaleWidth(12),
+                  height: scaleHeight(36),
+                  minWidth: scaleWidth(100),
+                  paddingHorizontal: scaleWidth(6),
+                },
+              ]}
+            >
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => onDecrement && onDecrement(product)}
+                style={[styles.qtyBtn, { width: scaleWidth(28), height: scaleHeight(28) }]}
+              >
+                <Ionicons name="remove" size={scaleFont(16)} color="#FFFFFF" />
+              </TouchableOpacity>
+              <Text style={[styles.qtyText, { fontSize: scaleFont(14) }]}>{quantity}</Text>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => onIncrement && onIncrement(product)}
+                style={[styles.qtyBtn, { width: scaleWidth(28), height: scaleHeight(28) }]}
+              >
+                <Ionicons name="add" size={scaleFont(16)} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => onAddToCart(product)}
+              style={[
+                styles.fullScreenAddBtn,
+                {
+                  paddingHorizontal: scaleWidth(20),
+                  height: scaleHeight(38),
+                  borderRadius: scaleWidth(12),
+                },
+              ]}
+            >
+              <Ionicons name="add" size={scaleFont(16)} color="#FFFFFF" style={{ marginRight: scaleWidth(4) }} />
+              <Text style={[styles.addBtnText, { fontSize: scaleFont(13) }]}>
+                {strings.addToCart}
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+    </Modal>
+  </>
   );
 }
 
@@ -343,5 +524,68 @@ const styles = StyleSheet.create({
     minWidth: 18,
     textAlign: 'center',
     includeFontPadding: false,
+  },
+  expandBadge: {
+    position: 'absolute',
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fullScreenOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(5, 5, 5, 0.96)',
+    justifyContent: 'space-between',
+  },
+  fullScreenHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    zIndex: 10,
+  },
+  fullScreenTitle: {
+    fontFamily: typography.serifBold,
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  fullScreenSubtitle: {
+    fontFamily: typography.sansRegular,
+    color: '#F59E0B',
+    marginTop: 2,
+  },
+  fullScreenCloseBtn: {
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fullScreenImageWrapper: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+  },
+  fullScreenImage: {},
+  fullScreenFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(20, 15, 12, 0.88)',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  fullScreenPrice: {
+    fontFamily: typography.sansBold,
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
+  fullScreenAddBtn: {
+    flexDirection: 'row',
+    backgroundColor: '#8B0D18',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#8B0D18',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 4,
+    elevation: 3,
   },
 });

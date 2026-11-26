@@ -10,6 +10,13 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
+import { PujaDetailsSkeleton } from '../../common/Skeleton';
+import {
+  parsePujaDateTime,
+  calculateCountdown,
+  formatBookingEndsDisplay,
+  PujaCountdown,
+} from '../../../../utils/pujaDateUtils';
 
 export interface PujaDetailsData {
   id?: string;
@@ -20,6 +27,8 @@ export interface PujaDetailsData {
   bookingEndsIn?: string;
   price?: number;
   image?: any;
+  cover?: string;
+  images?: string[];
   category?: string;
   benefits?: string;
   tagline?: string;
@@ -28,55 +37,78 @@ export interface PujaDetailsData {
 interface PujaDetailsViewProps {
   strings: PujaTranslationDictionary;
   puja?: PujaDetailsData;
+  isLoading?: boolean;
   onSelectPackage: () => void;
 }
 
 export const PujaDetailsView: React.FC<PujaDetailsViewProps> = ({
   strings,
   puja,
+  isLoading = false,
   onSelectPackage,
 }) => {
   const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
 
-  const displayTitle = puja?.title || strings.pujaMaaTaraTitle;
-  const displaySubtitle = puja?.subtitle || strings.pujaMaaTaraSubtitle;
-  const displayLocation = puja?.templeLocation || 'Tarapith, West Bengal';
-  const displayDate = puja?.pujaDate || strings.pujaDateValue;
-  const displayPrice = puja?.price || 799;
-  const displayImage = puja?.image || require('../../../../../assets/puja/maa_tara.jpg');
+  if (isLoading || !puja || !puja.title) {
+    return <PujaDetailsSkeleton />;
+  }
+
+  const displayTitle = puja.title;
+  const displaySubtitle = puja.subtitle || 'Sacred online Vedic ritual';
+  const resolveImageSource = (img: any) => {
+    if (!img) return require('../../../../../assets/puja/maa_tara.jpg');
+    if (typeof img === 'number') return img;
+    if (typeof img === 'string') {
+      if (
+        img.startsWith('http://') ||
+        img.startsWith('https://') ||
+        img.startsWith('data:') ||
+        img.startsWith('file://') ||
+        img.startsWith('blob:')
+      ) {
+        return { uri: img };
+      }
+      if (img.includes('kali')) return require('../../../../../assets/dashboard/maa_kali_puja.jpg');
+      if (img.includes('mrityunjaya')) return require('../../../../../assets/dashboard/mahamrityunjaya_puja.jpg');
+      if (img.includes('lakshmi')) return require('../../../../../assets/dashboard/lakshmi_puja.jpg');
+      return require('../../../../../assets/puja/maa_tara.jpg');
+    }
+    if (img.uri) return img;
+    return require('../../../../../assets/puja/maa_tara.jpg');
+  };
+
+  const displayLocation = puja.templeLocation || 'Vedic Sacred Temple';
+  const displayDate = puja.pujaDate || 'Upcoming Auspicious Date';
+  const displayPrice = puja.price || 499;
+  const rawImage = puja.cover || puja.image || require('../../../../../assets/puja/maa_tara.jpg');
+  const displayImage = resolveImageSource(rawImage);
 
   const bottomBarPaddingBottom = Math.max(insets.bottom, scaleHeight(14));
   const bottomBarTotalHeight = scaleHeight(48) + scaleHeight(12) + bottomBarPaddingBottom;
 
-  // Live countdown state
-  const [timeLeft, setTimeLeft] = useState({
-    days: 22,
-    hours: 12,
-    minutes: 16,
-    seconds: 3,
-  });
+  // Real-time booking ends calculation based on puja date and timing
+  const bookingDeadline = React.useMemo(() => {
+    return parsePujaDateTime(displayDate, puja?.bookingEndsIn || (puja as any)?.pujaSlot);
+  }, [displayDate, puja?.bookingEndsIn, (puja as any)?.pujaSlot]);
+
+  const bookingEndsFormatted = React.useMemo(() => {
+    return formatBookingEndsDisplay(displayDate, puja?.bookingEndsIn || (puja as any)?.pujaSlot);
+  }, [displayDate, puja?.bookingEndsIn, (puja as any)?.pujaSlot]);
+
+  // Live countdown state computed from actual booking deadline
+  const [countdown, setCountdown] = useState<PujaCountdown>(() =>
+    calculateCountdown(bookingDeadline)
+  );
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev.seconds > 0) {
-          return { ...prev, seconds: prev.seconds - 1 };
-        }
-        if (prev.minutes > 0) {
-          return { ...prev, minutes: 59, seconds: 59 };
-        }
-        if (prev.hours > 0) {
-          return { ...prev, hours: prev.hours - 1, minutes: 59, seconds: 59 };
-        }
-        if (prev.days > 0) {
-          return { ...prev, days: prev.days - 1, hours: 23, minutes: 59, seconds: 59 };
-        }
-        return prev;
-      });
-    }, 1000);
+    const updateCountdown = () => {
+      setCountdown(calculateCountdown(bookingDeadline));
+    };
+    updateCountdown();
+    const timer = setInterval(updateCountdown, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [bookingDeadline]);
 
   const format2Digits = (num: number) => num.toString().padStart(2, '0');
 
@@ -99,58 +131,13 @@ export const PujaDetailsView: React.FC<PujaDetailsViewProps> = ({
           <Text style={[styles.breadcrumbActive, { fontSize: scaleFont(12) }]}>{strings.pujaFeatured}</Text>
         </View>
 
-        {/* Hero Card Banner */}
-        <View style={[styles.heroCard, { borderRadius: scaleWidth(16), marginBottom: scaleHeight(20) }]}>
-          {/* Background puja image */}
+        {/* Hero Cover Card - Clean Image Uploaded by Admin */}
+        <View style={[styles.heroCoverCard, { borderRadius: scaleWidth(16), marginBottom: scaleHeight(18) }]}>
           <Image
             source={displayImage}
-            style={styles.heroBackgroundImage}
+            style={styles.heroCoverImage}
             resizeMode="cover"
           />
-          {/* Rich Gradient Overlay */}
-          <View style={styles.heroOverlay}>
-            <View style={[styles.heroInnerBorder, { paddingHorizontal: scaleWidth(14), paddingTop: scaleHeight(14), paddingBottom: scaleHeight(16) }]}>
-              {/* Gold Title */}
-              <Text style={[styles.heroTitleGold, { fontSize: scaleFont(22), lineHeight: scaleFont(27) }]}>
-                {displayTitle.toUpperCase()}
-              </Text>
-              <Text style={[styles.heroSubtitleGold, { fontSize: scaleFont(16), marginBottom: scaleHeight(6) }]}>
-                Sacred Online Vedic Ritual
-              </Text>
-
-              {/* Decorative flourish */}
-              <View style={styles.flourishRow}>
-                <View style={styles.flourishLine} />
-                <Text style={styles.flourishSymbol}>❖</Text>
-                <View style={styles.flourishLine} />
-              </View>
-
-              <Text style={[styles.heroTagline, { fontSize: scaleFont(12), marginVertical: scaleHeight(6) }]}>
-                {strings.pujaHeroTagline}
-              </Text>
-
-              {/* Tag Pills */}
-              <View style={styles.tagPillsContainer}>
-                <View style={styles.tagPillRow}>
-                  <View style={[styles.tagPill, { paddingHorizontal: scaleWidth(10), paddingVertical: scaleHeight(4) }]}>
-                    <Text style={[styles.tagPillText, { fontSize: scaleFont(10) }]}>{strings.pujaTagChants}</Text>
-                  </View>
-                  <View style={[styles.tagPill, { paddingHorizontal: scaleWidth(10), paddingVertical: scaleHeight(4) }]}>
-                    <Text style={[styles.tagPillText, { fontSize: scaleFont(10) }]}>{strings.pujaTagNameGotra}</Text>
-                  </View>
-                </View>
-                <View style={[styles.tagPill, { alignSelf: 'flex-start', marginTop: scaleHeight(6), paddingHorizontal: scaleWidth(12), paddingVertical: scaleHeight(4) }]}>
-                  <Text style={[styles.tagPillText, { fontSize: scaleFont(10) }]}>{strings.pujaTagOfferings}</Text>
-                </View>
-              </View>
-
-              {/* Temple Location Badge */}
-              <View style={[styles.locationBadge, { marginTop: scaleHeight(10) }]}>
-                <Text style={[styles.templeIcon, { fontSize: scaleFont(12) }]}>🛕</Text>
-                <Text style={[styles.locationText, { fontSize: scaleFont(11), marginLeft: scaleWidth(4) }]}>{displayLocation}</Text>
-              </View>
-            </View>
-          </View>
         </View>
 
         {/* Title & Subtitle */}
@@ -180,51 +167,120 @@ export const PujaDetailsView: React.FC<PujaDetailsViewProps> = ({
             <Text style={[styles.detailIcon, { fontSize: scaleFont(14) }]}>🕒</Text>
             <Text style={[styles.detailLabel, { fontSize: scaleFont(12) }]}>{strings.pujaBookingEndsLabel} </Text>
             <Text
-              style={[styles.detailValueBold, { fontSize: scaleFont(12), flexShrink: 1 }]}
+              style={[
+                styles.detailValueBold,
+                {
+                  fontSize: scaleFont(12),
+                  flexShrink: 1,
+                  color: countdown.isExpired ? '#DC2626' : undefined,
+                },
+              ]}
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.8}
             >
-              {strings.pujaBookingEndsValue}
+              {countdown.isExpired ? 'Booking Closed' : bookingEndsFormatted}
             </Text>
           </View>
         </View>
 
+        {/* Package Inclusions Card if set by admin */}
+        {(puja as any)?.inclusions ? (
+          <View
+            style={{
+              backgroundColor: '#FFFBEB',
+              borderWidth: 1,
+              borderColor: '#FDE68A',
+              borderRadius: scaleWidth(12),
+              padding: scaleWidth(14),
+              marginTop: scaleHeight(12),
+              marginBottom: scaleHeight(6),
+            }}
+          >
+            <Text
+              style={{
+                fontSize: scaleFont(12),
+                fontWeight: '700',
+                color: '#92400E',
+                marginBottom: scaleHeight(4),
+              }}
+            >
+              🛕 Package Inclusions
+            </Text>
+            <Text
+              style={{
+                fontSize: scaleFont(11),
+                color: '#78350F',
+                lineHeight: scaleFont(16),
+              }}
+            >
+              {(puja as any).inclusions}
+            </Text>
+          </View>
+        ) : null}
+
         {/* Booking Ends In Timer Box */}
-        <View style={[styles.timerCard, { marginVertical: scaleHeight(18), borderRadius: scaleWidth(14), padding: scaleWidth(14) }]}>
-          <Text style={[styles.timerCardTitle, { fontSize: scaleFont(12), marginBottom: scaleHeight(10) }]}>
-            {strings.pujaBookingEndsIn}
-          </Text>
+        {countdown.isExpired ? (
+          <View
+            style={[
+              styles.timerCard,
+              {
+                marginVertical: scaleHeight(18),
+                borderRadius: scaleWidth(14),
+                padding: scaleWidth(14),
+                backgroundColor: '#FEF2F2',
+                borderColor: '#FECACA',
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.timerCardTitle,
+                { fontSize: scaleFont(12), color: '#DC2626', marginBottom: scaleHeight(4), fontWeight: '700' },
+              ]}
+            >
+              ⚠️ Bookings Closed for this Ritual Date
+            </Text>
+            <Text style={{ fontSize: scaleFont(11), color: '#991B1B', textAlign: 'center', lineHeight: scaleFont(16) }}>
+              The ritual date or booking window has passed. Devotees can view past recordings or choose an upcoming puja.
+            </Text>
+          </View>
+        ) : (
+          <View style={[styles.timerCard, { marginVertical: scaleHeight(18), borderRadius: scaleWidth(14), padding: scaleWidth(14) }]}>
+            <Text style={[styles.timerCardTitle, { fontSize: scaleFont(12), marginBottom: scaleHeight(10) }]}>
+              {strings.pujaBookingEndsIn}
+            </Text>
 
-          <View style={styles.timerColumnsRow}>
-            {/* Days */}
-            <View style={styles.timerUnit}>
-              <Text style={[styles.timerValue, { fontSize: scaleFont(22) }]}>{format2Digits(timeLeft.days)}</Text>
-              <Text style={[styles.timerLabel, { fontSize: scaleFont(9) }]}>{strings.days}</Text>
-            </View>
-            <View style={styles.timerSeparator} />
+            <View style={styles.timerColumnsRow}>
+              {/* Days */}
+              <View style={styles.timerUnit}>
+                <Text style={[styles.timerValue, { fontSize: scaleFont(22) }]}>{format2Digits(countdown.days)}</Text>
+                <Text style={[styles.timerLabel, { fontSize: scaleFont(9) }]}>{strings.days}</Text>
+              </View>
+              <View style={styles.timerSeparator} />
 
-            {/* Hours */}
-            <View style={styles.timerUnit}>
-              <Text style={[styles.timerValue, { fontSize: scaleFont(22) }]}>{format2Digits(timeLeft.hours)}</Text>
-              <Text style={[styles.timerLabel, { fontSize: scaleFont(9) }]}>{strings.hrs}</Text>
-            </View>
-            <View style={styles.timerSeparator} />
+              {/* Hours */}
+              <View style={styles.timerUnit}>
+                <Text style={[styles.timerValue, { fontSize: scaleFont(22) }]}>{format2Digits(countdown.hours)}</Text>
+                <Text style={[styles.timerLabel, { fontSize: scaleFont(9) }]}>{strings.hrs}</Text>
+              </View>
+              <View style={styles.timerSeparator} />
 
-            {/* Minutes */}
-            <View style={styles.timerUnit}>
-              <Text style={[styles.timerValue, { fontSize: scaleFont(22) }]}>{format2Digits(timeLeft.minutes)}</Text>
-              <Text style={[styles.timerLabel, { fontSize: scaleFont(9) }]}>{strings.min}</Text>
-            </View>
-            <View style={styles.timerSeparator} />
+              {/* Minutes */}
+              <View style={styles.timerUnit}>
+                <Text style={[styles.timerValue, { fontSize: scaleFont(22) }]}>{format2Digits(countdown.minutes)}</Text>
+                <Text style={[styles.timerLabel, { fontSize: scaleFont(9) }]}>{strings.min}</Text>
+              </View>
+              <View style={styles.timerSeparator} />
 
-            {/* Seconds */}
-            <View style={styles.timerUnit}>
-              <Text style={[styles.timerValue, { fontSize: scaleFont(22) }]}>{format2Digits(timeLeft.seconds)}</Text>
-              <Text style={[styles.timerLabel, { fontSize: scaleFont(9) }]}>{strings.sec}</Text>
+              {/* Seconds */}
+              <View style={styles.timerUnit}>
+                <Text style={[styles.timerValue, { fontSize: scaleFont(22) }]}>{format2Digits(countdown.seconds)}</Text>
+                <Text style={[styles.timerLabel, { fontSize: scaleFont(9) }]}>{strings.sec}</Text>
+              </View>
             </View>
           </View>
-        </View>
+        )}
 
         {/* Social Proof Strip */}
         <View style={[styles.socialProofStrip, { marginBottom: scaleHeight(28), paddingHorizontal: scaleWidth(8) }]}>
@@ -236,7 +292,9 @@ export const PujaDetailsView: React.FC<PujaDetailsViewProps> = ({
               adjustsFontSizeToFit
               minimumFontScale={0.8}
             >
-              {strings.pujaDevoteesParticipated}
+              {(puja as any)?.bookings !== undefined && (puja as any).bookings > 0
+                ? `${(puja as any).bookings}+ devotees participated`
+                : strings.pujaDevoteesParticipated}
             </Text>
           </View>
           <View style={styles.socialProofDivider} />
@@ -248,7 +306,7 @@ export const PujaDetailsView: React.FC<PujaDetailsViewProps> = ({
               adjustsFontSizeToFit
               minimumFontScale={0.8}
             >
-              {strings.pujaSeatsAvailable}
+              {(puja as any)?.availableSeats || strings.pujaSeatsAvailable}
             </Text>
           </View>
         </View>
@@ -276,12 +334,17 @@ export const PujaDetailsView: React.FC<PujaDetailsViewProps> = ({
           </View>
 
           <TouchableOpacity
-            style={[styles.primaryButton, { height: scaleHeight(46), borderRadius: scaleWidth(23), paddingHorizontal: scaleWidth(20) }]}
-            onPress={onSelectPackage}
-            activeOpacity={0.88}
+            disabled={countdown.isExpired}
+            style={[
+              styles.primaryButton,
+              countdown.isExpired && { backgroundColor: '#9CA3AF', shadowOpacity: 0, elevation: 0 },
+              { height: scaleHeight(46), borderRadius: scaleWidth(23), paddingHorizontal: scaleWidth(20) },
+            ]}
+            onPress={countdown.isExpired ? undefined : onSelectPackage}
+            activeOpacity={countdown.isExpired ? 1 : 0.88}
           >
             <Text style={[styles.primaryButtonText, { fontSize: scaleFont(14) }]}>
-              {strings.selectPujaPackage}  →
+              {countdown.isExpired ? 'Booking Closed' : `${strings.selectPujaPackage}  →`}
             </Text>
           </TouchableOpacity>
         </View>
@@ -311,6 +374,23 @@ const styles = StyleSheet.create({
   breadcrumbActive: {
     color: '#4A4A4A',
     fontWeight: '600',
+  },
+  heroCoverCard: {
+    width: '100%',
+    aspectRatio: 16 / 9,
+    overflow: 'hidden',
+    backgroundColor: '#1E293B',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+  },
+  heroCoverImage: {
+    width: '100%',
+    height: '100%',
   },
   heroCard: {
     overflow: 'hidden',

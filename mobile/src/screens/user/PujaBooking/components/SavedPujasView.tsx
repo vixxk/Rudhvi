@@ -10,6 +10,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
+import { isPujaDateExpired } from '../../../../utils/pujaDateUtils';
 
 export interface SavedPujaItem {
   id: string;
@@ -42,6 +43,20 @@ export const SavedPujasView: React.FC<SavedPujasViewProps> = ({
 }) => {
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
 
+  // Automatically filter out any pujas whose date has expired
+  const activeSavedPujas = React.useMemo(() => {
+    return (savedPujas || []).filter((item) => !isPujaDateExpired(item.pujaDate));
+  }, [savedPujas]);
+
+  // Clean up any expired ones from storage if detected
+  React.useEffect(() => {
+    savedPujas.forEach((item) => {
+      if (isPujaDateExpired(item.pujaDate)) {
+        onRemovePuja(item.id);
+      }
+    });
+  }, [savedPujas, onRemovePuja]);
+
   return (
     <View style={styles.container}>
       {/* Top Header */}
@@ -54,7 +69,7 @@ export const SavedPujasView: React.FC<SavedPujasViewProps> = ({
           <Ionicons name="chevron-back" size={scaleFont(24)} color="#800000" />
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { fontSize: scaleFont(18) }]}>
-          Saved Pujas ({savedPujas.length})
+          Saved Pujas ({activeSavedPujas.length})
         </Text>
         <View style={{ width: scaleWidth(36) }} />
       </View>
@@ -71,7 +86,7 @@ export const SavedPujasView: React.FC<SavedPujasViewProps> = ({
           </Text>
         </View>
 
-        {savedPujas.length === 0 ? (
+        {activeSavedPujas.length === 0 ? (
           <View style={[styles.emptyContainer, { paddingVertical: scaleHeight(60) }]}>
             <View style={[styles.emptyIconRing, { width: scaleWidth(72), height: scaleWidth(72), borderRadius: scaleWidth(36) }]}>
               <Ionicons name="bookmark-outline" size={scaleFont(32)} color="#B45309" />
@@ -94,7 +109,7 @@ export const SavedPujasView: React.FC<SavedPujasViewProps> = ({
           </View>
         ) : (
           <View style={styles.pujasGrid}>
-            {savedPujas.map((item) => (
+            {activeSavedPujas.map((item) => (
               <View
                 key={item.id}
                 style={[styles.pujaCard, { borderRadius: scaleWidth(14), marginBottom: scaleHeight(14) }]}

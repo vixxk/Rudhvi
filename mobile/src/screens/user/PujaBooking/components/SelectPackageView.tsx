@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -31,7 +31,13 @@ export const SelectPackageView: React.FC<SelectPackageViewProps> = ({
 }) => {
   const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
-  const [expandedId, setExpandedId] = useState<string | null>('family');
+  const [expandedId, setExpandedId] = useState<string | null>(selectedPackage?.id || null);
+
+  useEffect(() => {
+    if (selectedPackage?.id) {
+      setExpandedId(selectedPackage.id);
+    }
+  }, [selectedPackage?.id]);
 
   const bottomBarPaddingBottom = Math.max(insets.bottom, scaleHeight(12));
   const bottomBarTotalHeight = scaleHeight(64) + bottomBarPaddingBottom;
@@ -45,7 +51,7 @@ export const SelectPackageView: React.FC<SelectPackageViewProps> = ({
       price: 499,
       image: require('../../../../../assets/puja/single_pkg.jpg'),
       bullets: [
-        strings.bulletDevoteeCount,
+        strings.bulletSingleDevotee,
         strings.bulletPanditCall,
         strings.bulletOptionalOfferings,
         strings.bulletPrasadDelivery,
@@ -60,7 +66,7 @@ export const SelectPackageView: React.FC<SelectPackageViewProps> = ({
       price: 799,
       image: require('../../../../../assets/puja/couple_pkg.jpg'),
       bullets: [
-        strings.bulletDevoteeCount,
+        strings.bulletCoupleDevotees,
         strings.bulletPanditCall,
         strings.bulletOptionalOfferings,
         strings.bulletPrasadDelivery,
@@ -75,7 +81,7 @@ export const SelectPackageView: React.FC<SelectPackageViewProps> = ({
       price: 1399,
       image: require('../../../../../assets/puja/family_pkg.jpg'),
       bullets: [
-        strings.bulletDevoteeCount,
+        strings.bulletFamilyDevotees,
         strings.bulletPanditCall,
         strings.bulletOptionalOfferings,
         strings.bulletPrasadDelivery,

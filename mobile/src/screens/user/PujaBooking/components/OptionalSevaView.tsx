@@ -7,6 +7,7 @@ import {
   Image,
   TouchableOpacity,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { OptionalSeva, PujaPackage } from '../../../../types/pujaBooking';
 import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
@@ -31,6 +32,7 @@ export const OptionalSevaView: React.FC<OptionalSevaViewProps> = ({
   onContinue,
   onChangePackage,
 }) => {
+  const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
 
   const availableSevas: OptionalSeva[] = [
@@ -201,7 +203,16 @@ export const OptionalSevaView: React.FC<OptionalSevaViewProps> = ({
       </ScrollView>
 
       {/* Sticky Bottom Footer */}
-      <View style={[styles.bottomBar, { paddingHorizontal: horizontalPadding, paddingVertical: scaleHeight(10) }]}>
+      <View
+        style={[
+          styles.bottomBar,
+          {
+            paddingHorizontal: horizontalPadding,
+            paddingTop: scaleHeight(10),
+            paddingBottom: Math.max(insets.bottom, scaleHeight(12)) + scaleHeight(4),
+          },
+        ]}
+      >
         <TouchableOpacity
           style={[styles.backButton, { height: scaleHeight(40), borderRadius: scaleWidth(8), paddingHorizontal: scaleWidth(14) }]}
           onPress={onBack}

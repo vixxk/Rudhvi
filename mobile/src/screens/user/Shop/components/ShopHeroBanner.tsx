@@ -1,7 +1,6 @@
 import React from 'react';
-import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../../../../theme/colors';
+import { View, Text, Image, StyleSheet, TouchableOpacity } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { TranslationDictionary } from '../../../../i18n/translations';
@@ -15,15 +14,41 @@ export default function ShopHeroBanner({
   onShopNowPress,
   strings,
 }: ShopHeroBannerProps): React.JSX.Element {
-  const { scaleFont, scaleWidth, scaleHeight } = useResponsive();
+  const { scaleFont, scaleWidth, scaleHeight, contentWidth } = useResponsive();
+  const bannerHeight = Math.round(contentWidth * (585 / 1376));
 
   return (
-    <View style={[styles.bannerContainer, { height: scaleHeight(154), borderRadius: scaleWidth(16) }]}>
-      {/* Background Image spanning full card */}
+    <TouchableOpacity
+      activeOpacity={0.92}
+      onPress={onShopNowPress}
+      style={[
+        styles.bannerContainer,
+        {
+          height: bannerHeight,
+          borderRadius: scaleWidth(16),
+        },
+      ]}
+      accessibilityRole="button"
+      accessibilityLabel={strings.heroEverythingPuja}
+    >
+      {/* Background Image: Wide panoramic framing, perfectly proportioned without excessive zoom */}
       <Image
         source={require('../../../../../assets/shop/shop_hero_banner_exact.jpg')}
         style={StyleSheet.absoluteFill}
         resizeMode="cover"
+      />
+
+      {/* Soft left gradient wash for crystal-clear text readability without a hard vertical edge */}
+      <LinearGradient
+        colors={[
+          'rgba(255, 250, 242, 0.94)',
+          'rgba(255, 250, 242, 0.82)',
+          'rgba(255, 250, 242, 0.35)',
+          'transparent',
+        ]}
+        start={{ x: 0, y: 0.5 }}
+        end={{ x: 0.92, y: 0.5 }}
+        style={StyleSheet.absoluteFill}
       />
 
       {/* Left Content Column */}
@@ -32,10 +57,11 @@ export default function ShopHeroBanner({
           style={[
             styles.heading,
             {
-              fontSize: scaleFont(21),
-              lineHeight: scaleFont(25),
+              fontSize: scaleFont(20),
+              lineHeight: scaleFont(24),
             },
           ]}
+          numberOfLines={2}
         >
           {strings.heroEverythingPuja}
         </Text>
@@ -46,38 +72,15 @@ export default function ShopHeroBanner({
             {
               fontSize: scaleFont(11.5),
               lineHeight: scaleFont(15),
-              marginTop: scaleHeight(3),
-              marginBottom: scaleHeight(10),
+              marginTop: scaleHeight(4),
             },
           ]}
+          numberOfLines={2}
         >
           {strings.heroCuratedEssentials}
         </Text>
-
-        <TouchableOpacity
-          activeOpacity={0.88}
-          onPress={onShopNowPress}
-          style={[
-            styles.shopNowBtn,
-            {
-              borderRadius: scaleWidth(18),
-              paddingHorizontal: scaleWidth(14),
-              paddingVertical: scaleHeight(6.5),
-            },
-          ]}
-        >
-          <Text style={[styles.shopNowText, { fontSize: scaleFont(12) }]}>
-            {strings.shopNow}
-          </Text>
-          <Ionicons
-            name="arrow-forward"
-            size={scaleFont(12)}
-            color="#FFFFFF"
-            style={{ marginLeft: scaleWidth(5) }}
-          />
-        </TouchableOpacity>
       </View>
-    </View>
+    </TouchableOpacity>
   );
 }
 
@@ -86,18 +89,19 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
     justifyContent: 'center',
-    backgroundColor: '#FDFBF7',
+    backgroundColor: '#FAF5EE',
     borderWidth: 1,
     borderColor: '#EFE7DB',
     shadowColor: '#C49774',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 5,
-    elevation: 2,
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    elevation: 3,
   },
   contentCol: {
     position: 'absolute',
     zIndex: 2,
+    justifyContent: 'center',
   },
   heading: {
     fontFamily: typography.serifBold,
@@ -107,22 +111,6 @@ const styles = StyleSheet.create({
   },
   subheading: {
     fontFamily: typography.sansRegular,
-    color: '#61584F',
-  },
-  shopNowBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    backgroundColor: '#8B0D18',
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
-    shadowRadius: 2,
-  },
-  shopNowText: {
-    fontFamily: typography.sansBold,
-    color: '#FFFFFF',
-    fontWeight: '700',
+    color: '#5C4A3A',
   },
 });

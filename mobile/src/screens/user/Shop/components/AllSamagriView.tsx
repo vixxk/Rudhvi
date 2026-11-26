@@ -14,6 +14,7 @@ import NotificationBell from '../../UserDashboard/components/NotificationBell';
 import ProductCard from './ProductCard';
 import FloatingCartBar from './FloatingCartBar';
 import SortModal from '../../VerifiedAstrologers/components/SortModal';
+import VoiceSearchModal from '../../UserDashboard/components/VoiceSearchModal';
 import { Product, CartItem } from '../../../../types/product';
 import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
@@ -30,8 +31,11 @@ export interface AllSamagriViewProps {
   onAddToCart: (product: Product) => void;
   onIncrement?: (product: Product) => void;
   onDecrement?: (product: Product) => void;
+  favouriteIds?: string[];
+  onToggleWishlist?: (product: Product) => void;
   strings: TranslationDictionary;
   storeMode?: 'puja_samagri' | 'spiritual_store';
+  currentLanguage?: string;
 }
 
 // Complete authentic Spiritual Store Catalog
@@ -407,13 +411,17 @@ export default function AllSamagriView({
   onAddToCart,
   onIncrement,
   onDecrement,
+  favouriteIds = [],
+  onToggleWishlist,
   strings,
   storeMode = 'puja_samagri',
+  currentLanguage = 'English',
 }: AllSamagriViewProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth, scaleHeight } = useResponsive();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [isVoiceModalVisible, setIsVoiceModalVisible] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
   const [isInStockOnly, setIsInStockOnly] = useState(false);
   const [selectedSort, setSelectedSort] = useState('rating');
@@ -500,7 +508,7 @@ export default function AllSamagriView({
         </Text>
 
         <View style={styles.rightActions}>
-          <NotificationBell hasUnread={true} />
+          <NotificationBell />
           <TouchableOpacity
             activeOpacity={0.7}
             onPress={onCartPress}
@@ -536,6 +544,15 @@ export default function AllSamagriView({
             <Ionicons name="close-circle" size={scaleFont(16)} color="#8E8E93" />
           </TouchableOpacity>
         )}
+        <TouchableOpacity
+          activeOpacity={0.7}
+          onPress={() => setIsVoiceModalVisible(true)}
+          style={{ padding: 4, marginLeft: 4 }}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityLabel="Voice Search"
+        >
+          <Ionicons name="mic" size={scaleFont(18)} color={colors.primary} />
+        </TouchableOpacity>
       </View>
 
       {/* Category Filter Pills (Horizontal Scroll) */}
@@ -612,25 +629,6 @@ export default function AllSamagriView({
               {strings.inStock}
             </Text>
           </TouchableOpacity>
-
-          {/* Sort selector */}
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => setIsSortModalOpen(true)}
-            style={[
-              styles.quickPill,
-              {
-                borderRadius: scaleWidth(16),
-                paddingHorizontal: scaleWidth(10),
-                paddingVertical: scaleHeight(4.5),
-              },
-            ]}
-          >
-            <Text style={[styles.quickPillText, { fontSize: scaleFont(11.5), color: '#2C2C2E' }]}>
-              {strings.sort}
-            </Text>
-            <Ionicons name="chevron-down" size={scaleFont(11)} color="#2C2C2E" style={{ marginLeft: scaleWidth(3) }} />
-          </TouchableOpacity>
         </View>
 
         <Text style={[styles.itemCountText, { fontSize: scaleFont(11.5) }]}>
@@ -660,6 +658,8 @@ export default function AllSamagriView({
                 key={prodId}
                 product={prod}
                 quantity={inCart ? inCart.quantity : 0}
+                isWishlisted={favouriteIds.includes(prodId)}
+                onToggleWishlist={onToggleWishlist}
                 onAddToCart={onAddToCart}
                 onIncrement={onIncrement}
                 onDecrement={onDecrement}
@@ -677,13 +677,12 @@ export default function AllSamagriView({
         strings={strings}
       />
 
-      {/* Sort Modal */}
-      <SortModal
-        visible={isSortModalOpen}
-        selectedSort={selectedSort}
-        onSelectSort={setSelectedSort}
-        onClose={() => setIsSortModalOpen(false)}
-        strings={strings}
+      {/* Voice Search Interactive Modal */}
+      <VoiceSearchModal
+        visible={isVoiceModalVisible}
+        onClose={() => setIsVoiceModalVisible(false)}
+        onSelectQuery={(q) => setSearchQuery(q)}
+        currentLanguage={currentLanguage}
       />
     </View>
   );

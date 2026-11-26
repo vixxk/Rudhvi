@@ -31,7 +31,12 @@ import { ConfirmBookingView } from './components/ConfirmBookingView';
 import PujaCheckoutConfirmModal from './components/PujaCheckoutConfirmModal';
 import SavedPujaSuccessModal from './components/SavedPujaSuccessModal';
 import { SavedPujasView, SavedPujaItem } from './components/SavedPujasView';
+import { MyBookingsView } from './components/MyBookingsView';
 import DivineConfirmModal from '../common/DivineConfirmModal';
+import PageExplanationModal from '../common/PageExplanationModal';
+import SavedAddressesModal from '../common/SavedAddressesModal';
+import { SavedAddress } from '../Shop/components/CartView';
+import { isPujaDateExpired } from '../../../utils/pujaDateUtils';
 
 export type PujaBookingStep =
   | 'explore'
@@ -41,7 +46,8 @@ export type PujaBookingStep =
   | 'sankalp'
   | 'seva'
   | 'confirm'
-  | 'saved_pujas';
+  | 'saved_pujas'
+  | 'my_bookings';
 
 interface PujaBookingScreenProps {
   onBackPress: () => void;
@@ -52,6 +58,8 @@ interface PujaBookingScreenProps {
   onNavigateNotifications?: () => void;
   currentLanguage?: string;
   initialPujaId?: string;
+  initialStep?: PujaBookingStep;
+  initialPujaData?: any;
 }
 
 export default function PujaBookingScreen({
@@ -63,6 +71,8 @@ export default function PujaBookingScreen({
   onNavigateNotifications,
   currentLanguage = 'English',
   initialPujaId,
+  initialStep,
+  initialPujaData,
 }: PujaBookingScreenProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
@@ -82,7 +92,7 @@ export default function PujaBookingScreen({
         price: basePrice,
         image: require('../../../../assets/puja/single_pkg.jpg'),
         bullets: [
-          strings.bulletDevoteeCount,
+          strings.bulletSingleDevotee,
           strings.bulletPanditCall,
           strings.bulletOptionalOfferings,
           strings.bulletPrasadDelivery,
@@ -97,7 +107,7 @@ export default function PujaBookingScreen({
         price: Math.round(basePrice * 1.5),
         image: require('../../../../assets/puja/couple_pkg.jpg'),
         bullets: [
-          strings.bulletDevoteeCount,
+          strings.bulletCoupleDevotees,
           strings.bulletPanditCall,
           strings.bulletOptionalOfferings,
           strings.bulletPrasadDelivery,
@@ -112,7 +122,7 @@ export default function PujaBookingScreen({
         price: Math.round(basePrice * 2.5),
         image: require('../../../../assets/puja/family_pkg.jpg'),
         bullets: [
-          strings.bulletDevoteeCount,
+          strings.bulletFamilyDevotees,
           strings.bulletPanditCall,
           strings.bulletOptionalOfferings,
           strings.bulletPrasadDelivery,
@@ -136,40 +146,66 @@ export default function PujaBookingScreen({
     [strings]
   );
 
-  // Current step state - default to explore landing page
-  const [currentStep, setCurrentStep] = useState<PujaBookingStep>('explore');
+  // Current step state - default to explore landing page (or initialStep if provided)
+  const [currentStep, setCurrentStep] = useState<PujaBookingStep>(initialStep || 'explore');
+  const [previousStep, setPreviousStep] = useState<PujaBookingStep>('explore');
 
-  // Currently Selected Puja
-  const [selectedPuja, setSelectedPuja] = useState<any>({
-    id: 'maa_tara',
-    title: 'Tarapith Maa Tara Puja Online',
-    subtitle: 'Tarapith Maa Tara Puja Booking',
-    templeLocation: 'Tarapith, West Bengal',
-    pujaDate: '18 Nov, 2026',
-    price: 799,
-    image: require('../../../../assets/puja/maa_tara.jpg'),
-    category: 'festivals',
-  });
+  useEffect(() => {
+    if (initialStep) {
+      setCurrentStep(initialStep);
+    }
+  }, [initialStep]);
+
+  // Currently Selected Puja (no hardcoded fallback)
+  const [selectedPuja, setSelectedPuja] = useState<any>(initialPujaData || null);
 
   // Dynamic Packages for selected puja
   const [availablePackages, setAvailablePackages] = useState<PujaPackage[]>(() =>
-    getPackagesForPuja(799)
+    getPackagesForPuja(initialPujaData?.price || 499)
   );
 
   // Selected Package State
   const [selectedPackage, setSelectedPackage] = useState<PujaPackage>(() =>
-    getPackagesForPuja(799)[1]
+    getPackagesForPuja(initialPujaData?.price || 499)[1] || getPackagesForPuja(initialPujaData?.price || 499)[0]
   );
 
-  // Devotees List State: initialized with empty name & gender (no hardcoded names/gender!)
+  useEffect(() => {
+    if (initialPujaData) {
+      handleSelectPuja(
+        initialPujaData.pujaId || initialPujaData._id || initialPujaData.id,
+        'couple',
+        initialPujaData
+      );
+    }
+  }, [initialPujaData]);
+
+  // Devotees List State: initialized with Devotee #1 prefilled from user profile
   const [devotees, setDevotees] = useState<Devotee[]>([
-    { name: '', gender: '', gotra: '' },
+    { name: user?.fullName || '', gender: user?.gender || '', gotra: user?.gotra || '' },
     { name: '', gender: '', gotra: '' },
   ]);
 
   // Contact Details State: optional; defaults to user data from signup/login
   const [contactPhone, setContactPhone] = useState(user?.mobileNumber || '');
   const [contactEmail, setContactEmail] = useState(user?.email || '');
+
+  // Keep devotee 1 and contacts synced with user profile
+  useEffect(() => {
+    if (user) {
+      if (user.mobileNumber && !contactPhone) setContactPhone(user.mobileNumber);
+      if (user.email && !contactEmail) setContactEmail(user.email);
+      setDevotees((prev) => {
+        if (prev.length === 0) {
+          return [{ name: user.fullName || '', gender: user.gender || '', gotra: user.gotra || '' }];
+        }
+        const copy = [...prev];
+        if (!copy[0].name && user.fullName) copy[0].name = user.fullName;
+        if (!copy[0].gender && user.gender) copy[0].gender = user.gender;
+        if (!copy[0].gotra && user.gotra) copy[0].gotra = user.gotra;
+        return copy;
+      });
+    }
+  }, [user]);
 
   // Selected Optional Sevas State (clean empty array by default)
   const [selectedSevas, setSelectedSevas] = useState<OptionalSeva[]>([]);
@@ -181,6 +217,7 @@ export default function PujaBookingScreen({
 
   // Checkout Confirm Modal State
   const [isCheckoutModalVisible, setIsCheckoutModalVisible] = useState(false);
+  const [showExplanationModal, setShowExplanationModal] = useState(false);
 
   // Devotee Validation Error Modal State
   const [devoteeErrorModal, setDevoteeErrorModal] = useState<{ visible: boolean; message: string }>({
@@ -193,16 +230,102 @@ export default function PujaBookingScreen({
   const [bookingSuccessModal, setBookingSuccessModal] = useState(false);
   const [bookingId, setBookingId] = useState('');
   const [isLoadingPujas, setIsLoadingPujas] = useState(true);
+  const [allRawPujas, setAllRawPujas] = useState<any[]>([]);
   const [liveExplorePujas, setLiveExplorePujas] = useState<PopularPujaItem[]>([]);
   const [liveCatalogPujas, setLiveCatalogPujas] = useState<CatalogPujaItem[]>([]);
 
-  // Load saved pujas from AsyncStorage
+  // Devotee Delivery Address State (for physical prasad delivery / shipping)
+  const userId = user?.userId || 'default_user';
+  const addressesStorageKey = `@rudhvi_saved_addresses_${userId}`;
+  const selectedAddressStorageKey = `@rudhvi_selected_address_${userId}`;
+
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const [selectedAddress, setSelectedAddress] = useState<SavedAddress | null>(null);
+  const [isAddressModalVisible, setIsAddressModalVisible] = useState(false);
+
+  // Load saved addresses and automatically use default address if available
+  useEffect(() => {
+    Promise.all([
+      AsyncStorage.getItem(addressesStorageKey),
+      AsyncStorage.getItem(selectedAddressStorageKey),
+    ])
+      .then(([rawList, rawSelected]) => {
+        const parsedList: SavedAddress[] = rawList ? JSON.parse(rawList) : [];
+        let list = Array.isArray(parsedList) ? parsedList : [];
+
+        if (list.length === 0 && user?.deliveryAddress?.addressLine1) {
+          const profileAddr: SavedAddress = {
+            id: `addr_profile_${Date.now()}`,
+            label: 'Home',
+            fullName: user.deliveryAddress.fullName || user.fullName,
+            phoneNumber: user.deliveryAddress.phoneNumber || user.mobileNumber || '',
+            addressLine1: user.deliveryAddress.addressLine1,
+            addressLine2: user.deliveryAddress.addressLine2,
+            city: user.deliveryAddress.city,
+            state: user.deliveryAddress.state,
+            pincode: user.deliveryAddress.pincode,
+          };
+          list = [profileAddr];
+          AsyncStorage.setItem(addressesStorageKey, JSON.stringify(list)).catch(() => {});
+        }
+
+        setSavedAddresses(list);
+
+        if (rawSelected && list.some((a) => a.id === rawSelected)) {
+          const found = list.find((a) => a.id === rawSelected);
+          setSelectedAddress(found || list[0] || null);
+        } else if (list.length > 0) {
+          setSelectedAddress(list[0]);
+          AsyncStorage.setItem(selectedAddressStorageKey, list[0].id).catch(() => {});
+        } else {
+          setSelectedAddress(null);
+        }
+      })
+      .catch(() => {
+        setSavedAddresses([]);
+        setSelectedAddress(null);
+      });
+  }, [addressesStorageKey, selectedAddressStorageKey, user]);
+
+  const handleSelectAddress = (addr: SavedAddress) => {
+    setSelectedAddress(addr);
+    AsyncStorage.setItem(selectedAddressStorageKey, addr.id).catch(() => {});
+  };
+
+  // Check if current puja package or optional sevas require physical shipping of Prasad/items
+  const requiresShipping = useMemo(() => {
+    const bullets = selectedPackage?.bullets || (selectedPackage as any)?.inclusions || [];
+    const pkgHasDelivery = bullets.some((b: string) =>
+      /prasad|prashad|delivery|shipping|doorstep|courier|holy\s*thread|raksha\s*sutra/i.test(b)
+    );
+
+    const sevaHasDelivery = (selectedSevas || []).some((s) =>
+      /prasad|prashad|delivery|shipping|courier/i.test(s.name) || s.id === 'prasad'
+    );
+
+    const pujaHasDelivery = Boolean(
+      selectedPuja?.hasShipping ||
+      selectedPuja?.prasadIncluded ||
+      /prasad|delivery|shipping/i.test(selectedPuja?.inclusions || '')
+    );
+
+    return Boolean(pkgHasDelivery || sevaHasDelivery || pujaHasDelivery);
+  }, [selectedPackage, selectedSevas, selectedPuja]);
+
+  // Load saved pujas from AsyncStorage & automatically remove any whose date has expired
   useEffect(() => {
     AsyncStorage.getItem('@rudhvi_saved_pujas')
       .then((raw) => {
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) setSavedPujas(parsed);
+          if (Array.isArray(parsed)) {
+            // Automatically remove any saved pujas whose date has expired
+            const activeOnly = parsed.filter((p: SavedPujaItem) => !isPujaDateExpired(p.pujaDate));
+            setSavedPujas(activeOnly);
+            if (activeOnly.length !== parsed.length) {
+              AsyncStorage.setItem('@rudhvi_saved_pujas', JSON.stringify(activeOnly)).catch(() => {});
+            }
+          }
         }
       })
       .catch(() => {});
@@ -218,6 +341,35 @@ export default function PujaBookingScreen({
     }
   }, [user]);
 
+  const resolvePujaCoverImage = (item: any) => {
+    const coverUrl = item.cover || (Array.isArray(item.images) && item.images.length > 0 ? item.images[0] : null);
+    if (coverUrl && typeof coverUrl === 'string') {
+      if (
+        coverUrl.startsWith('http://') ||
+        coverUrl.startsWith('https://') ||
+        coverUrl.startsWith('data:') ||
+        coverUrl.startsWith('file://') ||
+        coverUrl.startsWith('blob:')
+      ) {
+        return { uri: coverUrl };
+      }
+      if (coverUrl.includes('kali')) return require('../../../../assets/dashboard/maa_kali_puja.jpg');
+      if (coverUrl.includes('mrityunjaya') || coverUrl.includes('archana')) return require('../../../../assets/dashboard/mahamrityunjaya_puja.jpg');
+      if (coverUrl.includes('lakshmi') || coverUrl.includes('prosperity')) return require('../../../../assets/dashboard/lakshmi_puja.jpg');
+      return require('../../../../assets/puja/maa_tara.jpg');
+    }
+
+    const title = (item.title || '').toLowerCase();
+    if (title.includes('kali')) {
+      return require('../../../../assets/dashboard/maa_kali_puja.jpg');
+    } else if (title.includes('mrityunjaya') || title.includes('archana')) {
+      return require('../../../../assets/dashboard/mahamrityunjaya_puja.jpg');
+    } else if (title.includes('lakshmi') || title.includes('prosperity')) {
+      return require('../../../../assets/dashboard/lakshmi_puja.jpg');
+    }
+    return require('../../../../assets/puja/maa_tara.jpg');
+  };
+
   // Fetch Pujas from backend
   useEffect(() => {
     let isMounted = true;
@@ -226,16 +378,9 @@ export default function PujaBookingScreen({
         setIsLoadingPujas(true);
         const res = await fetchPublicPujas();
         if (isMounted && res?.data && Array.isArray(res.data) && res.data.length > 0) {
+          setAllRawPujas(res.data);
           const expPujas: PopularPujaItem[] = res.data.map((item: any, idx: number) => {
-            let img = require('../../../../assets/puja/maa_tara.jpg');
-            const title = (item.title || '').toLowerCase();
-            if (title.includes('kali')) {
-              img = require('../../../../assets/dashboard/maa_kali_puja.jpg');
-            } else if (title.includes('mrityunjaya') || title.includes('archana')) {
-              img = require('../../../../assets/dashboard/mahamrityunjaya_puja.jpg');
-            } else if (title.includes('lakshmi') || title.includes('prosperity')) {
-              img = require('../../../../assets/dashboard/lakshmi_puja.jpg');
-            }
+            const img = resolvePujaCoverImage(item);
             const minPrice = item.priceTiers?.[0]?.offerPrice || item.startsFrom || 499;
             return {
               id: item.pujaId || item._id || `puj_${idx}`,
@@ -255,23 +400,18 @@ export default function PujaBookingScreen({
           });
 
           const catPujas: CatalogPujaItem[] = res.data.map((item: any, idx: number) => {
-            let img = require('../../../../assets/puja/maa_tara.jpg');
-            const title = (item.title || '').toLowerCase();
-            if (title.includes('kali')) {
-              img = require('../../../../assets/dashboard/maa_kali_puja.jpg');
-            } else if (title.includes('mrityunjaya') || title.includes('archana')) {
-              img = require('../../../../assets/dashboard/mahamrityunjaya_puja.jpg');
-            } else if (title.includes('lakshmi') || title.includes('prosperity')) {
-              img = require('../../../../assets/dashboard/lakshmi_puja.jpg');
-            }
+            const img = resolvePujaCoverImage(item);
             const minPrice = item.priceTiers?.[0]?.offerPrice || item.startsFrom || 499;
+            const firstSlot = item.slots && item.slots.length > 0 ? item.slots[0] : null;
+            const adminLocation = item.associatedPandit || firstSlot?.pandit || 'Vedic Sacred Temple';
+            const adminDate = firstSlot?.date || 'Upcoming Auspicious Date';
             return {
               id: item.pujaId || item._id || `puj_${idx}`,
               title: item.title,
               subtitle: item.subtitle || 'Sacred online Vedic ritual',
-              templeLocation: item.slots?.[0]?.pandit ? `${item.slots[0].pandit}` : 'Tarapith, West Bengal',
-              pujaDate: item.slots?.[0]?.date || '18 Nov, 2026',
-              benefits: '108 Chants • Name & Gotra Sankalp • Sacred Ahutis',
+              templeLocation: adminLocation,
+              pujaDate: adminDate,
+              benefits: item.inclusions || '108 Chants • Name & Gotra Sankalp • Sacred Ahutis',
               price: minPrice,
               image: img,
               category: (item.category?.toLowerCase().includes('protect')
@@ -291,9 +431,16 @@ export default function PujaBookingScreen({
 
           // If initialPujaId was passed, open it
           if (initialPujaId) {
-            const found = expPujas.find((p) => p.id === initialPujaId) || catPujas.find((p) => p.id === initialPujaId);
-            if (found) {
-              handleSelectPuja(found.id, 'couple');
+            const foundRaw = res.data.find(
+              (p: any) =>
+                p.pujaId === initialPujaId ||
+                p._id === initialPujaId ||
+                p.id === initialPujaId ||
+                String(p.pujaId).toLowerCase() === String(initialPujaId).toLowerCase() ||
+                String(p.title).toLowerCase().includes(String(initialPujaId).toLowerCase())
+            );
+            if (foundRaw) {
+              handleSelectPuja(foundRaw.pujaId || foundRaw._id || foundRaw.id, 'couple', foundRaw);
             }
           }
         }
@@ -309,44 +456,138 @@ export default function PujaBookingScreen({
     };
   }, [initialPujaId]);
 
+  // Sync if initialPujaId arrives after raw pujas are already loaded
+  useEffect(() => {
+    if (initialPujaId && allRawPujas.length > 0) {
+      const foundRaw = allRawPujas.find(
+        (p: any) =>
+          p.pujaId === initialPujaId ||
+          p._id === initialPujaId ||
+          p.id === initialPujaId ||
+          String(p.pujaId).toLowerCase() === String(initialPujaId).toLowerCase() ||
+          String(p.title).toLowerCase().includes(String(initialPujaId).toLowerCase())
+      );
+      if (foundRaw) {
+        handleSelectPuja(foundRaw.pujaId || foundRaw._id || foundRaw.id, 'couple', foundRaw);
+      }
+    }
+  }, [initialPujaId, allRawPujas]);
+
   // Handle selecting a puja card with user's chosen "Book for" type
-  const handleSelectPuja = (pujaId?: string, bookFor?: 'individual' | 'couple' | 'family') => {
-    const found =
+  const handleSelectPuja = (
+    pujaId?: string,
+    bookFor?: 'individual' | 'couple' | 'family',
+    overrideRaw?: any
+  ) => {
+    const raw =
+      overrideRaw ||
+      allRawPujas.find((p) => p.pujaId === pujaId || p._id === pujaId || (p as any).id === pujaId) ||
       liveExplorePujas.find((p) => p.id === pujaId) ||
       liveCatalogPujas.find((p) => p.id === pujaId);
 
-    const activePuja = found || {
-      id: pujaId || 'maa_tara',
-      title: 'Tarapith Maa Tara Puja Online',
-      subtitle: 'Tarapith Maa Tara Puja Booking',
-      templeLocation: 'Tarapith, West Bengal',
-      pujaDate: '18 Nov, 2026',
-      price: 799,
-      image: require('../../../../assets/puja/maa_tara.jpg'),
-      category: 'festivals',
+    const firstSlot = raw?.slots && raw.slots.length > 0 ? raw.slots[0] : null;
+    const adminLocation = raw?.associatedPandit || firstSlot?.pandit || (raw as any)?.templeLocation || 'Vedic Sacred Temple';
+    const adminDate = firstSlot?.date || (raw as any)?.pujaDate || 'Upcoming Auspicious Date';
+    const adminTime = firstSlot?.time || (raw as any)?.pujaSlot || '10:30 AM';
+    const adminCapacity = firstSlot?.capacity ? `${firstSlot.capacity} available` : ((raw as any)?.availableSeats || 'Open seats available');
+    const adminPrice = raw?.priceTiers?.[0]?.offerPrice || raw?.priceTiers?.[0]?.basePrice || raw?.startsFrom || (raw as any)?.price || 499;
+    const adminInclusions = raw?.inclusions || (raw as any)?.benefits || 'Ritual preparation • Pandit dakshina • Sankalp • Optional photo/video evidence';
+
+    const activePuja: any = {
+      id: raw?.pujaId || raw?._id || raw?.id || pujaId || 'puja_default',
+      title: raw?.title || 'Online Puja',
+      subtitle: raw?.subtitle || raw?.description || 'Sacred online Vedic ritual',
+      templeLocation: adminLocation,
+      pujaDate: adminDate,
+      pujaSlot: adminTime,
+      bookingEndsIn: firstSlot?.date ? `${firstSlot.date} • ${adminTime}` : ((raw as any)?.bookingEndsIn || `${adminDate} • ${adminTime}`),
+      price: adminPrice,
+      image: resolvePujaCoverImage(raw || {}),
+      cover: raw?.cover,
+      images: raw?.images,
+      inclusions: adminInclusions,
+      benefits: adminInclusions,
+      availableSeats: adminCapacity,
+      bookings: raw?.bookings !== undefined ? raw.bookings : 12,
+      category: raw?.category || 'festivals',
+      slots: raw?.slots || [],
+      priceTiers: raw?.priceTiers || [],
+      addOns: raw?.addOns || [],
     };
 
     setSelectedPuja(activePuja);
 
-    const pkgs = getPackagesForPuja(activePuja.price);
+    // Build packages from admin's configured price tiers if available
+    let pkgs = getPackagesForPuja(activePuja.price);
+    if (Array.isArray(raw?.priceTiers) && raw.priceTiers.length > 0) {
+      const activeTiers = raw.priceTiers.filter((t: any) => t.enabled !== false);
+      if (activeTiers.length > 0) {
+        pkgs = activeTiers.map((tier: any) => {
+          let devoteeCount = 1;
+          let devoteeLabel = strings.pkgSingleDesc;
+          let img = require('../../../../assets/puja/single_pkg.jpg');
+          if (tier.id === 'couple' || tier.name?.toLowerCase().includes('couple')) {
+            devoteeCount = 2;
+            devoteeLabel = strings.pkgCoupleDesc;
+            img = require('../../../../assets/puja/couple_pkg.jpg');
+          } else if (tier.id === 'family' || tier.name?.toLowerCase().includes('family')) {
+            devoteeCount = 4;
+            devoteeLabel = strings.pkgFamilyDesc;
+            img = require('../../../../assets/puja/family_pkg.jpg');
+          } else if (tier.id === 'vip' || tier.name?.toLowerCase().includes('vip')) {
+            devoteeCount = 6;
+            devoteeLabel = strings.pkgVipDesc;
+            img = require('../../../../assets/puja/vip_pkg.jpg');
+          }
+
+          return {
+            id: tier.id,
+            name: tier.name,
+            tag: tier.id === 'couple' ? strings.mostOffered : tier.id === 'family' ? strings.popular : undefined,
+            devoteeCount,
+            devoteeLabel,
+            price: tier.offerPrice || tier.basePrice,
+            image: img,
+            bullets: [
+              `${tier.name} package`,
+              strings.bulletPanditCall,
+              strings.bulletOptionalOfferings,
+              strings.bulletPrasadDelivery,
+            ],
+          };
+        });
+      }
+    }
+
     setAvailablePackages(pkgs);
 
-    // Map "Book for" radio value to package
     const chosenType = bookFor || 'couple';
     const targetPkg =
-      pkgs.find((p) => p.id === (chosenType === 'individual' ? 'single' : chosenType)) || pkgs[1];
+      pkgs.find((p) => p.id === (chosenType === 'individual' ? 'single' : chosenType)) || pkgs[0];
 
     setSelectedPackage(targetPkg);
 
-    // Initialize clean empty devotee slots for the chosen package count
+    // Initialize devotee slots for the chosen package count (prefill Devotee #1 from user)
     setDevotees(
-      Array.from({ length: targetPkg.devoteeCount }, () => ({
-        name: '',
-        gender: '',
-        gotra: '',
-      }))
+      Array.from({ length: targetPkg.devoteeCount }, (_, idx) => {
+        if (idx === 0) {
+          return {
+            name: user?.fullName || '',
+            gender: user?.gender || '',
+            gotra: user?.gotra || '',
+          };
+        }
+        return {
+          name: '',
+          gender: '',
+          gotra: '',
+        };
+      })
     );
 
+    if (currentStep !== 'details') {
+      setPreviousStep(currentStep);
+    }
     setCurrentStep('details');
   };
 
@@ -390,7 +631,7 @@ export default function PujaBookingScreen({
         setCurrentStep('explore');
         break;
       case 'details':
-        setCurrentStep('explore');
+        setCurrentStep(previousStep || 'explore');
         break;
       case 'package':
         setCurrentStep('details');
@@ -436,6 +677,7 @@ export default function PujaBookingScreen({
 
   // Bookmark / Save Puja handler
   const handleBookmark = async () => {
+    if (!selectedPuja) return;
     const isAlreadySaved = savedPujas.some((p) => p.id === selectedPuja.id);
     let updated: SavedPujaItem[];
     if (isAlreadySaved) {
@@ -446,11 +688,11 @@ export default function PujaBookingScreen({
         ...savedPujas,
         {
           id: selectedPuja.id,
-          title: selectedPuja.title,
-          subtitle: selectedPuja.subtitle,
-          templeLocation: selectedPuja.templeLocation,
-          pujaDate: selectedPuja.pujaDate,
-          price: selectedPuja.price,
+          title: selectedPuja.title || 'Online Puja',
+          subtitle: selectedPuja.subtitle || '',
+          templeLocation: selectedPuja.templeLocation || '',
+          pujaDate: selectedPuja.pujaDate || '',
+          price: selectedPuja.price || 0,
           image: selectedPuja.image,
           category: selectedPuja.category,
           savedAt: new Date().toISOString(),
@@ -476,11 +718,12 @@ export default function PujaBookingScreen({
 
   // Share Puja deep link handler (rudhvi://puja/:id)
   const handleShare = async () => {
+    if (!selectedPuja) return;
     try {
       const shareUrl = `rudhvi://puja/${selectedPuja.id}`;
       await Share.share({
-        title: selectedPuja.title,
-        message: `🛕 ${selectedPuja.title} • Consecrated Vedic ritual at ${selectedPuja.templeLocation || 'Tarapith'}.\nOffer sacred Vedic Sankalp with Rudhvi: ${shareUrl}`,
+        title: selectedPuja.title || 'Online Puja',
+        message: `🛕 ${selectedPuja.title || 'Online Puja'} • Consecrated Vedic ritual at ${selectedPuja.templeLocation || 'Tarapith'}.\nOffer sacred Vedic Sankalp with Rudhvi: ${shareUrl}`,
       });
     } catch (e) {
       console.warn('Share error:', e);
@@ -507,25 +750,50 @@ export default function PujaBookingScreen({
     }
   };
 
-  // Continue from Sankalp (Devotee Details): All devotees must have name & gender filled; contact is optional
+  // Continue from Sankalp (Devotee Details): At least 1 devotee (up to N) must have name & gender filled
   const handleContinueFromSankalp = () => {
+    const filledDevotees = devotees.filter(
+      (d) => (d.name && d.name.trim().length > 0) || (d.gender && d.gender.trim().length > 0)
+    );
+
+    if (filledDevotees.length === 0) {
+      setDevoteeErrorModal({
+        visible: true,
+        message: 'Please enter the full name and gender for at least 1 devotee to complete the sacred Sankalp.',
+      });
+      return;
+    }
+
     for (let i = 0; i < devotees.length; i++) {
       const dev = devotees[i];
-      if (!dev.name || !dev.name.trim()) {
-        setDevoteeErrorModal({
-          visible: true,
-          message: `Please enter the full name for Devotee ${i + 1} to complete the sacred Sankalp.`,
-        });
-        return;
-      }
-      if (!dev.gender || !dev.gender.trim()) {
+      const hasName = Boolean(dev.name && dev.name.trim());
+      const hasGender = Boolean(dev.gender && dev.gender.trim());
+
+      if (hasName && !hasGender) {
         setDevoteeErrorModal({
           visible: true,
           message: `Please select the gender for Devotee ${i + 1} (${dev.name}) to complete the sacred Sankalp.`,
         });
         return;
       }
+      if (!hasName && hasGender) {
+        setDevoteeErrorModal({
+          visible: true,
+          message: `Please enter the full name for Devotee ${i + 1} to complete the sacred Sankalp.`,
+        });
+        return;
+      }
     }
+
+    if (requiresShipping && !selectedAddress) {
+      setDevoteeErrorModal({
+        visible: true,
+        message: strings.addressRequiredError || 'Please add or select a delivery address for sacred prasad delivery.',
+      });
+      setIsAddressModalVisible(true);
+      return;
+    }
+
     setCurrentStep('seva');
   };
 
@@ -541,21 +809,25 @@ export default function PujaBookingScreen({
       const totalSevaAmount = selectedSevas.reduce((acc, s) => acc + s.price, 0);
       const totalAmount = selectedPackage.price + totalSevaAmount;
 
+      const filledDevotees = devotees.filter((d) => d.name && d.name.trim().length > 0);
       const payload = {
-        pujaTitle: selectedPuja.title,
-        templeLocation: selectedPuja.templeLocation || 'Tarapith, West Bengal',
-        pujaDate: selectedPuja.pujaDate || '18 November, 2026',
+        userId: user?.userId || 'default_user',
+        pujaTitle: selectedPuja?.title || 'Online Puja',
+        templeLocation: selectedPuja?.templeLocation || 'Tarapith, West Bengal',
+        pujaDate: selectedPuja?.pujaDate || '18 November, 2026',
         selectedPackage: {
           id: selectedPackage.id,
           name: selectedPackage.name,
           devoteeCount: selectedPackage.devoteeCount,
           price: selectedPackage.price,
         },
-        devotees,
+        devotees: filledDevotees.length > 0 ? filledDevotees : devotees,
         contactDetails: {
           phone: contactPhone,
           email: contactEmail,
         },
+        deliveryAddress: requiresShipping ? selectedAddress : undefined,
+        requiresShipping,
         optionalSevas: selectedSevas.map((s) => ({
           id: s.id,
           name: s.name,
@@ -593,7 +865,7 @@ export default function PujaBookingScreen({
       <StatusBar barStyle="dark-content" />
 
       {/* Top Header shown on booking flow steps (details, package, sankalp, seva, confirm) */}
-      {currentStep !== 'explore' && currentStep !== 'all_pujas' && currentStep !== 'saved_pujas' && (
+      {currentStep !== 'explore' && currentStep !== 'all_pujas' && currentStep !== 'saved_pujas' && currentStep !== 'my_bookings' && (
         <PujaBookingHeader
           onBack={handleHeaderBack}
           rightAction={getRightActionType()}
@@ -611,9 +883,19 @@ export default function PujaBookingScreen({
             isLoading={isLoadingPujas}
             onSelectPuja={(id, bookFor) => handleSelectPuja(id, bookFor)}
             onViewAll={() => setCurrentStep('all_pujas')}
+            onViewMyBookings={() => setCurrentStep('my_bookings')}
             onBack={onBackPress}
+            onHelpPress={() => setShowExplanationModal(true)}
             onNotificationPress={handleNotificationPress}
             onTabPress={handleTabPress}
+            currentLanguage={currentLanguage}
+          />
+        )}
+
+        {currentStep === 'my_bookings' && (
+          <MyBookingsView
+            onBack={() => setCurrentStep('explore')}
+            onExploreMore={() => setCurrentStep('explore')}
           />
         )}
 
@@ -624,7 +906,9 @@ export default function PujaBookingScreen({
             isLoading={isLoadingPujas}
             onSelectPuja={(id) => handleSelectPuja(id, 'couple')}
             onBack={() => setCurrentStep('explore')}
+            onHelpPress={() => setShowExplanationModal(true)}
             onNotificationPress={handleNotificationPress}
+            currentLanguage={currentLanguage}
           />
         )}
 
@@ -643,6 +927,7 @@ export default function PujaBookingScreen({
           <PujaDetailsView
             strings={strings}
             puja={selectedPuja}
+            isLoading={!selectedPuja || (isLoadingPujas && !selectedPuja?.title)}
             onSelectPackage={() => setCurrentStep('package')}
           />
         )}
@@ -660,8 +945,8 @@ export default function PujaBookingScreen({
         {currentStep === 'sankalp' && (
           <DevoteeDetailsView
             strings={strings}
-            pujaTitle={selectedPuja.title}
-            pujaImage={selectedPuja.image}
+            pujaTitle={selectedPuja?.title || 'Online Puja'}
+            pujaImage={selectedPuja?.image}
             selectedPackage={selectedPackage}
             devotees={devotees}
             onChangeDevotees={setDevotees}
@@ -669,6 +954,9 @@ export default function PujaBookingScreen({
             onChangeContactPhone={setContactPhone}
             contactEmail={contactEmail}
             onChangeContactEmail={setContactEmail}
+            requiresShipping={requiresShipping}
+            selectedAddress={selectedAddress}
+            onOpenAddressModal={() => setIsAddressModalVisible(true)}
             onBackToPackages={() => setCurrentStep('package')}
             onContinue={handleContinueFromSankalp}
           />
@@ -689,13 +977,16 @@ export default function PujaBookingScreen({
         {currentStep === 'confirm' && (
           <ConfirmBookingView
             strings={strings}
-            pujaTitle={selectedPuja.title}
-            pujaImage={selectedPuja.image}
+            pujaTitle={selectedPuja?.title || 'Online Puja'}
+            pujaImage={selectedPuja?.image}
             selectedPackage={selectedPackage}
             devotees={devotees}
             contactPhone={contactPhone}
             contactEmail={contactEmail}
             selectedSevas={selectedSevas}
+            requiresShipping={requiresShipping}
+            selectedAddress={selectedAddress}
+            onEditAddress={() => setIsAddressModalVisible(true)}
             isSubmitting={isSubmitting}
             onEditPackage={() => setCurrentStep('package')}
             onEditDevotees={() => setCurrentStep('sankalp')}
@@ -712,15 +1003,26 @@ export default function PujaBookingScreen({
         onClose={() => setIsCheckoutModalVisible(false)}
         onConfirm={executeFinalCheckout}
         isSubmitting={isSubmitting}
-        pujaTitle={selectedPuja.title}
-        templeLocation={selectedPuja.templeLocation}
-        pujaDate={selectedPuja.pujaDate}
+        pujaTitle={selectedPuja?.title || 'Online Puja'}
+        templeLocation={selectedPuja?.templeLocation || 'Vedic Sacred Temple'}
+        pujaDate={selectedPuja?.pujaDate || 'Upcoming Auspicious Date'}
         selectedPackage={selectedPackage}
         devotees={devotees}
         selectedSevas={selectedSevas}
         contactPhone={contactPhone}
         contactEmail={contactEmail}
+        requiresShipping={requiresShipping}
+        selectedAddress={selectedAddress}
         strings={strings}
+      />
+
+      {/* Devotee Saved Addresses Modal for Prasad Delivery */}
+      <SavedAddressesModal
+        visible={isAddressModalVisible}
+        onClose={() => setIsAddressModalVisible(false)}
+        onSelectAddress={handleSelectAddress}
+        selectedAddressId={selectedAddress?.id || null}
+        currentLanguage={currentLanguage}
       />
 
       {/* Branded Saved Puja Success Modal */}
@@ -731,7 +1033,7 @@ export default function PujaBookingScreen({
           setIsSavedModalVisible(false);
           setCurrentStep('saved_pujas');
         }}
-        pujaTitle={selectedPuja.title}
+        pujaTitle={selectedPuja?.title || 'Online Puja'}
         isRemoved={isSavedRemoved}
       />
 
@@ -790,6 +1092,38 @@ export default function PujaBookingScreen({
           </View>
         </View>
       </Modal>
+
+      {/* Online Puja Sacred Explanation Modal */}
+      <PageExplanationModal
+        visible={showExplanationModal}
+        onClose={() => setShowExplanationModal(false)}
+        title="Online Puja & Sacred Sankalp"
+        kicker="AUTHENTIC TEMPLE SEVA"
+        subtitle="Vedic rituals conducted by certified priests in your name"
+        description="Rudhvi connects devotees across the globe to revered ancient temples in India. Every puja is performed according to strict Agamic and Vedic traditions with personalized Sankalp for your family."
+        points={[
+          {
+            icon: 'flame-outline',
+            title: 'Personalized Sankalp',
+            description: 'Certified temple priests chant sacred Vedic mantras taking your name, gotra, and birth star.',
+          },
+          {
+            icon: 'videocam-outline',
+            title: 'Video & Photo Updates',
+            description: 'Receive high-definition video clips and photos of the rituals and offering after the ceremony.',
+          },
+          {
+            icon: 'gift-outline',
+            title: 'Blessed Prasad Delivery',
+            description: 'Consecrated prasad, holy thread (Raksha Sutra), and sacred vibhuti/kumkum packaged and delivered directly to your doorstep.',
+          },
+          {
+            icon: 'shield-checkmark-outline',
+            title: 'Authentic Temple Connection',
+            description: 'All pujas are verified and conducted directly at renowned historical shrines and Jyotirlingas.',
+          },
+        ]}
+      />
     </View>
   );
 }

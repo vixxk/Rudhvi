@@ -16,6 +16,7 @@ import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
 import SunLogo from '../../UserDashboard/components/SunLogo';
 import NotificationBell from '../../UserDashboard/components/NotificationBell';
 import BottomNavBar from '../../UserDashboard/components/BottomNavBar';
+import VoiceSearchModal from '../../UserDashboard/components/VoiceSearchModal';
 import { PujaCardSkeleton } from '../../common/Skeleton';
 
 export interface PopularPujaItem {
@@ -34,9 +35,12 @@ interface OnlinePujaExploreViewProps {
   isLoading?: boolean;
   onSelectPuja: (pujaId?: string, bookFor?: 'individual' | 'couple' | 'family') => void;
   onViewAll?: () => void;
+  onViewMyBookings?: () => void;
   onBack: () => void;
+  onHelpPress?: () => void;
   onNotificationPress?: () => void;
   onTabPress?: (tabId: string) => void;
+  currentLanguage?: string;
 }
 
 export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
@@ -45,14 +49,18 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
   isLoading = false,
   onSelectPuja,
   onViewAll,
+  onViewMyBookings,
   onBack,
+  onHelpPress,
   onNotificationPress,
   onTabPress,
+  currentLanguage = 'English',
 }) => {
   const insets = useSafeAreaInsets();
-  const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
+  const { scaleWidth, scaleHeight, scaleFont, horizontalPadding, contentWidth } = useResponsive();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [isVoiceModalVisible, setIsVoiceModalVisible] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedPriceRange, setSelectedPriceRange] = useState<'all' | 'under_1000' | '1000_1500' | 'above_1500'>('all');
   const [bookForType, setBookForType] = useState<'individual' | 'couple' | 'family'>('individual');
@@ -151,8 +159,26 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
           </Text>
         </View>
 
-        {/* Global Notification Bell */}
-        <NotificationBell onPress={onNotificationPress} />
+        {/* Right Actions: Notification Bell + Question Mark Help Icon */}
+        <View style={styles.rightActionsRow}>
+          <NotificationBell onPress={onNotificationPress} />
+          <TouchableOpacity
+            onPress={onHelpPress}
+            style={[
+              styles.helpCircle,
+              {
+                width: scaleWidth(26),
+                height: scaleWidth(26),
+                borderRadius: scaleWidth(13),
+                marginLeft: scaleWidth(8),
+              },
+            ]}
+            activeOpacity={0.7}
+            accessibilityLabel="About Online Puja"
+          >
+            <Text style={[styles.helpText, { fontSize: scaleFont(14) }]}>?</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Main Scroll Content */}
@@ -174,7 +200,7 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
           </Text>
         </View>
 
-        {/* Search Bar with Interactive Filter Button */}
+        {/* Search Bar with Mic Button */}
         <View style={[styles.searchContainer, { height: scaleHeight(46), borderRadius: scaleWidth(23), marginBottom: scaleHeight(14) }]}>
           <Ionicons
             name="search-outline"
@@ -190,20 +216,29 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
             onChangeText={setSearchQuery}
             returnKeyType="search"
           />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => setSearchQuery('')}
+              style={{ padding: 4, marginRight: scaleWidth(4) }}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="close-circle" size={scaleFont(17)} color="#8E8E93" />
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             style={[
-              styles.filterButton,
-              hasActiveFilters && styles.filterButtonActive,
+              styles.micButton,
               { marginRight: scaleWidth(10) },
             ]}
-            onPress={openFilterModal}
+            onPress={() => setIsVoiceModalVisible(true)}
             activeOpacity={0.7}
-            accessibilityLabel="Filter pujas"
+            accessibilityLabel="Voice search pujas"
           >
             <Ionicons
-              name="options-outline"
-              size={scaleFont(18)}
-              color={hasActiveFilters ? '#FFFFFF' : '#4B5563'}
+              name="mic"
+              size={scaleFont(19)}
+              color="#800000"
             />
           </TouchableOpacity>
         </View>
@@ -247,7 +282,16 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
         </ScrollView>
 
         {/* Hero Aarti Banner Card (Priest Aarti in Temple) */}
-        <View style={[styles.heroBanner, { borderRadius: scaleWidth(16), marginBottom: scaleHeight(18) }]}>
+        <View
+          style={[
+            styles.heroBanner,
+            {
+              height: Math.round(contentWidth * (768 / 1376)),
+              borderRadius: scaleWidth(16),
+              marginBottom: scaleHeight(18),
+            },
+          ]}
+        >
           <Image
             source={require('../../../../../assets/dashboard/online_puja_hero.jpg')}
             style={styles.heroImage}
@@ -611,6 +655,14 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
         </TouchableOpacity>
       </Modal>
 
+      {/* Voice Search Modal with STT & Auto-Search */}
+      <VoiceSearchModal
+        visible={isVoiceModalVisible}
+        onClose={() => setIsVoiceModalVisible(false)}
+        onSelectQuery={(query) => setSearchQuery(query)}
+        currentLanguage={currentLanguage}
+      />
+
       {/* Bottom Navigation Bar */}
       <BottomNavBar
         activeTab="puja"
@@ -634,6 +686,21 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderBottomColor: '#F2EFEB',
+  },
+  rightActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  helpCircle: {
+    borderWidth: 1.5,
+    borderColor: '#7B1113',
+    backgroundColor: '#FFF9F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  helpText: {
+    color: '#7B1113',
+    fontWeight: '700',
   },
   iconBtn: {
     alignItems: 'center',
@@ -680,6 +747,14 @@ const styles = StyleSheet.create({
     flex: 1,
     color: '#1F2937',
     paddingVertical: 0,
+  },
+  micButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F3EFEA',
   },
   filterButton: {
     width: 32,

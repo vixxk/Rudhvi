@@ -8,10 +8,12 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { Devotee, OptionalSeva, PujaPackage } from '../../../../types/pujaBooking';
 import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
 import { PujaBookingStepper } from './PujaBookingStepper';
+import { SavedAddress } from '../../Shop/components/CartView';
 
 interface ConfirmBookingViewProps {
   strings: PujaTranslationDictionary;
@@ -22,6 +24,9 @@ interface ConfirmBookingViewProps {
   contactPhone: string;
   contactEmail: string;
   selectedSevas: OptionalSeva[];
+  requiresShipping?: boolean;
+  selectedAddress?: SavedAddress | null;
+  onEditAddress?: () => void;
   isSubmitting: boolean;
   onEditPackage: () => void;
   onEditDevotees: () => void;
@@ -39,6 +44,9 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
   contactPhone,
   contactEmail,
   selectedSevas,
+  requiresShipping = false,
+  selectedAddress = null,
+  onEditAddress,
   isSubmitting,
   onEditPackage,
   onEditDevotees,
@@ -46,6 +54,7 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
   onBack,
   onConfirmCheckout,
 }) => {
+  const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
 
   const totalSevaPrice = selectedSevas.reduce((acc, s) => acc + s.price, 0);
@@ -193,6 +202,55 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
           </View>
         </View>
 
+        {/* Review Section: Prasad Delivery Address */}
+        {requiresShipping && selectedAddress && (
+          <View style={[styles.reviewCard, { borderRadius: scaleWidth(12), padding: scaleWidth(14), marginBottom: scaleHeight(12) }]}>
+            <View style={styles.cardHeaderRow}>
+              <View style={styles.cardHeaderTitle}>
+                <Text style={[styles.cardHeaderIcon, { fontSize: scaleFont(16) }]}>📍</Text>
+                <Text style={[styles.cardHeaderText, { fontSize: scaleFont(15), marginLeft: scaleWidth(8) }]}>
+                  {strings.deliveryAddressTitle || 'Prasad Delivery Address'}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={onEditAddress || onEditDevotees} activeOpacity={0.7} style={styles.editRow}>
+                <Text style={[styles.editIcon, { fontSize: scaleFont(13) }]}>✎</Text>
+                <Text style={[styles.editText, { fontSize: scaleFont(12), marginLeft: scaleWidth(4) }]}>
+                  {strings.edit}
+                </Text>
+              </TouchableOpacity>
+            </View>
+            <View style={{ marginTop: scaleHeight(8) }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: scaleHeight(4) }}>
+                <View
+                  style={{
+                    backgroundColor: '#800000',
+                    paddingHorizontal: scaleWidth(6),
+                    paddingVertical: scaleHeight(2),
+                    borderRadius: scaleWidth(4),
+                  }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontSize: scaleFont(9.5), fontWeight: '700', textTransform: 'uppercase' }}>
+                    {selectedAddress.label || 'Home'}
+                  </Text>
+                </View>
+                <Text style={[styles.devoteeNameText, { fontSize: scaleFont(13), marginLeft: scaleWidth(8), fontWeight: '700' }]}>
+                  {selectedAddress.fullName || devotees[0]?.name}
+                </Text>
+              </View>
+              <Text style={{ fontSize: scaleFont(12.5), color: '#475569', lineHeight: scaleFont(17) }}>
+                {[selectedAddress.addressLine1, selectedAddress.addressLine2, selectedAddress.city, `${selectedAddress.state} - ${selectedAddress.pincode}`]
+                  .filter(Boolean)
+                  .join(', ')}
+              </Text>
+              {(selectedAddress.phoneNumber || contactPhone) ? (
+                <Text style={{ fontSize: scaleFont(11.5), color: '#64748B', marginTop: scaleHeight(4) }}>
+                  📞 {selectedAddress.phoneNumber || contactPhone}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        )}
+
         {/* Review Section 4: Optional Seva */}
         <View style={[styles.reviewCard, { borderRadius: scaleWidth(12), padding: scaleWidth(14), marginBottom: scaleHeight(16) }]}>
           <View style={styles.cardHeaderRow}>
@@ -267,7 +325,16 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
       </ScrollView>
 
       {/* Sticky Bottom Footer */}
-      <View style={[styles.bottomBar, { paddingHorizontal: horizontalPadding, paddingVertical: scaleHeight(10) }]}>
+      <View
+        style={[
+          styles.bottomBar,
+          {
+            paddingHorizontal: horizontalPadding,
+            paddingTop: scaleHeight(10),
+            paddingBottom: Math.max(insets.bottom, scaleHeight(12)) + scaleHeight(4),
+          },
+        ]}
+      >
         <TouchableOpacity
           style={[styles.backButton, { height: scaleHeight(44), borderRadius: scaleWidth(8), paddingHorizontal: scaleWidth(16) }]}
           onPress={onBack}
