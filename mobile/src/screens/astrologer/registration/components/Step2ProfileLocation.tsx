@@ -7,10 +7,16 @@ import {
   TouchableOpacity,
   Modal,
   Image,
-  Alert,
+  ActivityIndicator,
+  ScrollView,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
+import { uploadMediaFile } from '../../../../api/apiClient';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { AstrologerPortalTranslationDictionary } from '../../../../i18n/astrologerPortalTranslations';
+import VedicPopupModal from '../../../common/VedicPopupModal';
 
 export interface Step2FormData {
   profilePhotoUri: string | null;
@@ -44,19 +50,109 @@ export const Step2ProfileLocation: React.FC<Step2Props> = ({ data, onChange, str
   const { scaleWidth, scaleHeight, scaleFont } = useResponsive();
   const [stateModalVisible, setStateModalVisible] = useState(false);
   const [countryModalVisible, setCountryModalVisible] = useState(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [photoActionModalVisible, setPhotoActionModalVisible] = useState(false);
+
+  // Themed Feedback Vedic Popup Modal State (No Native Alerts)
+  const [feedbackModal, setFeedbackModal] = useState<{
+    visible: boolean;
+    title: string;
+    badgeText?: string;
+    subBadgeText?: string;
+    message: string;
+  }>({
+    visible: false,
+    title: '',
+    message: '',
+  });
+
+  const showFeedbackModal = (title: string, message: string, badgeText = 'Profile Photo', subBadgeText?: string) => {
+    setFeedbackModal({
+      visible: true,
+      title,
+      badgeText,
+      subBadgeText,
+      message,
+    });
+  };
+
+  const processSelectedImage = async (asset: ImagePicker.ImagePickerAsset) => {
+    const fileUri = asset.uri;
+    const mimeType = asset.mimeType || 'image/jpeg';
+    const originalName = asset.fileName || `astrologer_avatar_${Date.now()}.jpg`;
+
+    // Immediately display preview locally with real image data
+    const initialUri = asset.base64 ? `data:${mimeType};base64,${asset.base64}` : fileUri;
+    onChange({ profilePhotoUri: initialUri });
+    AsyncStorage.setItem('@rudhvi_astrologer_avatar', initialUri).catch(() => {});
+
+    setIsUploadingPhoto(true);
+    try {
+      const uploadRes = await uploadMediaFile(fileUri, mimeType, originalName, 'astrologers', asset.base64 || undefined);
+      const uploadedUrl = uploadRes?.data?.url || uploadRes?.url;
+      if (uploadedUrl) {
+        onChange({ profilePhotoUri: uploadedUrl });
+        AsyncStorage.setItem('@rudhvi_astrologer_avatar', uploadedUrl).catch(() => {});
+      } else if (asset.base64) {
+        onChange({ profilePhotoUri: initialUri });
+      }
+    } catch (err) {
+      console.warn('Astrologer photo upload fallback to data URI:', err);
+      if (asset.base64) {
+        onChange({ profilePhotoUri: initialUri });
+      }
+    } finally {
+      setIsUploadingPhoto(false);
+    }
+  };
+
+  const handlePickFromGallery = async () => {
+    setPhotoActionModalVisible(false);
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        showFeedbackModal('Permission Required', 'Please grant photo library access to upload your profile photo.', 'Device Permission');
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'] as any,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.85,
+        base64: true,
+      });
+      if (!res.canceled && res.assets && res.assets.length > 0) {
+        await processSelectedImage(res.assets[0]);
+      }
+    } catch (err: any) {
+      showFeedbackModal('Gallery Error', err?.message || 'Unable to open gallery.', 'Gallery Error');
+    }
+  };
+
+  const handleTakePhoto = async () => {
+    setPhotoActionModalVisible(false);
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        showFeedbackModal('Permission Required', 'Please grant camera access to take your profile photo.', 'Device Permission');
+        return;
+      }
+      const res = await ImagePicker.launchCameraAsync({
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.85,
+        base64: true,
+      });
+      if (!res.canceled && res.assets && res.assets.length > 0) {
+        await processSelectedImage(res.assets[0]);
+      }
+    } catch (err: any) {
+      showFeedbackModal('Camera Error', err?.message || 'Unable to open camera.', 'Camera Error');
+    }
+  };
 
   const handlePickPhoto = () => {
-    Alert.alert(
-      'Profile Photo',
-      'Select profile photo source:',
-      [
-        {
-          text: 'Use Default Professional Avatar',
-          onPress: () => onChange({ profilePhotoUri: 'sample_avatar' }),
-        },
-        { text: 'Cancel', style: 'cancel' },
-      ]
-    );
+    setPhotoActionModalVisible(true);
   };
 
   return (
@@ -76,11 +172,20 @@ export const Step2ProfileLocation: React.FC<Step2Props> = ({ data, onChange, str
                 { width: scaleWidth(76), height: scaleWidth(76), borderRadius: scaleWidth(38) },
               ]}
             >
-              {data.profilePhotoUri ? (
-                <Image
-                  source={require('../../../../../assets/astrologers/mentor_hero.jpg')}
-                  style={[styles.avatarImage, { borderRadius: scaleWidth(38) }]}
-                />
+              {isUploadingPhoto ? (
+                <ActivityIndicator size="small" color="#800000" />
+              ) : data.profilePhotoUri ? (
+                data.profilePhotoUri === 'sample_avatar' || data.profilePhotoUri.startsWith('/assets') ? (
+                  <Image
+                    source={require('../../../../../assets/astrologers/mentor_hero.jpg')}
+                    style={[styles.avatarImage, { borderRadius: scaleWidth(38) }]}
+                  />
+                ) : (
+                  <Image
+                    source={{ uri: data.profilePhotoUri }}
+                    style={[styles.avatarImage, { borderRadius: scaleWidth(38) }]}
+                  />
+                )
               ) : (
                 <Text style={{ fontSize: scaleFont(36), color: '#94A3B8' }}>👤</Text>
               )}
@@ -92,6 +197,7 @@ export const Step2ProfileLocation: React.FC<Step2Props> = ({ data, onChange, str
               ]}
               onPress={handlePickPhoto}
               activeOpacity={0.8}
+              disabled={isUploadingPhoto}
             >
               <Text style={{ fontSize: scaleFont(12) }}>📷</Text>
             </TouchableOpacity>
@@ -105,8 +211,15 @@ export const Step2ProfileLocation: React.FC<Step2Props> = ({ data, onChange, str
               style={[styles.uploadPhotoBtn, { height: scaleHeight(36), borderRadius: scaleWidth(6) }]}
               onPress={handlePickPhoto}
               activeOpacity={0.8}
+              disabled={isUploadingPhoto}
             >
-              <Text style={[styles.uploadPhotoText, { fontSize: scaleFont(12.5) }]}>{strings.uploadPhoto}</Text>
+              <Text style={[styles.uploadPhotoText, { fontSize: scaleFont(12.5) }]}>
+                {isUploadingPhoto
+                  ? 'Uploading...'
+                  : data.profilePhotoUri
+                  ? 'Change Photo'
+                  : strings.uploadPhoto}
+              </Text>
             </TouchableOpacity>
             <Text style={[styles.photoGuidelines, { fontSize: scaleFont(11), marginTop: scaleHeight(4) }]}>
               {strings.photoGuidelines}
@@ -284,54 +397,339 @@ export const Step2ProfileLocation: React.FC<Step2Props> = ({ data, onChange, str
       </View>
 
       {/* State Picker Modal */}
-      <Modal visible={stateModalVisible} transparent animationType="fade">
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setStateModalVisible(false)}>
-          <View style={[styles.modalContent, { borderRadius: scaleWidth(14), padding: scaleWidth(16), maxHeight: '70%' }]}>
-            <Text style={[styles.modalTitle, { fontSize: scaleFont(16), marginBottom: scaleHeight(12) }]}>
-              {strings.selectStatePlaceholder}
-            </Text>
-            {INDIAN_STATES.map((st) => (
+      <Modal
+        visible={stateModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setStateModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setStateModalVisible(false)}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            style={[
+              styles.modalContent,
+              {
+                borderRadius: scaleWidth(14),
+                padding: scaleWidth(16),
+                maxHeight: '75%',
+                flexShrink: 1,
+              },
+            ]}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: scaleHeight(12),
+                paddingBottom: scaleHeight(8),
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: '#E2E8F0',
+              }}
+            >
+              <Text style={[styles.modalTitle, { fontSize: scaleFont(16) }]}>
+                {strings.selectStatePlaceholder}
+              </Text>
               <TouchableOpacity
-                key={st}
-                style={[styles.modalOption, data.state === st && styles.modalOptionSelected, { paddingVertical: scaleHeight(10) }]}
-                onPress={() => {
-                  onChange({ state: st });
-                  setStateModalVisible(false);
-                }}
+                onPress={() => setStateModalVisible(false)}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
               >
-                <Text style={[styles.modalOptionText, data.state === st && styles.modalOptionTextSelected, { fontSize: scaleFont(13.5) }]}>
-                  {st}
-                </Text>
+                <Text style={{ fontSize: scaleFont(16), color: '#64748B', fontWeight: 'bold' }}>✕</Text>
               </TouchableOpacity>
-            ))}
-          </View>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={true}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: scaleHeight(12) }}
+            >
+              {INDIAN_STATES.map((st) => {
+                const isSelected = data.state === st;
+                return (
+                  <TouchableOpacity
+                    key={st}
+                    style={[
+                      styles.modalOption,
+                      isSelected && styles.modalOptionSelected,
+                      {
+                        paddingVertical: scaleHeight(12),
+                        paddingHorizontal: scaleWidth(10),
+                        borderRadius: scaleWidth(6),
+                      },
+                    ]}
+                    onPress={() => {
+                      onChange({ state: st });
+                      setStateModalVisible(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.modalOptionText,
+                        isSelected && styles.modalOptionTextSelected,
+                        { fontSize: scaleFont(14) },
+                      ]}
+                    >
+                      {st} {isSelected ? ' ✓' : ''}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
 
       {/* Country Picker Modal */}
-      <Modal visible={countryModalVisible} transparent animationType="fade">
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setCountryModalVisible(false)}>
-          <View style={[styles.modalContent, { borderRadius: scaleWidth(14), padding: scaleWidth(16) }]}>
-            <Text style={[styles.modalTitle, { fontSize: scaleFont(16), marginBottom: scaleHeight(12) }]}>
-              {strings.selectCountryPlaceholder}
-            </Text>
-            {COUNTRIES.map((c) => (
+      <Modal
+        visible={countryModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCountryModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setCountryModalVisible(false)}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            style={[
+              styles.modalContent,
+              {
+                borderRadius: scaleWidth(14),
+                padding: scaleWidth(16),
+                maxHeight: '75%',
+                flexShrink: 1,
+              },
+            ]}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: scaleHeight(12),
+                paddingBottom: scaleHeight(8),
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: '#E2E8F0',
+              }}
+            >
+              <Text style={[styles.modalTitle, { fontSize: scaleFont(16) }]}>
+                {strings.selectCountryPlaceholder}
+              </Text>
               <TouchableOpacity
-                key={c}
-                style={[styles.modalOption, data.country === c && styles.modalOptionSelected, { paddingVertical: scaleHeight(10) }]}
-                onPress={() => {
-                  onChange({ country: c });
-                  setCountryModalVisible(false);
-                }}
+                onPress={() => setCountryModalVisible(false)}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
               >
-                <Text style={[styles.modalOptionText, data.country === c && styles.modalOptionTextSelected, { fontSize: scaleFont(13.5) }]}>
-                  {c}
-                </Text>
+                <Text style={{ fontSize: scaleFont(16), color: '#64748B', fontWeight: 'bold' }}>✕</Text>
               </TouchableOpacity>
-            ))}
-          </View>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={true}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: scaleHeight(12) }}
+            >
+              {COUNTRIES.map((c) => {
+                const isSelected = data.country === c;
+                return (
+                  <TouchableOpacity
+                    key={c}
+                    style={[
+                      styles.modalOption,
+                      isSelected && styles.modalOptionSelected,
+                      {
+                        paddingVertical: scaleHeight(12),
+                        paddingHorizontal: scaleWidth(10),
+                        borderRadius: scaleWidth(6),
+                      },
+                    ]}
+                    onPress={() => {
+                      onChange({ country: c });
+                      setCountryModalVisible(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.modalOptionText,
+                        isSelected && styles.modalOptionTextSelected,
+                        { fontSize: scaleFont(14) },
+                      ]}
+                    >
+                      {c} {isSelected ? ' ✓' : ''}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
+
+      {/* Vedic Custom Profile Photo Actions Modal */}
+      <Modal
+        visible={photoActionModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setPhotoActionModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            justifyContent: 'center',
+            alignItems: 'center',
+            paddingHorizontal: scaleWidth(20),
+          }}
+          activeOpacity={1}
+          onPress={() => setPhotoActionModalVisible(false)}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            style={{
+              width: '100%',
+              maxWidth: 420,
+              backgroundColor: '#FFFFFF',
+              borderRadius: scaleWidth(16),
+              padding: scaleWidth(20),
+              borderWidth: 1,
+              borderColor: '#FEF3C7',
+            }}
+          >
+            <View style={{ alignItems: 'center', marginBottom: scaleHeight(16) }}>
+              <View
+                style={{
+                  width: scaleWidth(48),
+                  height: scaleWidth(48),
+                  borderRadius: scaleWidth(24),
+                  backgroundColor: '#FEF3C7',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginBottom: scaleHeight(8),
+                }}
+              >
+                <Ionicons name="camera" size={scaleFont(22)} color="#800000" />
+              </View>
+              <Text style={{ fontSize: scaleFont(17), fontFamily: 'PlayfairDisplay_700Bold', color: '#800000' }}>
+                Profile Photo Options
+              </Text>
+              <Text style={{ fontSize: scaleFont(12.5), color: '#64748B', marginTop: 3, textAlign: 'center' }}>
+                Choose how you would like to upload your Vedic profile portrait
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                backgroundColor: '#FAF5ED',
+                borderWidth: 1,
+                borderColor: '#FDE68A',
+                paddingVertical: scaleHeight(12),
+                paddingHorizontal: scaleWidth(14),
+                borderRadius: scaleWidth(10),
+                marginBottom: scaleHeight(10),
+              }}
+              onPress={handlePickFromGallery}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="images-outline" size={scaleFont(20)} color="#800000" style={{ marginRight: 12 }} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: scaleFont(14), fontWeight: '700', color: '#1E293B' }}>
+                  Choose from Gallery
+                </Text>
+                <Text style={{ fontSize: scaleFont(11.5), color: '#64748B' }}>
+                  Select existing photo from files
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={scaleFont(16)} color="#94A3B8" />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                backgroundColor: '#FAF5ED',
+                borderWidth: 1,
+                borderColor: '#FDE68A',
+                paddingVertical: scaleHeight(12),
+                paddingHorizontal: scaleWidth(14),
+                borderRadius: scaleWidth(10),
+                marginBottom: scaleHeight(10),
+              }}
+              onPress={handleTakePhoto}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="camera-outline" size={scaleFont(20)} color="#800000" style={{ marginRight: 12 }} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: scaleFont(14), fontWeight: '700', color: '#1E293B' }}>
+                  Capture with Camera
+                </Text>
+                <Text style={{ fontSize: scaleFont(11.5), color: '#64748B' }}>
+                  Take a new portrait now
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={scaleFont(16)} color="#94A3B8" />
+            </TouchableOpacity>
+
+            {data.profilePhotoUri ? (
+              <TouchableOpacity
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: '#FEF2F2',
+                  borderWidth: 1,
+                  borderColor: '#FECACA',
+                  paddingVertical: scaleHeight(10),
+                  paddingHorizontal: scaleWidth(14),
+                  borderRadius: scaleWidth(10),
+                  marginBottom: scaleHeight(10),
+                }}
+                onPress={() => {
+                  onChange({ profilePhotoUri: null });
+                  setPhotoActionModalVisible(false);
+                }}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="trash-outline" size={scaleFont(18)} color="#DC2626" style={{ marginRight: 12 }} />
+                <Text style={{ fontSize: scaleFont(13.5), fontWeight: '600', color: '#DC2626' }}>
+                  Remove Current Photo
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+
+            <TouchableOpacity
+              style={{
+                paddingVertical: scaleHeight(10),
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginTop: scaleHeight(4),
+              }}
+              onPress={() => setPhotoActionModalVisible(false)}
+            >
+              <Text style={{ fontSize: scaleFont(13.5), color: '#64748B', fontWeight: '600' }}>
+                Cancel
+              </Text>
+            </TouchableOpacity>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Vedic Feedback Modal for Permissions / Errors */}
+      <VedicPopupModal
+        visible={feedbackModal.visible}
+        type="info"
+        title={feedbackModal.title}
+        badgeText={feedbackModal.badgeText}
+        subBadgeText={feedbackModal.subBadgeText}
+        message={feedbackModal.message}
+        confirmText="Understood"
+        onConfirm={() => setFeedbackModal((prev) => ({ ...prev, visible: false }))}
+      />
     </View>
   );
 };

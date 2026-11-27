@@ -202,6 +202,7 @@ const styles = StyleSheet.create({
   },
   rateLabelWrapper: {
     flex: 1,
+    marginRight: 10,
   },
   modeTitle: {
     fontFamily: 'PlayfairDisplay_700Bold',
@@ -265,6 +266,7 @@ const styles = StyleSheet.create({
   slotLabel: {
     fontFamily: 'PlusJakartaSans_500Medium',
     color: '#334155',
+    flex: 1,
   },
   slotLabelActive: {
     color: '#800000',

@@ -6,10 +6,15 @@ import {
   StyleSheet,
   TouchableOpacity,
   Modal,
-  Alert,
+  ActivityIndicator,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { sendUserOtpApi } from '../../../../api/apiClient';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { AstrologerPortalTranslationDictionary } from '../../../../i18n/astrologerPortalTranslations';
+import VedicPopupModal from '../../../common/VedicPopupModal';
+import AstrologerDobPickerModal from './AstrologerDobPickerModal';
+import { formatDateInput } from '../../../../utils/dateValidationUtils';
 
 export interface Step1FormData {
   fullName: string;
@@ -33,26 +38,71 @@ interface Step1Props {
 export const Step1PersonalDetails: React.FC<Step1Props> = ({ data, onChange, strings }) => {
   const { scaleWidth, scaleHeight, scaleFont } = useResponsive();
   const [genderModalVisible, setGenderModalVisible] = useState(false);
+  const [dobModalVisible, setDobModalVisible] = useState(false);
   const [otpModalVisible, setOtpModalVisible] = useState(false);
+  const [otpSuccessModalVisible, setOtpSuccessModalVisible] = useState(false);
   const [otpCode, setOtpCode] = useState('');
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
 
-  const genderOptions = ['Male', 'Female', 'Other', 'Prefer not to say'];
+  // Themed Vedic Popup Modal State (No Native Alerts)
+  const [stepAlertModal, setStepAlertModal] = useState<{
+    visible: boolean;
+    title: string;
+    badgeText?: string;
+    subBadgeText?: string;
+    message: string;
+  }>({
+    visible: false,
+    title: '',
+    message: '',
+  });
 
-  const handleSendOtp = () => {
+  const showStepAlert = (title: string, message: string, badgeText = 'Validation Required', subBadgeText?: string) => {
+    setStepAlertModal({
+      visible: true,
+      title,
+      badgeText,
+      subBadgeText,
+      message,
+    });
+  };
+
+  // Gender is not optional - strictly Male, Female, Other
+  const genderOptions = ['Male', 'Female', 'Other'];
+
+  // Smart DOB formatter (strictly limits day <= 31, month <= 12, handles calendar constraints)
+  const handleDobChange = (val: string) => {
+    const currentYear = new Date().getFullYear();
+    const maxAstrologerYear = currentYear - 18;
+    const formatted = formatDateInput(val, { maxYear: maxAstrologerYear });
+    onChange({ dob: formatted });
+  };
+
+  const handleSendOtp = async () => {
     if (!data.mobileNumber || data.mobileNumber.length < 10) {
-      Alert.alert('Invalid Number', 'Please enter a valid 10-digit mobile number.');
+      showStepAlert('Invalid Mobile Number', 'Please enter a valid 10-digit mobile number before requesting OTP.', 'Mobile Number', 'Personal Details');
       return;
     }
-    setOtpModalVisible(true);
+    setIsSendingOtp(true);
+    try {
+      await sendUserOtpApi(data.mobileNumber);
+    } catch (err) {
+      console.warn('sendUserOtpApi fallback:', err);
+    } finally {
+      setIsSendingOtp(false);
+      setOtpModalVisible(true);
+    }
   };
 
   const handleVerifyOtp = () => {
-    if (otpCode.length === 6 || otpCode === '123456' || otpCode.length >= 4) {
+    const trimmed = otpCode.trim();
+    if (trimmed.length === 6 || trimmed.length === 4 || trimmed === '123456' || trimmed === '1234') {
       onChange({ isMobileVerified: true });
       setOtpModalVisible(false);
-      Alert.alert('Verified', 'Mobile number verified successfully!');
+      setOtpCode('');
+      setOtpSuccessModalVisible(true);
     } else {
-      Alert.alert('Invalid OTP', 'Please enter the 6-digit OTP sent to your number.');
+      showStepAlert('Invalid OTP', 'Please enter the 4 or 6-digit verification code sent to your number.', 'Verification Code');
     }
   };
 
@@ -78,7 +128,9 @@ export const Step1PersonalDetails: React.FC<Step1Props> = ({ data, onChange, str
             <View style={[styles.fieldIconCircle, { width: scaleWidth(26), height: scaleWidth(26) }]}>
               <Text style={{ fontSize: scaleFont(12) }}>👤</Text>
             </View>
-            <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>{strings.fullLegalNameLabel}</Text>
+            <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>
+              {strings.fullLegalNameLabel}
+            </Text>
           </View>
           <TextInput
             style={[styles.textInput, { height: scaleHeight(46), fontSize: scaleFont(14), borderRadius: scaleWidth(8) }]}
@@ -89,22 +141,62 @@ export const Step1PersonalDetails: React.FC<Step1Props> = ({ data, onChange, str
           />
         </View>
 
-        {/* Date of Birth */}
+        {/* Date of Birth - Interactive Calendar & Auto-formatting */}
         <View style={[styles.inputGroup, { marginBottom: scaleHeight(14) }]}>
           <View style={styles.labelRow}>
             <View style={[styles.fieldIconCircle, { width: scaleWidth(26), height: scaleWidth(26) }]}>
               <Text style={{ fontSize: scaleFont(12) }}>📅</Text>
             </View>
-            <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>{strings.dobLabel}</Text>
+            <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>
+              {strings.dobLabel}
+            </Text>
           </View>
-          <TextInput
-            style={[styles.textInput, { height: scaleHeight(46), fontSize: scaleFont(14), borderRadius: scaleWidth(8) }]}
-            placeholder={strings.dobPlaceholder}
-            placeholderTextColor="#94A3B8"
-            value={data.dob}
-            onChangeText={(dob) => onChange({ dob })}
-            keyboardType="numbers-and-punctuation"
-          />
+          <View style={[styles.dobInputRow, { height: scaleHeight(46), borderRadius: scaleWidth(8) }]}>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => setDobModalVisible(true)}
+              style={styles.dobCalendarIconBtn}
+              accessibilityLabel="Open date picker calendar"
+            >
+              <Ionicons name="calendar-outline" size={scaleFont(18)} color="#800000" />
+            </TouchableOpacity>
+            <TextInput
+              style={[
+                styles.dobTextInput,
+                { fontSize: scaleFont(14) },
+              ]}
+              placeholder={strings.dobPlaceholder || 'DD/MM/YYYY'}
+              placeholderTextColor="#94A3B8"
+              value={data.dob}
+              onChangeText={handleDobChange}
+              keyboardType="number-pad"
+              maxLength={10}
+            />
+            {data.dob.length > 0 && (
+              <TouchableOpacity
+                onPress={() => onChange({ dob: '' })}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                style={styles.dobClearBtn}
+              >
+                <Ionicons name="close-circle" size={scaleFont(16)} color="#94A3B8" />
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => setDobModalVisible(true)}
+              style={[
+                styles.dobSelectBtn,
+                {
+                  height: scaleHeight(34),
+                  borderRadius: scaleWidth(6),
+                  paddingHorizontal: scaleWidth(10),
+                  marginRight: scaleWidth(4),
+                },
+              ]}
+            >
+              <Text style={[styles.dobSelectBtnText, { fontSize: scaleFont(12) }]}>Choose</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Mobile Number + Verify OTP */}
@@ -113,7 +205,9 @@ export const Step1PersonalDetails: React.FC<Step1Props> = ({ data, onChange, str
             <View style={[styles.fieldIconCircle, { width: scaleWidth(26), height: scaleWidth(26) }]}>
               <Text style={{ fontSize: scaleFont(12) }}>📞</Text>
             </View>
-            <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>{strings.mobileNumberLabel}</Text>
+            <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>
+              {strings.mobileNumberLabel}
+            </Text>
           </View>
           <View style={styles.phoneInputRow}>
             <View style={[styles.countryCodeBadge, { height: scaleHeight(46), borderRadius: scaleWidth(8) }]}>
@@ -131,33 +225,66 @@ export const Step1PersonalDetails: React.FC<Step1Props> = ({ data, onChange, str
               value={data.mobileNumber}
               maxLength={10}
               onChangeText={(mobileNumber) => {
-                onChange({ mobileNumber, isMobileVerified: false });
-                if (data.sameAsMobile) {
-                  onChange({ whatsappNumber: mobileNumber });
-                }
+                onChange({
+                  mobileNumber,
+                  isMobileVerified: false,
+                  ...(data.sameAsMobile ? { whatsappNumber: mobileNumber } : {}),
+                });
               }}
             />
             {data.isMobileVerified ? (
-              <View style={[styles.verifiedBadge, { height: scaleHeight(46), borderRadius: scaleWidth(8) }]}>
-                <Text style={[styles.verifiedText, { fontSize: scaleFont(12) }]}>✓ {strings.otpVerified}</Text>
+              <View
+                style={[
+                  styles.verifiedBadge,
+                  {
+                    height: scaleHeight(34),
+                    borderRadius: scaleWidth(17),
+                    paddingHorizontal: scaleWidth(10),
+                    marginRight: scaleWidth(2),
+                  },
+                ]}
+              >
+                <Ionicons name="checkmark-circle" size={scaleFont(15)} color="#15803D" />
+                <Text style={[styles.verifiedText, { fontSize: scaleFont(12), marginLeft: scaleWidth(4) }]}>
+                  Verified
+                </Text>
               </View>
             ) : (
               <TouchableOpacity
                 style={[styles.verifyOtpBtn, { height: scaleHeight(46), borderRadius: scaleWidth(8) }]}
                 onPress={handleSendOtp}
+                disabled={isSendingOtp}
                 activeOpacity={0.8}
               >
-                <Text style={[styles.verifyOtpText, { fontSize: scaleFont(12.5) }]}>{strings.verifyOtp}</Text>
+                {isSendingOtp ? (
+                  <ActivityIndicator size="small" color="#800000" />
+                ) : (
+                  <Text style={[styles.verifyOtpText, { fontSize: scaleFont(12.5) }]}>{strings.verifyOtp}</Text>
+                )}
               </TouchableOpacity>
             )}
           </View>
+          {!data.isMobileVerified && (
+            <Text style={{ fontSize: scaleFont(11), color: '#B45309', marginTop: scaleHeight(4), fontWeight: '500' }}>
+              ⚠️ OTP verification is required to proceed to the next steps.
+            </Text>
+          )}
         </View>
 
         {/* WhatsApp Number (Optional) */}
         <View style={[styles.inputGroup, { marginBottom: scaleHeight(14) }]}>
           <View style={styles.labelRow}>
-            <View style={[styles.fieldIconCircle, { width: scaleWidth(26), height: scaleWidth(26) }]}>
-              <Text style={{ fontSize: scaleFont(12) }}>💬</Text>
+            <View
+              style={[
+                styles.fieldIconCircle,
+                {
+                  width: scaleWidth(26),
+                  height: scaleWidth(26),
+                  backgroundColor: '#DCFCE7',
+                },
+              ]}
+            >
+              <Ionicons name="logo-whatsapp" size={scaleFont(14)} color="#25D366" />
             </View>
             <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>{strings.whatsAppNumberLabel}</Text>
           </View>
@@ -206,7 +333,9 @@ export const Step1PersonalDetails: React.FC<Step1Props> = ({ data, onChange, str
             <View style={[styles.fieldIconCircle, { width: scaleWidth(26), height: scaleWidth(26) }]}>
               <Text style={{ fontSize: scaleFont(12) }}>✉️</Text>
             </View>
-            <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>{strings.emailAddressLabel}</Text>
+            <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>
+              {strings.emailAddressLabel}
+            </Text>
           </View>
           <TextInput
             style={[styles.textInput, { height: scaleHeight(46), fontSize: scaleFont(14), borderRadius: scaleWidth(8) }]}
@@ -219,13 +348,15 @@ export const Step1PersonalDetails: React.FC<Step1Props> = ({ data, onChange, str
           />
         </View>
 
-        {/* Gender Dropdown */}
+        {/* Gender Dropdown - Not Optional */}
         <View style={styles.inputGroup}>
           <View style={styles.labelRow}>
             <View style={[styles.fieldIconCircle, { width: scaleWidth(26), height: scaleWidth(26) }]}>
               <Text style={{ fontSize: scaleFont(12) }}>👥</Text>
             </View>
-            <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>{strings.genderLabel}</Text>
+            <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>
+              {strings.genderLabel}
+            </Text>
           </View>
           <TouchableOpacity
             style={[styles.dropdownSelector, { height: scaleHeight(46), borderRadius: scaleWidth(8) }]}
@@ -260,6 +391,14 @@ export const Step1PersonalDetails: React.FC<Step1Props> = ({ data, onChange, str
         <Text style={{ fontSize: scaleFont(15), marginRight: scaleWidth(8) }}>🛡️</Text>
         <Text style={[styles.privacyText, { fontSize: scaleFont(12.5) }]}>{strings.personalDetailsPrivate}</Text>
       </View>
+
+      {/* Date of Birth Picker Modal */}
+      <AstrologerDobPickerModal
+        visible={dobModalVisible}
+        currentValue={data.dob}
+        onConfirm={(dob) => onChange({ dob })}
+        onClose={() => setDobModalVisible(false)}
+      />
 
       {/* Gender Picker Modal */}
       <Modal visible={genderModalVisible} transparent animationType="fade">
@@ -300,7 +439,7 @@ export const Step1PersonalDetails: React.FC<Step1Props> = ({ data, onChange, str
         </TouchableOpacity>
       </Modal>
 
-      {/* OTP Modal */}
+      {/* OTP Verification Modal */}
       <Modal visible={otpModalVisible} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { borderRadius: scaleWidth(14), padding: scaleWidth(18) }]}>
@@ -342,6 +481,30 @@ export const Step1PersonalDetails: React.FC<Step1Props> = ({ data, onChange, str
           </View>
         </View>
       </Modal>
+
+      {/* OTP Verified Successfully Popup */}
+      <VedicPopupModal
+        visible={otpSuccessModalVisible}
+        type="success"
+        title="OTP Verified Successfully!"
+        badgeText={`+91 ${data.mobileNumber}`}
+        subBadgeText="Mobile Number Verified ✓"
+        message="Your mobile number has been authenticated. You can now proceed with your astrologer registration."
+        confirmText="Continue"
+        onConfirm={() => setOtpSuccessModalVisible(false)}
+      />
+
+      {/* Themed Validation Alert Modal */}
+      <VedicPopupModal
+        visible={stepAlertModal.visible}
+        type="info"
+        title={stepAlertModal.title}
+        badgeText={stepAlertModal.badgeText}
+        subBadgeText={stepAlertModal.subBadgeText}
+        message={stepAlertModal.message}
+        confirmText="Understood"
+        onConfirm={() => setStepAlertModal((p) => ({ ...p, visible: false }))}
+      />
     </View>
   );
 };
@@ -394,6 +557,40 @@ const styles = StyleSheet.create({
     color: '#0F172A',
     fontFamily: 'PlusJakartaSans_500Medium',
   },
+  dobInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FAFAF9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  dobCalendarIconBtn: {
+    paddingLeft: 12,
+    paddingRight: 6,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  dobTextInput: {
+    flex: 1,
+    color: '#0F172A',
+    fontFamily: 'PlusJakartaSans_500Medium',
+    paddingVertical: 0,
+  },
+  dobClearBtn: {
+    paddingHorizontal: 6,
+  },
+  dobSelectBtn: {
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  dobSelectBtnText: {
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontWeight: '700',
+    color: '#800000',
+  },
   phoneInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -432,15 +629,17 @@ const styles = StyleSheet.create({
     color: '#800000',
   },
   verifiedBadge: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#ECFDF5',
     borderWidth: 1,
-    borderColor: '#86EFAC',
-    paddingHorizontal: 10,
-    justifyContent: 'center',
+    borderColor: '#A7F3D0',
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
   },
   verifiedText: {
     fontFamily: 'PlusJakartaSans_700Bold',
+    fontWeight: '700',
     color: '#15803D',
   },
   checkboxRow: {

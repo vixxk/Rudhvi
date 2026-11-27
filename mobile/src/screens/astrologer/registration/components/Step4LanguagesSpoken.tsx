@@ -319,6 +319,7 @@ const styles = StyleSheet.create({
   checkboxLabel: {
     fontFamily: 'PlusJakartaSans_500Medium',
     color: '#334155',
+    flex: 1,
   },
   checkboxLabelActive: {
     color: '#0F172A',

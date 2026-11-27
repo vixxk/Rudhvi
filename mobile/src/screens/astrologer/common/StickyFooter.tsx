@@ -76,6 +76,8 @@ const styles = StyleSheet.create({
   requiredNote: {
     fontFamily: 'PlusJakartaSans_400Regular',
     color: '#64748B',
+    flex: 1,
+    marginRight: 8,
   },
   saveDraftText: {
     fontFamily: 'PlusJakartaSans_600SemiBold',

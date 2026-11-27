@@ -4,6 +4,7 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
+  Image,
 } from 'react-native';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { AstrologerPortalTranslationDictionary } from '../../../../i18n/astrologerPortalTranslations';
@@ -52,12 +53,65 @@ export const Step8ReviewSubmit: React.FC<Step8Props> = ({
 
       {/* Summary Card 1: Personal & Profile */}
       <View style={[styles.card, { padding: scaleWidth(16), borderRadius: scaleWidth(12), marginBottom: scaleHeight(12) }]}>
-        <Text style={[styles.cardHeaderTitle, { fontSize: scaleFont(15), marginBottom: scaleHeight(8) }]}>
-          👤 Personal & Profile
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: scaleHeight(12) }}>
+          {step2.profilePhotoUri ? (
+            step2.profilePhotoUri === 'sample_avatar' || step2.profilePhotoUri.startsWith('/assets') ? (
+              <Image
+                source={require('../../../../../assets/astrologers/mentor_hero.jpg')}
+                style={{
+                  width: scaleWidth(54),
+                  height: scaleWidth(54),
+                  borderRadius: scaleWidth(27),
+                  marginRight: scaleWidth(12),
+                  borderWidth: 2,
+                  borderColor: '#D4AF37',
+                }}
+              />
+            ) : (
+              <Image
+                source={{ uri: step2.profilePhotoUri }}
+                style={{
+                  width: scaleWidth(54),
+                  height: scaleWidth(54),
+                  borderRadius: scaleWidth(27),
+                  marginRight: scaleWidth(12),
+                  borderWidth: 2,
+                  borderColor: '#D4AF37',
+                }}
+              />
+            )
+          ) : (
+            <View
+              style={{
+                width: scaleWidth(54),
+                height: scaleWidth(54),
+                borderRadius: scaleWidth(27),
+                backgroundColor: '#F1F5F9',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginRight: scaleWidth(12),
+              }}
+            >
+              <Text style={{ fontSize: scaleFont(26) }}>👤</Text>
+            </View>
+          )}
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.cardHeaderTitle, { fontSize: scaleFont(16), marginBottom: 2 }]}>
+              {step2.displayName || step1.fullName || 'Astrologer Partner'}
+            </Text>
+            <Text style={{ fontSize: scaleFont(12.5), color: '#800000', fontWeight: '600' }}>
+              {step5.primaryExpertise || 'Vedic Astrology'} • {step2.experienceYears || '0'} Years Experience
+            </Text>
+          </View>
+        </View>
+
         <View style={styles.detailRow}>
           <Text style={styles.labelCol}>Legal Name:</Text>
           <Text style={styles.valCol}>{step1.fullName || '—'}</Text>
+        </View>
+        <View style={styles.detailRow}>
+          <Text style={styles.labelCol}>DOB & Gender:</Text>
+          <Text style={styles.valCol}>{step1.dob || '—'} • {step1.gender || '—'}</Text>
         </View>
         <View style={styles.detailRow}>
           <Text style={styles.labelCol}>Display Name:</Text>
@@ -65,7 +119,7 @@ export const Step8ReviewSubmit: React.FC<Step8Props> = ({
         </View>
         <View style={styles.detailRow}>
           <Text style={styles.labelCol}>Mobile / Email:</Text>
-          <Text style={styles.valCol}>+91 {step1.mobileNumber || '—'} / {step1.email || '—'}</Text>
+          <Text style={styles.valCol}>+91 {step1.mobileNumber || '—'} {step1.email ? `• ${step1.email}` : ''}</Text>
         </View>
         <View style={styles.detailRow}>
           <Text style={styles.labelCol}>Location:</Text>
@@ -94,9 +148,86 @@ export const Step8ReviewSubmit: React.FC<Step8Props> = ({
           <Text style={styles.labelCol}>Languages:</Text>
           <Text style={styles.valCol}>{step4.selectedLanguages.join(', ') || 'English, Hindi'}</Text>
         </View>
+        <View style={styles.detailRow}>
+          <Text style={styles.labelCol}>Certificate:</Text>
+          <Text style={[styles.valCol, step5.certificateName ? { color: '#047857', fontWeight: '600' } : undefined]}>
+            {step5.certificateName ? `📜 ${step5.certificateName}` : 'None provided (Optional)'}
+          </Text>
+        </View>
       </View>
 
-      {/* Summary Card 3: Pricing & Rates */}
+      {/* Summary Card 3: Verification & KYC */}
+      <View style={[styles.card, { padding: scaleWidth(16), borderRadius: scaleWidth(12), marginBottom: scaleHeight(12) }]}>
+        <Text style={[styles.cardHeaderTitle, { fontSize: scaleFont(15), marginBottom: scaleHeight(8) }]}>
+          🪪 Identity & Payout Verification
+        </Text>
+        <View style={styles.detailRow}>
+          <Text style={styles.labelCol}>ID Document:</Text>
+          <Text style={styles.valCol}>{step6.idType} ({step6.idNumber || '—'})</Text>
+        </View>
+        {step6.idType === 'Aadhaar Card' ? (
+          <>
+            <View style={styles.detailRow}>
+              <Text style={styles.labelCol}>Front Side:</Text>
+              <Text
+                style={[
+                  styles.valCol,
+                  step6.aadhaarFrontUri || step6.idDocumentUri ? { color: '#047857', fontWeight: '600' } : { color: '#DC2626' },
+                ]}
+              >
+                {step6.aadhaarFrontName || step6.idDocumentName
+                  ? `✓ ${step6.aadhaarFrontName || step6.idDocumentName}`
+                  : step6.aadhaarFrontUri || step6.idDocumentUri
+                  ? '✓ Uploaded (Front Side)'
+                  : '⚠️ Missing front side'}
+              </Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={styles.labelCol}>Back Side:</Text>
+              <Text
+                style={[
+                  styles.valCol,
+                  step6.aadhaarBackUri ? { color: '#047857', fontWeight: '600' } : { color: '#DC2626' },
+                ]}
+              >
+                {step6.aadhaarBackName
+                  ? `✓ ${step6.aadhaarBackName}`
+                  : step6.aadhaarBackUri
+                  ? '✓ Uploaded (Back Side)'
+                  : '⚠️ Missing back side'}
+              </Text>
+            </View>
+          </>
+        ) : (
+          <View style={styles.detailRow}>
+            <Text style={styles.labelCol}>Document Proof:</Text>
+            <Text
+              style={[
+                styles.valCol,
+                step6.idProofUploaded || step6.idDocumentUri ? { color: '#047857', fontWeight: '600' } : { color: '#DC2626' },
+              ]}
+            >
+              {step6.idDocumentName
+                ? `✓ ${step6.idDocumentName}`
+                : step6.idProofUploaded || step6.idDocumentUri
+                ? '✓ Uploaded for Review'
+                : '⚠️ Not uploaded'}
+            </Text>
+          </View>
+        )}
+        <View style={styles.detailRow}>
+          <Text style={styles.labelCol}>Payout UPI:</Text>
+          <Text style={styles.valCol}>{step6.payoutUpiId || '—'}</Text>
+        </View>
+        {step6.bankAccountNumber ? (
+          <View style={styles.detailRow}>
+            <Text style={styles.labelCol}>Bank Account:</Text>
+            <Text style={styles.valCol}>•••• {step6.bankAccountNumber.slice(-4)}</Text>
+          </View>
+        ) : null}
+      </View>
+
+      {/* Summary Card 4: Pricing & Rates */}
       <View style={[styles.card, { padding: scaleWidth(16), borderRadius: scaleWidth(12), marginBottom: scaleHeight(14) }]}>
         <Text style={[styles.cardHeaderTitle, { fontSize: scaleFont(15), marginBottom: scaleHeight(8) }]}>
           💰 Consultation Rates
@@ -172,19 +303,21 @@ const styles = StyleSheet.create({
   detailRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingVertical: 3,
+    alignItems: 'flex-start',
+    paddingVertical: 4,
   },
   labelCol: {
     fontFamily: 'PlusJakartaSans_500Medium',
     color: '#64748B',
     fontSize: 12.5,
-    width: '38%',
+    flex: 1,
+    marginRight: 8,
   },
   valCol: {
     fontFamily: 'PlusJakartaSans_600SemiBold',
     color: '#1E293B',
     fontSize: 12.5,
-    width: '60%',
+    flex: 1.4,
     textAlign: 'right',
   },
   termsRow: {

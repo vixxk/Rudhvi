@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -6,7 +6,6 @@ import {
   ScrollView,
   Image,
   TouchableOpacity,
-  Alert,
   BackHandler,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,6 +13,8 @@ import { useResponsive } from '../../../theme/useResponsive';
 import { colors } from '../../../theme/colors';
 import { getAstrologerPortalTranslation } from '../../../i18n/astrologerPortalTranslations';
 import AstrologerTopBar from '../common/AstrologerTopBar';
+import VedicPopupModal from '../../common/VedicPopupModal';
+import { AstrologerLandingSkeleton } from '../../user/common/Skeleton';
 
 interface AstrologerPortalLandingScreenProps {
   onBackPress?: () => void;
@@ -31,10 +32,21 @@ export const AstrologerPortalLandingScreen: React.FC<AstrologerPortalLandingScre
   const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
   const strings = getAstrologerPortalTranslation(currentLanguage);
+  const [trackModalVisible, setTrackModalVisible] = useState(false);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setIsLoading(false), 200);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Hardware Back button handling on mobile
   useEffect(() => {
     const handleHardwareBack = () => {
+      if (trackModalVisible) {
+        setTrackModalVisible(false);
+        return true;
+      }
       if (onBackPress) {
         onBackPress();
         return true;
@@ -44,28 +56,25 @@ export const AstrologerPortalLandingScreen: React.FC<AstrologerPortalLandingScre
 
     const backSub = BackHandler.addEventListener('hardwareBackPress', handleHardwareBack);
     return () => backSub.remove();
-  }, [onBackPress]);
+  }, [trackModalVisible, onBackPress]);
 
   const handleTrackApplication = () => {
-    Alert.alert(
-      'Track Application',
-      'Please enter your application reference number or registered mobile number to check review status.',
-      [
-        { text: 'Login to Portal', onPress: onNavigateLogin },
-        { text: 'Close', style: 'cancel' },
-      ]
-    );
+    setTrackModalVisible(true);
   };
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      <AstrologerTopBar onBack={onBackPress} />
+      <AstrologerTopBar />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.scrollContent, { paddingHorizontal: horizontalPadding }]}
       >
-        {/* Header Tag, Title & Subtitle */}
+        {isLoading ? (
+          <AstrologerLandingSkeleton />
+        ) : (
+          <>
+            {/* Header Tag, Title & Subtitle */}
         <View style={[styles.titleSection, { marginTop: scaleHeight(12), marginBottom: scaleHeight(14) }]}>
           <Text style={[styles.goldTag, { fontSize: scaleFont(11.5) }]}>{strings.rudhviPartners}</Text>
           <Text style={[styles.mainTitle, { fontSize: scaleFont(26), lineHeight: scaleFont(32) }]}>
@@ -172,8 +181,12 @@ export const AstrologerPortalLandingScreen: React.FC<AstrologerPortalLandingScre
               <View style={[styles.featureIconBubble, { width: scaleWidth(38), height: scaleWidth(38) }]}>
                 <Text style={{ fontSize: scaleFont(16) }}>👥</Text>
               </View>
-              <Text style={[styles.featureTitle, { fontSize: scaleFont(12.5) }]}>{strings.whyJoin1Title}</Text>
-              <Text style={[styles.featureDesc, { fontSize: scaleFont(10.5) }]}>{strings.whyJoin1Desc}</Text>
+              <Text style={[styles.featureTitle, { fontSize: scaleFont(12.5) }]} numberOfLines={2} ellipsizeMode="tail">
+                {strings.whyJoin1Title}
+              </Text>
+              <Text style={[styles.featureDesc, { fontSize: scaleFont(10.5) }]} numberOfLines={3} ellipsizeMode="tail">
+                {strings.whyJoin1Desc}
+              </Text>
             </View>
 
             {/* Feature 2 */}
@@ -181,8 +194,12 @@ export const AstrologerPortalLandingScreen: React.FC<AstrologerPortalLandingScre
               <View style={[styles.featureIconBubble, { width: scaleWidth(38), height: scaleWidth(38) }]}>
                 <Text style={{ fontSize: scaleFont(16) }}>📅</Text>
               </View>
-              <Text style={[styles.featureTitle, { fontSize: scaleFont(12.5) }]}>{strings.whyJoin2Title}</Text>
-              <Text style={[styles.featureDesc, { fontSize: scaleFont(10.5) }]}>{strings.whyJoin2Desc}</Text>
+              <Text style={[styles.featureTitle, { fontSize: scaleFont(12.5) }]} numberOfLines={2} ellipsizeMode="tail">
+                {strings.whyJoin2Title}
+              </Text>
+              <Text style={[styles.featureDesc, { fontSize: scaleFont(10.5) }]} numberOfLines={3} ellipsizeMode="tail">
+                {strings.whyJoin2Desc}
+              </Text>
             </View>
 
             {/* Feature 3 */}
@@ -190,8 +207,12 @@ export const AstrologerPortalLandingScreen: React.FC<AstrologerPortalLandingScre
               <View style={[styles.featureIconBubble, { width: scaleWidth(38), height: scaleWidth(38) }]}>
                 <Text style={{ fontSize: scaleFont(16) }}>📞</Text>
               </View>
-              <Text style={[styles.featureTitle, { fontSize: scaleFont(12.5) }]}>{strings.whyJoin3Title}</Text>
-              <Text style={[styles.featureDesc, { fontSize: scaleFont(10.5) }]}>{strings.whyJoin3Desc}</Text>
+              <Text style={[styles.featureTitle, { fontSize: scaleFont(12.5) }]} numberOfLines={2} ellipsizeMode="tail">
+                {strings.whyJoin3Title}
+              </Text>
+              <Text style={[styles.featureDesc, { fontSize: scaleFont(10.5) }]} numberOfLines={3} ellipsizeMode="tail">
+                {strings.whyJoin3Desc}
+              </Text>
             </View>
           </View>
         </View>
@@ -209,7 +230,7 @@ export const AstrologerPortalLandingScreen: React.FC<AstrologerPortalLandingScre
           ]}
         >
           <Text style={[styles.trustIcon, { fontSize: scaleFont(15), marginRight: scaleWidth(8) }]}>🛡️</Text>
-          <Text style={[styles.trustText, { fontSize: scaleFont(12.5) }]}>{strings.applicationReviewBadge}</Text>
+          <Text style={[styles.trustText, { fontSize: scaleFont(12.5), flex: 1 }]}>{strings.applicationReviewBadge}</Text>
         </View>
 
         {/* Primary CTA */}
@@ -248,7 +269,26 @@ export const AstrologerPortalLandingScreen: React.FC<AstrologerPortalLandingScre
             {strings.detailsHandledSecurely}
           </Text>
         </View>
+        </>
+        )}
       </ScrollView>
+
+      {/* Track Application Vedic Popup */}
+      <VedicPopupModal
+        visible={trackModalVisible}
+        type="info"
+        title="Track Application Status"
+        badgeText="Application Check"
+        subBadgeText="Council Verification Desk"
+        message="Sign in to your partner portal with your registered mobile number to check your live application review and approval status."
+        confirmText="Login"
+        cancelText="Cancel"
+        onConfirm={() => {
+          setTrackModalVisible(false);
+          if (onNavigateLogin) onNavigateLogin();
+        }}
+        onCancel={() => setTrackModalVisible(false)}
+      />
     </View>
   );
 };

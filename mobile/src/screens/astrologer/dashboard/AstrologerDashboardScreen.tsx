@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -7,33 +7,73 @@ import {
   Image,
   TouchableOpacity,
   Switch,
-  Alert,
   BackHandler,
+  Modal,
+  TextInput,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Animated,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { useResponsive } from '../../../theme/useResponsive';
-import { colors } from '../../../theme/colors';
+import { useAuth } from '../../../context/AuthContext';
 import { getAstrologerPortalTranslation } from '../../../i18n/astrologerPortalTranslations';
 import AstrologerSignOutModal from '../common/AstrologerSignOutModal';
 import VedicPopupModal from '../../common/VedicPopupModal';
-import { updateAstrologerAvailabilityApi, fetchAstrologerConsultationsApi } from '../../../api/apiClient';
+import AstrologerSettingsScreen from '../settings/AstrologerSettingsScreen';
+import {
+  AstrologerDashboardSkeleton,
+  AstrologerSessionsSkeleton,
+  AstrologerEarningsSkeleton,
+  ProfileSkeleton,
+} from '../../user/common/Skeleton';
+import {
+  updateAstrologerAvailabilityApi,
+  fetchAstrologerConsultationsApi,
+  respondToConsultationApi,
+  updateAstrologerProfileApi,
+  uploadMediaFile,
+  fetchAstrologerApplicationStatusApi,
+} from '../../../api/apiClient';
+
+import { useSSE } from '../../../utils/useSSE';
 
 interface AstrologerDashboardScreenProps {
   onBackPress?: () => void;
-  onNavigateHomeUser?: () => void;
-  onNavigateConsultationChat?: (sessionId?: string, devoteeName?: string) => void;
+  onNavigateNotifications?: () => void;
+  onNavigateConsultationChat?: (sessionId?: string, devoteeName?: string, status?: string) => void;
+  onNavigateChatHistory?: () => void;
+  onNavigateSettings?: () => void;
+  onNavigateAudioCall?: (session?: any) => void;
+  onNavigateVideoCall?: (session?: any) => void;
+  onNavigateSupport?: () => void;
+  onNavigateApplyNew?: () => void;
   onLogout?: () => void;
+  onNavigateTransactions?: () => void;
   currentLanguage?: string;
   astrologerName?: string;
+  astrologerData?: any;
 }
 
 export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps> = ({
   onBackPress,
-  onNavigateHomeUser,
+  onNavigateNotifications,
   onNavigateConsultationChat,
+  onNavigateChatHistory,
+  onNavigateSettings,
+  onNavigateAudioCall,
+  onNavigateVideoCall,
+  onNavigateSupport,
+  onNavigateApplyNew,
   onLogout,
+  onNavigateTransactions,
   currentLanguage = 'English',
   astrologerName = 'Acharya Arjun',
+  astrologerData,
 }) => {
   const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
@@ -42,47 +82,481 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<'home' | 'sessions' | 'earnings' | 'profile'>('home');
   const [showSignOutModal, setShowSignOutModal] = useState<boolean>(false);
+  const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
   const [availabilityModalVisible, setAvailabilityModalVisible] = useState<boolean>(false);
   const [targetStatus, setTargetStatus] = useState<boolean>(false);
-  const [switchRoleModalVisible, setSwitchRoleModalVisible] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [sessionFilter, setSessionFilter] = useState<'all' | 'upcoming' | 'completed'>('all');
   const [sessions, setSessions] = useState<any[]>([]);
+  const [incomingRequest, setIncomingRequest] = useState<any | null>(null);
+
+  // Real-time SSE hook for live incoming messages & unread chat badges
+  const sseUserId = astrologerData?._id || astrologerData?.id || astrologerData?.userId || astrologerName || 'astro_partner_default';
+  const { unreadCount: sseChatUnreadCount, latestMessage: sseLatestMessage } = useSSE(sseUserId);
+
+  const sseRedPulseAnim = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const pulse = Animated.loop(
+      Animated.sequence([
+        Animated.timing(sseRedPulseAnim, {
+          toValue: 0.3,
+          duration: 700,
+          useNativeDriver: true,
+        }),
+        Animated.timing(sseRedPulseAnim, {
+          toValue: 1,
+          duration: 700,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    pulse.start();
+    return () => pulse.stop();
+  }, [sseRedPulseAnim]);
+
   const [overviewMetrics, setOverviewMetrics] = useState({
-    requests: 8,
-    completed: 5,
-    earnings: 1250,
+    requests: 0,
+    completed: 0,
+    earnings: 0,
   });
 
   const now = new Date();
-  const todayWeekday = now.toLocaleDateString('en-US', { weekday: 'long' }) + ',';
+  const todayWeekday = now.toLocaleDateString('en-US', { weekday: 'long' });
   const todayDateStr = now.toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
 
+  const { updateAstrologer } = useAuth();
+
+  const [customAvatar, setCustomAvatar] = useState<string | null>(null);
+  const [imageLoadError, setImageLoadError] = useState<boolean>(false);
+  const [hasUnreadNotifs, setHasUnreadNotifs] = useState<boolean>(false);
+
+  // Profile data state
+  const [profileData, setProfileData] = useState({
+    displayName: astrologerData?.displayName || astrologerData?.name || astrologerName,
+    phone: astrologerData?.phone || '',
+    payoutUpiId: astrologerData?.payoutUpiId || '',
+    experience: String(astrologerData?.experience ?? 5),
+    primarySpecialization: astrologerData?.primarySpecialization || 'Vedic Astrology',
+    chatRate: String(astrologerData?.pricing?.chatRate ?? 25),
+    callRate: String(astrologerData?.pricing?.callRate ?? 35),
+    videoRate: String(astrologerData?.pricing?.videoRate ?? 50),
+    bio: astrologerData?.bio || '',
+  });
+
+  // Edit Profile Modal State
+  const [isEditProfileVisible, setIsEditProfileVisible] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [showPhotoOptionsModal, setShowPhotoOptionsModal] = useState(false);
+  const [editForm, setEditForm] = useState({
+    displayName: '',
+    phone: '',
+    payoutUpiId: '',
+    experience: '5',
+    primarySpecialization: 'Vedic Astrology',
+    chatRate: '25',
+    callRate: '35',
+    videoRate: '50',
+    bio: '',
+    photoUri: null as string | null,
+  });
+
+  const isValidImageUri = (uri: any): boolean => {
+    if (!uri || typeof uri !== 'string') return false;
+    const trimmed = uri.trim();
+    if (
+      !trimmed ||
+      trimmed === 'sample_avatar' ||
+      trimmed === 'null' ||
+      trimmed === 'undefined' ||
+      trimmed.includes('mentor_hero') ||
+      trimmed.includes('unsplash.com') ||
+      trimmed.includes('verified_acharya') ||
+      trimmed.includes('ai_guru')
+    ) {
+      return false;
+    }
+    return (
+      trimmed.startsWith('http://') ||
+      trimmed.startsWith('https://') ||
+      trimmed.startsWith('file://') ||
+      trimmed.startsWith('content://') ||
+      trimmed.startsWith('data:image') ||
+      trimmed.startsWith('/') ||
+      trimmed.length > 8
+    );
+  };
+
+  // Sync profile data when astrologerData changes
+  useEffect(() => {
+    if (astrologerData) {
+      setProfileData({
+        displayName: astrologerData.displayName || astrologerData.name || astrologerName,
+        phone: astrologerData.phone || '',
+        payoutUpiId: astrologerData.payoutUpiId || '',
+        experience: String(astrologerData.experience ?? 5),
+        primarySpecialization: astrologerData.primarySpecialization || 'Vedic Astrology',
+        chatRate: String(astrologerData.pricing?.chatRate ?? 25),
+        callRate: String(astrologerData.pricing?.callRate ?? 35),
+        videoRate: String(astrologerData.pricing?.videoRate ?? 50),
+        bio: astrologerData.bio || '',
+      });
+      setImageLoadError(false);
+    }
+  }, [astrologerData, astrologerName]);
+
+  // Load avatar from AsyncStorage if available and sync to backend/S3 if not uploaded yet
   useEffect(() => {
     let isMounted = true;
-    async function loadSessions() {
+    const loadStoredAvatar = async () => {
       try {
-        const res = await fetchAstrologerConsultationsApi(astrologerName);
-        if (isMounted && res?.data && Array.isArray(res.data) && res.data.length > 0) {
-          setSessions(res.data);
-          const reqCount = res.data.length;
-          const compCount = res.data.filter((s: any) => s.status === 'completed').length;
-          const totalEarn = res.data.reduce((sum: number, s: any) => sum + (s.totalBilled || s.ratePerMin * 20 || 350), 0);
-          setOverviewMetrics({
-            requests: reqCount,
-            completed: compCount,
-            earnings: totalEarn > 0 ? totalEarn : 1250,
-          });
+        const stored = await AsyncStorage.getItem('@rudhvi_astrologer_avatar');
+        if (stored && isMounted && isValidImageUri(stored)) {
+          setCustomAvatar(stored);
+
+          // If stored avatar is local or data: URI, upload to S3 and sync to backend Astrologer model
+          const isRemoteS3 = stored.startsWith('http://') || stored.startsWith('https://');
+          let s3Url = stored;
+          if (!isRemoteS3) {
+            try {
+              const uploadRes = await uploadMediaFile(
+                stored,
+                'image/jpeg',
+                `astrologer_${Date.now()}.jpg`,
+                'astrologers'
+              );
+              s3Url = uploadRes?.data?.url || uploadRes?.url || stored;
+              if (s3Url && (s3Url.startsWith('http://') || s3Url.startsWith('https://'))) {
+                await AsyncStorage.setItem('@rudhvi_astrologer_avatar', s3Url);
+                if (isMounted) setCustomAvatar(s3Url);
+              }
+            } catch (err) {
+              console.warn('Auto upload of stored avatar warning:', err);
+            }
+          }
+
+          if (s3Url) {
+            const currentAstroName = profileData.displayName || astrologerData?.displayName || astrologerData?.name || astrologerName;
+            updateAstrologerProfileApi({
+              astrologerId: (astrologerData as any)?._id || (astrologerData as any)?.id || undefined,
+              displayName: currentAstroName,
+              name: currentAstroName,
+              profilePhoto: s3Url,
+              avatarUrl: s3Url,
+            }).catch(() => {});
+          }
         }
-      } catch (err) {
-        console.warn('Astrologer sessions fetch fallback:', err);
+      } catch (e) {
+        console.warn('Failed loading stored astrologer avatar:', e);
       }
-    }
-    loadSessions();
+    };
+    loadStoredAvatar();
     return () => {
       isMounted = false;
     };
+  }, [astrologerData?.displayName, astrologerData?.name, astrologerName]);
+
+  // Check if access has been revoked / rejected by administration
+  const [isAccessRejected, setIsAccessRejected] = useState<boolean>(() => {
+    const raw = (astrologerData?.status || astrologerData?.rawStatus || '').toLowerCase();
+    const kyc = (astrologerData?.kycStatus || '').toLowerCase();
+    return raw === 'rejected' || raw === 'suspended' || kyc === 'rejected';
+  });
+
+  useEffect(() => {
+    let isMounted = true;
+    const checkLiveApplicationStatus = async () => {
+      const identifier = astrologerData?.phone || astrologerData?.mobile || astrologerData?.email;
+      if (!identifier) return;
+      try {
+        const res = await fetchAstrologerApplicationStatusApi(identifier);
+        if (!isMounted) return;
+        if (res && res.success && res.data) {
+          const cat = (res.data.status || '').toLowerCase();
+          const raw = (res.data.rawStatus || '').toLowerCase();
+          if (
+            cat === 'rejected' ||
+            raw === 'rejected' ||
+            raw === 'suspended' ||
+            (res.data.isVerified === false && (cat === 'rejected' || raw === 'rejected'))
+          ) {
+            setIsAccessRejected(true);
+            setIsOnline(false);
+          } else if (cat === 'approved') {
+            setIsAccessRejected(false);
+          }
+        }
+      } catch (err) {
+        // silent fallback if offline
+      }
+    };
+
+    checkLiveApplicationStatus();
+    const interval = setInterval(checkLiveApplicationStatus, 15000);
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, [astrologerData?.phone, astrologerData?.mobile, astrologerData?.email]);
+
+  // Check unread notifications for bell badge
+  const checkUnreadNotifications = useCallback(async () => {
+    try {
+      const id = astrologerData?._id || astrologerName;
+      const [scopedNotifs, globalNotifs] = await Promise.all([
+        AsyncStorage.getItem(`@rudhvi_astrologer_notifications_${id}`),
+        AsyncStorage.getItem('@rudhvi_astrologer_notifications'),
+      ]);
+      const raw = scopedNotifs || globalNotifs;
+      if (raw) {
+        const list = JSON.parse(raw);
+        if (Array.isArray(list)) {
+          const hasUnread = list.some((n: any) => !n.isRead);
+          setHasUnreadNotifs(hasUnread);
+          return;
+        }
+      }
+      setHasUnreadNotifs(false);
+    } catch {
+      setHasUnreadNotifs(false);
+    }
+  }, [astrologerData?._id, astrologerName]);
+
+  useEffect(() => {
+    checkUnreadNotifications();
+  }, [activeTab, checkUnreadNotifications]);
+
+  // Resolve display name & avatar cleanly
+  const resolvedName = profileData.displayName || astrologerData?.displayName || astrologerData?.name || astrologerName;
+  const avatarUri =
+    customAvatar ||
+    astrologerData?.profilePhoto ||
+    astrologerData?.avatarUrl ||
+    astrologerData?.profilePhotoUri ||
+    (astrologerData as any)?.photo ||
+    null;
+
+  const hasCustomAvatar = Boolean(avatarUri && isValidImageUri(avatarUri) && !imageLoadError);
+
+  const pickImageFromGallery = async () => {
+    try {
+      setShowPhotoOptionsModal(false);
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        showDashboardPopup({
+          title: 'Permission Required',
+          message: 'Please allow photo gallery access to upload your profile photo.',
+          type: 'info',
+        });
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.85,
+        base64: true,
+      });
+      if (!res.canceled && res.assets && res.assets[0]?.uri) {
+        const asset = res.assets[0];
+        const uri = asset.base64
+          ? `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}`
+          : asset.uri;
+        setEditForm((p) => ({ ...p, photoUri: uri }));
+      }
+    } catch (err) {
+      console.warn('Gallery pick error:', err);
+    }
+  };
+
+  const captureImageWithCamera = async () => {
+    try {
+      setShowPhotoOptionsModal(false);
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        showDashboardPopup({
+          title: 'Permission Required',
+          message: 'Please allow camera access to take your profile photo.',
+          type: 'info',
+        });
+        return;
+      }
+      const res = await ImagePicker.launchCameraAsync({
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.85,
+        base64: true,
+      });
+      if (!res.canceled && res.assets && res.assets[0]?.uri) {
+        const asset = res.assets[0];
+        const uri = asset.base64
+          ? `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}`
+          : asset.uri;
+        setEditForm((p) => ({ ...p, photoUri: uri }));
+      }
+    } catch (err) {
+      console.warn('Camera capture error:', err);
+    }
+  };
+
+  const handleSaveProfile = async () => {
+    if (!editForm.displayName.trim()) {
+      showDashboardPopup({
+        title: 'Name Required',
+        message: 'Please enter a valid display name for your profile.',
+        type: 'info',
+      });
+      return;
+    }
+
+    setIsSavingProfile(true);
+    try {
+      let finalAvatar = editForm.photoUri;
+      if (
+        finalAvatar &&
+        (finalAvatar.startsWith('file://') ||
+          finalAvatar.startsWith('content://') ||
+          finalAvatar.startsWith('/data') ||
+          finalAvatar.startsWith('data:'))
+      ) {
+        try {
+          const uploadRes = await uploadMediaFile(
+            finalAvatar,
+            'image/jpeg',
+            `astrologer_${Date.now()}.jpg`,
+            'astrologers'
+          );
+          const uploadedUrl = uploadRes?.data?.url || uploadRes?.url;
+          if (uploadedUrl) {
+            finalAvatar = uploadedUrl;
+          }
+        } catch (uploadErr) {
+          console.warn('Profile photo upload fallback to local URI:', uploadErr);
+        }
+      }
+
+      if (finalAvatar) {
+        await AsyncStorage.setItem('@rudhvi_astrologer_avatar', finalAvatar);
+        setCustomAvatar(finalAvatar);
+        setImageLoadError(false);
+      }
+
+      const updatedPayload = {
+        name: editForm.displayName.trim(),
+        displayName: editForm.displayName.trim(),
+        phone: editForm.phone.trim(),
+        payoutUpiId: editForm.payoutUpiId.trim(),
+        experience: Number(editForm.experience) || 5,
+        primarySpecialization: editForm.primarySpecialization.trim() || 'Vedic Astrology',
+        pricing: {
+          chatRate: Number(editForm.chatRate) || 25,
+          callRate: Number(editForm.callRate) || 35,
+          videoRate: Number(editForm.videoRate) || 50,
+        },
+        bio: editForm.bio.trim(),
+        profilePhoto: finalAvatar || undefined,
+        avatarUrl: finalAvatar || undefined,
+      };
+
+      await updateAstrologerProfileApi(updatedPayload).catch((apiErr) => {
+        console.warn('Backend update profile API warning:', apiErr);
+      });
+
+      await updateAstrologer(updatedPayload);
+
+      setProfileData({
+        displayName: editForm.displayName.trim(),
+        phone: editForm.phone.trim(),
+        payoutUpiId: editForm.payoutUpiId.trim(),
+        experience: editForm.experience.trim() || '5',
+        primarySpecialization: editForm.primarySpecialization.trim() || 'Vedic Astrology',
+        chatRate: editForm.chatRate.trim() || '25',
+        callRate: editForm.callRate.trim() || '35',
+        videoRate: editForm.videoRate.trim() || '50',
+        bio: editForm.bio.trim(),
+      });
+
+      setIsEditProfileVisible(false);
+
+      showDashboardPopup({
+        title: 'Profile Updated',
+        message: strings.profileUpdatedSuccess || 'Your partner profile information has been saved successfully.',
+        type: 'success',
+        badgeText: 'PARTNER PROFILE',
+        subBadgeText: 'Changes Active',
+      });
+    } catch (err: any) {
+      console.warn('Failed saving astrologer profile:', err);
+      showDashboardPopup({
+        title: 'Update Error',
+        message: err.message || 'Could not save profile changes. Please try again.',
+        type: 'info',
+      });
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
+  const loadSessions = async (silent = false) => {
+    try {
+      if (!silent) setIsLoading(true);
+      const res = await fetchAstrologerConsultationsApi(astrologerName);
+      const list = Array.isArray(res?.data) ? res.data : [];
+      setSessions(list);
+      const reqCount = list.length;
+      const compCount = list.filter((s: any) => s.status === 'completed').length;
+      const totalEarn = list.reduce(
+        (sum: number, s: any) => sum + (Number(s.totalBilled) || 0),
+        0
+      );
+      setOverviewMetrics({
+        requests: reqCount,
+        completed: compCount,
+        earnings: totalEarn || Number(astrologerData?.totalEarnings) || Number(astrologerData?.walletBalance) || 0,
+      });
+
+      // Detect incoming pending request
+      const pending = list.find((s: any) => s.status === 'pending');
+      if (pending) {
+        setIncomingRequest(pending);
+      } else {
+        setIncomingRequest(null);
+      }
+    } catch (err) {
+      console.warn('Astrologer sessions fetch fallback:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadSessions();
   }, [astrologerName]);
 
-  const upcomingSession = sessions.length > 0 ? sessions[0] : null;
+  // Live refresh when new SSE message / request arrives
+  useEffect(() => {
+    if (sseLatestMessage) {
+      loadSessions(true);
+    }
+  }, [sseLatestMessage]);
+
+  const sessionChatUnreadCount = useMemo(() => {
+    return sessions.reduce((acc: number, s: any) => {
+      if (s.channel !== 'chat') return acc;
+      if (s.status !== 'active' && s.status !== 'pending' && s.status !== 'scheduled') return acc;
+      const msgs = Array.isArray(s.messages) ? s.messages : [];
+      return acc + msgs.filter((m: any) => m.senderRole === 'user' && m.isRead !== true).length;
+    }, 0);
+  }, [sessions]);
+
+  const liveChatUnreadCount = Math.max(sseChatUnreadCount, sessionChatUnreadCount);
+
+  // Exclude live chats from Upcoming Consultation
+  const upcomingSession =
+    sessions.find(
+      (s: any) =>
+        (s.status === 'scheduled' || s.status === 'pending' || s.status === 'active') &&
+        s.channel !== 'chat'
+    ) || null;
 
   // Hardware Back button handling on mobile
   useEffect(() => {
@@ -95,29 +569,129 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
         onBackPress();
         return true;
       }
-      if (onNavigateHomeUser) {
-        onNavigateHomeUser();
-        return true;
-      }
       return false;
     };
 
     const backSub = BackHandler.addEventListener('hardwareBackPress', handleHardwareBack);
     return () => backSub.remove();
-  }, [activeTab, onBackPress, onNavigateHomeUser]);
+  }, [activeTab, onBackPress]);
 
-  const handleActionClick = (actionName: string) => {
-    if (actionName === 'Chat') {
-      if (onNavigateConsultationChat) {
-        onNavigateConsultationChat('session_demo_priya', 'Priya S.');
-        return;
-      }
-    }
-    Alert.alert(actionName, `Opening ${actionName} console for ${astrologerName}.`);
+  // Vedic Popup Modal State (No Native Alerts)
+  const [dashboardModal, setDashboardModal] = useState<{
+    visible: boolean;
+    title: string;
+    type?: 'info' | 'success' | 'confirm';
+    badgeText?: string;
+    subBadgeText?: string;
+    message: string;
+    confirmText?: string;
+    cancelText?: string;
+    onConfirm?: () => void;
+    onCancel?: () => void;
+  }>({
+    visible: false,
+    title: '',
+    message: '',
+  });
+
+  const showDashboardPopup = (config: Partial<typeof dashboardModal>) => {
+    setDashboardModal({
+      visible: true,
+      title: config.title || 'Information',
+      type: config.type || 'info',
+      badgeText: config.badgeText,
+      subBadgeText: config.subBadgeText,
+      message: config.message || '',
+      confirmText: config.confirmText || 'OK',
+      cancelText: config.cancelText,
+      onConfirm: config.onConfirm || (() => setDashboardModal((p) => ({ ...p, visible: false }))),
+      onCancel: config.onCancel || (() => setDashboardModal((p) => ({ ...p, visible: false }))),
+    });
   };
 
-  const handleViewSchedule = () => {
-    setActiveTab('sessions');
+  const handleActionClick = (actionName: string) => {
+    if (actionName === 'Audio Call') {
+      const targetSess = sessions.find((s) => s.channel === 'audio' && (s.status === 'active' || s.status === 'pending')) || {
+        consultationId: 'CALL-88492',
+        userName: 'Priya Sharma',
+        channel: 'audio',
+        ratePerMin: Number(astrologerData?.pricing?.callRate) || 35,
+      };
+      if (onNavigateAudioCall) {
+        onNavigateAudioCall(targetSess);
+        return;
+      }
+      setActiveTab('sessions');
+      return;
+    }
+    if (actionName === 'Video Call') {
+      const targetSess = sessions.find((s) => s.channel === 'video' && (s.status === 'active' || s.status === 'pending')) || {
+        consultationId: 'VID-91042',
+        userName: 'Sunita Verma',
+        channel: 'video',
+        ratePerMin: Number(astrologerData?.pricing?.videoRate) || 50,
+      };
+      if (onNavigateVideoCall) {
+        onNavigateVideoCall(targetSess);
+        return;
+      }
+      setActiveTab('sessions');
+      return;
+    }
+    if (actionName === 'Chat') {
+      if (onNavigateChatHistory) {
+        onNavigateChatHistory();
+        return;
+      }
+      const targetSess = sessions.find((s) => s.channel === 'chat' && (s.status === 'active' || s.status === 'pending')) || sessions[0] || {
+        consultationId: 'CHAT-77102',
+        userName: 'Aarav Patel',
+        channel: 'chat',
+      };
+      if (onNavigateConsultationChat) {
+        onNavigateConsultationChat(targetSess.consultationId, targetSess.userName);
+        return;
+      }
+      setActiveTab('sessions');
+      return;
+    }
+    if (actionName === 'Wallet') {
+      if (onNavigateTransactions) {
+        onNavigateTransactions();
+        return;
+      }
+      setActiveTab('earnings');
+      return;
+    }
+    if (actionName === 'Settings') {
+      if (onNavigateSettings) {
+        onNavigateSettings();
+        return;
+      }
+      setShowSettingsModal(true);
+      return;
+    }
+    if (actionName === 'Support') {
+      if (onNavigateSupport) {
+        onNavigateSupport();
+        return;
+      }
+      showDashboardPopup({
+        type: 'info',
+        title: 'Acharya Support Desk',
+        badgeText: '24/7 Council Help',
+        subBadgeText: 'Partner Helpline',
+        message: 'Need help with payout settlement, calendar slots, or devotee consultations? Reach our partner coordinator:\n\nEmail: partner@rudhvi.in\nDirect Helpline: +91 1800-RUDHVI-ASTRO',
+      });
+      return;
+    }
+    showDashboardPopup({
+      type: 'info',
+      title: actionName,
+      badgeText: 'Partner Console',
+      subBadgeText: resolvedName,
+      message: `Accessing ${actionName} tools and settings for ${resolvedName}.`,
+    });
   };
 
   const handleToggleAvailability = (newStatus: boolean) => {
@@ -125,316 +699,1530 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
     setAvailabilityModalVisible(true);
   };
 
+  if (isAccessRejected) {
+    return (
+      <View style={[styles.container, { paddingTop: insets.top }]}>
+        {/* Top Header Bar */}
+        <View style={[styles.topBar, { paddingHorizontal: horizontalPadding }]}>
+          <View style={styles.brandRow}>
+            <Ionicons name="sunny" size={scaleFont(22)} color="#D4AF37" style={{ marginRight: scaleWidth(6) }} />
+            <Text style={[styles.brandTitle, { fontSize: scaleFont(22) }]}>Rudhvi</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.notificationBtn}
+            onPress={() => setShowSignOutModal(true)}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="log-out-outline" size={scaleFont(22)} color="#DC2626" />
+          </TouchableOpacity>
+        </View>
+
+        <ScrollView
+          contentContainerStyle={{
+            paddingHorizontal: horizontalPadding,
+            paddingTop: scaleHeight(28),
+            paddingBottom: scaleHeight(40),
+            alignItems: 'center',
+          }}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Rejection Badge Icon */}
+          <View
+            style={{
+              width: scaleWidth(88),
+              height: scaleWidth(88),
+              borderRadius: scaleWidth(44),
+              backgroundColor: '#FEF2F2',
+              borderWidth: 2,
+              borderColor: '#FECACA',
+              justifyContent: 'center',
+              alignItems: 'center',
+              marginBottom: scaleHeight(16),
+            }}
+          >
+            <Ionicons name="close-circle-outline" size={scaleFont(48)} color="#DC2626" />
+          </View>
+
+          {/* Badge */}
+          <View
+            style={{
+              backgroundColor: '#FEE2E2',
+              borderColor: '#FCA5A5',
+              borderWidth: 1,
+              borderRadius: 20,
+              paddingVertical: scaleHeight(4),
+              paddingHorizontal: scaleWidth(14),
+              marginBottom: scaleHeight(12),
+            }}
+          >
+            <Text
+              style={{
+                color: '#991B1B',
+                fontSize: scaleFont(12),
+                fontWeight: '700',
+                letterSpacing: 0.5,
+                textTransform: 'uppercase',
+              }}
+            >
+              {strings.accessRejectedBadge || 'Declined by Administration'}
+            </Text>
+          </View>
+
+          {/* Main Title */}
+          <Text
+            style={{
+              fontSize: scaleFont(22),
+              fontWeight: '800',
+              color: '#1E293B',
+              textAlign: 'center',
+              marginBottom: scaleHeight(10),
+            }}
+          >
+            {strings.accessRejectedTitle || 'Partner Access Rejected'}
+          </Text>
+
+          {/* Description */}
+          <Text
+            style={{
+              fontSize: scaleFont(14),
+              color: '#64748B',
+              textAlign: 'center',
+              lineHeight: scaleFont(22),
+              marginBottom: scaleHeight(28),
+              paddingHorizontal: scaleWidth(8),
+            }}
+          >
+            {strings.accessRejectedDesc ||
+              'Your astrologer partner profile was reviewed and declined by the Rudhvi Vedic Council. Access to live consultations and the partner dashboard is suspended.'}
+          </Text>
+
+          {/* Applicant Summary Card */}
+          <View
+            style={{
+              width: '100%',
+              backgroundColor: '#FFFFFF',
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: '#E2E8F0',
+              padding: scaleWidth(18),
+              marginBottom: scaleHeight(28),
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 2 },
+              shadowOpacity: 0.05,
+              shadowRadius: 8,
+              elevation: 2,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                paddingVertical: scaleHeight(10),
+                borderBottomWidth: 1,
+                borderBottomColor: '#F1F5F9',
+              }}
+            >
+              <Text style={{ fontSize: scaleFont(13), color: '#64748B', fontWeight: '500' }}>
+                Astrologer Name
+              </Text>
+              <Text style={{ fontSize: scaleFont(13), color: '#1E293B', fontWeight: '700' }}>
+                {profileData.displayName || resolvedName}
+              </Text>
+            </View>
+
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                paddingVertical: scaleHeight(10),
+                borderBottomWidth: 1,
+                borderBottomColor: '#F1F5F9',
+              }}
+            >
+              <Text style={{ fontSize: scaleFont(13), color: '#64748B', fontWeight: '500' }}>
+                Registered Mobile
+              </Text>
+              <Text style={{ fontSize: scaleFont(13), color: '#1E293B', fontWeight: '600' }}>
+                {profileData.phone || astrologerData?.phone || astrologerData?.mobile || 'Registered Phone'}
+              </Text>
+            </View>
+
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                paddingVertical: scaleHeight(10),
+                borderBottomWidth: 1,
+                borderBottomColor: '#F1F5F9',
+              }}
+            >
+              <Text style={{ fontSize: scaleFont(13), color: '#64748B', fontWeight: '500' }}>
+                Portal Status
+              </Text>
+              <Text style={{ fontSize: scaleFont(13), color: '#DC2626', fontWeight: '700' }}>
+                Access Revoked / Suspended
+              </Text>
+            </View>
+
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                paddingVertical: scaleHeight(10),
+              }}
+            >
+              <Text style={{ fontSize: scaleFont(13), color: '#64748B', fontWeight: '500' }}>
+                Council Review
+              </Text>
+              <Text style={{ fontSize: scaleFont(13), color: '#991B1B', fontWeight: '700' }}>
+                Decision Final
+              </Text>
+            </View>
+          </View>
+
+          {/* Action Buttons */}
+          <TouchableOpacity
+            style={{
+              width: '100%',
+              backgroundColor: '#800000',
+              paddingVertical: scaleHeight(14),
+              borderRadius: 12,
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: scaleHeight(12),
+              flexDirection: 'row',
+            }}
+            onPress={() => {
+              if (onNavigateApplyNew) {
+                onNavigateApplyNew();
+              } else if (onLogout) {
+                onLogout();
+              }
+            }}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="create-outline" size={scaleFont(18)} color="#FFFFFF" style={{ marginRight: scaleWidth(8) }} />
+            <Text style={{ color: '#FFFFFF', fontSize: scaleFont(15), fontWeight: '700' }}>
+              {strings.accessRejectedActionApply || 'Submit New Partner Application'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={{
+              width: '100%',
+              backgroundColor: '#FFFFFF',
+              borderWidth: 1.5,
+              borderColor: '#CBD5E1',
+              paddingVertical: scaleHeight(14),
+              borderRadius: 12,
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexDirection: 'row',
+            }}
+            onPress={() => setShowSignOutModal(true)}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="log-out-outline" size={scaleFont(18)} color="#64748B" style={{ marginRight: scaleWidth(8) }} />
+            <Text style={{ color: '#475569', fontSize: scaleFont(15), fontWeight: '700' }}>
+              {strings.accessRejectedActionSignOut || 'Sign Out & Return'}
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
+
+        {/* Vedic Sign Out Modal */}
+        <AstrologerSignOutModal
+          visible={showSignOutModal}
+          currentLanguage={currentLanguage}
+          onConfirm={async () => {
+            setShowSignOutModal(false);
+            if (onLogout) await onLogout();
+          }}
+          onCancel={() => setShowSignOutModal(false)}
+        />
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Top Header Bar */}
       <View style={[styles.topBar, { paddingHorizontal: horizontalPadding }]}>
         <View style={styles.brandRow}>
-          <Text style={[styles.sunIcon, { fontSize: scaleFont(22), marginRight: scaleWidth(6) }]}>🔆</Text>
+          <Ionicons name="sunny" size={scaleFont(22)} color="#D4AF37" style={{ marginRight: scaleWidth(6) }} />
           <Text style={[styles.brandTitle, { fontSize: scaleFont(22) }]}>Rudhvi</Text>
         </View>
 
-        <TouchableOpacity
-          style={styles.notificationBtn}
-          onPress={() => Alert.alert('Notifications', 'You have 3 new consultation requests pending.')}
-          activeOpacity={0.7}
-        >
-          <Text style={{ fontSize: scaleFont(20) }}>🔔</Text>
-          <View style={styles.notificationDot} />
-        </TouchableOpacity>
-      </View>
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, { paddingHorizontal: horizontalPadding }]}
-      >
-        {/* Overline Tag */}
-        <Text style={[styles.goldTag, { fontSize: scaleFont(11.5), marginTop: scaleHeight(10) }]}>
-          ASTROLOGER DASHBOARD
-        </Text>
-
-        {/* Profile Info & Date Card Row */}
-        <View style={[styles.profileRow, { marginVertical: scaleHeight(12) }]}>
-          <View style={styles.avatarWrapper}>
-            <Image
-              source={require('../../../../assets/astrologers/verified_acharya.jpg')}
-              style={[
-                styles.avatarImage,
-                { width: scaleWidth(56), height: scaleWidth(56), borderRadius: scaleWidth(28) },
-              ]}
-            />
-            {/* Blue verified checkmark */}
-            <View style={[styles.verifiedBadge, { width: scaleWidth(18), height: scaleWidth(18), borderRadius: scaleWidth(9) }]}>
-              <Text style={{ color: '#FFFFFF', fontSize: scaleFont(10), fontWeight: '700' }}>✓</Text>
-            </View>
-          </View>
-
-          <View style={[styles.profileTextWrapper, { marginLeft: scaleWidth(10) }]}>
-            <Text style={[styles.welcomeGreeting, { fontSize: scaleFont(18) }]}>
-              Namaste, {astrologerName}
-            </Text>
-            <Text style={[styles.welcomeSub, { fontSize: scaleFont(11.5), marginTop: 2 }]}>
-              Guiding lives with the wisdom of the stars.
-            </Text>
-          </View>
-
-          {/* Date Card */}
-          <View style={[styles.dateCard, { padding: scaleWidth(8), borderRadius: scaleWidth(8) }]}>
-            <Text style={{ fontSize: scaleFont(14), color: '#B45309', marginBottom: 2 }}>📅</Text>
-            <Text style={[styles.dateText, { fontSize: scaleFont(11) }]}>{todayWeekday}</Text>
-            <Text style={[styles.dateText, { fontSize: scaleFont(11) }]}>{todayDateStr}</Text>
-          </View>
-        </View>
-
-        {/* Availability Toggle Card */}
-        <View
-          style={[
-            styles.availabilityCard,
-            {
-              paddingVertical: scaleHeight(12),
-              paddingHorizontal: scaleWidth(16),
-              borderRadius: scaleWidth(12),
-              marginBottom: scaleHeight(14),
-            },
-          ]}
-        >
-          <View style={styles.availabilityLeft}>
-            <View
-              style={[
-                styles.statusDotOuter,
-                isOnline ? styles.statusDotOuterOnline : styles.statusDotOuterOffline,
-                { width: scaleWidth(24), height: scaleWidth(24), borderRadius: scaleWidth(12) },
-              ]}
-            >
-              <View
-                style={[
-                  styles.statusDotInner,
-                  isOnline ? styles.statusDotInnerOnline : styles.statusDotInnerOffline,
-                  { width: scaleWidth(12), height: scaleWidth(12), borderRadius: scaleWidth(6) },
-                ]}
-              />
-            </View>
-
-            <View style={{ marginLeft: scaleWidth(10) }}>
-              <Text style={[styles.availabilityTitle, { fontSize: scaleFont(15) }]}>Your Availability</Text>
-              <Text style={[styles.availabilitySub, { fontSize: scaleFont(11.5) }]}>
-                {isOnline ? 'You are accepting new consultations.' : 'You are currently offline for seekers.'}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.toggleRow}>
-            <Text
-              style={[
-                styles.onlineLabel,
-                { fontSize: scaleFont(11), color: isOnline ? '#15803D' : '#64748B', marginRight: scaleWidth(6) },
-              ]}
-            >
-              {isOnline ? 'ONLINE' : 'OFFLINE'}
-            </Text>
-            <Switch
-              value={isOnline}
-              onValueChange={handleToggleAvailability}
-              trackColor={{ false: '#CBD5E1', true: '#86EFAC' }}
-              thumbColor={isOnline ? '#16A34A' : '#94A3B8'}
-            />
-          </View>
-        </View>
-
-        {/* 2x3 Quick Action Grid */}
-        <View style={styles.actionGrid}>
-          {/* Row 1: Audio Call & Video Call */}
-          <View style={[styles.actionRow, { marginBottom: scaleHeight(10) }]}>
-            <TouchableOpacity
-              style={[
-                styles.actionCard,
-                { padding: scaleWidth(14), borderRadius: scaleWidth(10), marginRight: scaleWidth(8) },
-              ]}
-              onPress={() => handleActionClick('Audio Call')}
-              activeOpacity={0.8}
-            >
-              <View style={[styles.actionIconCircle, { width: scaleWidth(36), height: scaleWidth(36) }]}>
-                <Text style={{ fontSize: scaleFont(16) }}>📞</Text>
-              </View>
-              <Text style={[styles.actionLabel, { fontSize: scaleFont(14.5) }]}>Audio Call</Text>
-              <Text style={[styles.actionChevron, { fontSize: scaleFont(16) }]}>›</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.actionCard,
-                { padding: scaleWidth(14), borderRadius: scaleWidth(10) },
-              ]}
-              onPress={() => handleActionClick('Video Call')}
-              activeOpacity={0.8}
-            >
-              <View style={[styles.actionIconCircle, { width: scaleWidth(36), height: scaleWidth(36) }]}>
-                <Text style={{ fontSize: scaleFont(16) }}>📹</Text>
-              </View>
-              <Text style={[styles.actionLabel, { fontSize: scaleFont(14.5) }]}>Video Call</Text>
-              <Text style={[styles.actionChevron, { fontSize: scaleFont(16) }]}>›</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Row 2: Chat & Wallet */}
-          <View style={[styles.actionRow, { marginBottom: scaleHeight(10) }]}>
-            <TouchableOpacity
-              style={[
-                styles.actionCard,
-                { padding: scaleWidth(14), borderRadius: scaleWidth(10), marginRight: scaleWidth(8) },
-              ]}
-              onPress={() => handleActionClick('Chat')}
-              activeOpacity={0.8}
-            >
-              <View style={[styles.actionIconCircle, { width: scaleWidth(36), height: scaleWidth(36) }]}>
-                <Text style={{ fontSize: scaleFont(16) }}>💬</Text>
-              </View>
-              <Text style={[styles.actionLabel, { fontSize: scaleFont(14.5) }]}>Chat</Text>
-              <Text style={[styles.actionChevron, { fontSize: scaleFont(16) }]}>›</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.actionCard,
-                { padding: scaleWidth(14), borderRadius: scaleWidth(10) },
-              ]}
-              onPress={() => handleActionClick('Wallet')}
-              activeOpacity={0.8}
-            >
-              <View style={[styles.actionIconCircle, { width: scaleWidth(36), height: scaleWidth(36) }]}>
-                <Text style={{ fontSize: scaleFont(16) }}>👛</Text>
-              </View>
-              <Text style={[styles.actionLabel, { fontSize: scaleFont(14.5) }]}>Wallet</Text>
-              <Text style={[styles.actionChevron, { fontSize: scaleFont(16) }]}>›</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Row 3: Support & Settings */}
-          <View style={[styles.actionRow, { marginBottom: scaleHeight(14) }]}>
-            <TouchableOpacity
-              style={[
-                styles.actionCard,
-                { padding: scaleWidth(14), borderRadius: scaleWidth(10), marginRight: scaleWidth(8) },
-              ]}
-              onPress={() => handleActionClick('Support')}
-              activeOpacity={0.8}
-            >
-              <View style={[styles.actionIconCircle, { width: scaleWidth(36), height: scaleWidth(36) }]}>
-                <Text style={{ fontSize: scaleFont(16) }}>🎧</Text>
-              </View>
-              <Text style={[styles.actionLabel, { fontSize: scaleFont(14.5) }]}>Support</Text>
-              <Text style={[styles.actionChevron, { fontSize: scaleFont(16) }]}>›</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.actionCard,
-                { padding: scaleWidth(14), borderRadius: scaleWidth(10) },
-              ]}
-              onPress={() => handleActionClick('Settings')}
-              activeOpacity={0.8}
-            >
-              <View style={[styles.actionIconCircle, { width: scaleWidth(36), height: scaleWidth(36) }]}>
-                <Text style={{ fontSize: scaleFont(16) }}>⚙️</Text>
-              </View>
-              <Text style={[styles.actionLabel, { fontSize: scaleFont(14.5) }]}>Settings</Text>
-              <Text style={[styles.actionChevron, { fontSize: scaleFont(16) }]}>›</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Today's Overview */}
-        <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.sectionHeading, { fontSize: scaleFont(18) }]}>Today's Overview</Text>
-          <View style={styles.dividerLine} />
-          <Text style={{ fontSize: scaleFont(14), color: '#D97706' }}>🔆</Text>
-        </View>
-
-        <View style={[styles.metricsRow, { marginVertical: scaleHeight(10) }]}>
-          {/* Metric 1: Requests */}
-          <View
-            style={[
-              styles.metricCard,
-              { padding: scaleWidth(12), borderRadius: scaleWidth(10), marginRight: scaleWidth(8) },
-            ]}
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <TouchableOpacity
+            style={[styles.notificationBtn, { marginRight: scaleWidth(8) }]}
+            onPress={() => {
+              if (onNavigateSettings) {
+                onNavigateSettings();
+              }
+            }}
+            activeOpacity={0.7}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityLabel="Astrologer Settings"
           >
-            <View style={[styles.metricIconCircle, { width: scaleWidth(30), height: scaleWidth(30) }]}>
-              <Text style={{ fontSize: scaleFont(14) }}>👥</Text>
-            </View>
-            <View style={{ marginLeft: scaleWidth(8) }}>
-              <Text style={[styles.metricValue, { fontSize: scaleFont(20) }]}>{overviewMetrics.requests}</Text>
-              <Text style={[styles.metricLabel, { fontSize: scaleFont(11) }]}>Requests</Text>
-            </View>
-          </View>
+            <Ionicons name="settings-outline" size={scaleFont(22)} color="#1E293B" />
+          </TouchableOpacity>
 
-          {/* Metric 2: Completed */}
-          <View
-            style={[
-              styles.metricCard,
-              { padding: scaleWidth(12), borderRadius: scaleWidth(10), marginRight: scaleWidth(8) },
-            ]}
+          <TouchableOpacity
+            style={styles.notificationBtn}
+            onPress={() => {
+              if (onNavigateNotifications) {
+                onNavigateNotifications();
+              } else {
+                setActiveTab('sessions');
+              }
+            }}
+            activeOpacity={0.7}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
-            <View style={[styles.metricIconCircleGreen, { width: scaleWidth(30), height: scaleWidth(30) }]}>
-              <Text style={{ fontSize: scaleFont(14) }}>✓</Text>
-            </View>
-            <View style={{ marginLeft: scaleWidth(8) }}>
-              <Text style={[styles.metricValue, { fontSize: scaleFont(20) }]}>{overviewMetrics.completed}</Text>
-              <Text style={[styles.metricLabel, { fontSize: scaleFont(11) }]}>Completed</Text>
-            </View>
-          </View>
-
-          {/* Metric 3: Earnings */}
-          <View style={[styles.metricCard, { padding: scaleWidth(12), borderRadius: scaleWidth(10) }]}>
-            <View style={[styles.metricIconCircle, { width: scaleWidth(30), height: scaleWidth(30) }]}>
-              <Text style={{ fontSize: scaleFont(14) }}>🪙</Text>
-            </View>
-            <View style={{ marginLeft: scaleWidth(8) }}>
-              <Text style={[styles.metricValue, { fontSize: scaleFont(18) }]}>₹{overviewMetrics.earnings.toLocaleString('en-IN')}</Text>
-              <Text style={[styles.metricLabel, { fontSize: scaleFont(11) }]}>Earnings</Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Upcoming Consultation Section */}
-        <View style={[styles.upcomingHeaderRow, { marginTop: scaleHeight(8), marginBottom: scaleHeight(10) }]}>
-          <Text style={[styles.sectionHeading, { fontSize: scaleFont(18) }]}>Upcoming Consultation</Text>
-          <TouchableOpacity onPress={handleViewSchedule} activeOpacity={0.7}>
-            <Text style={[styles.viewScheduleLink, { fontSize: scaleFont(12.5) }]}>View Schedule →</Text>
+            <Ionicons name="notifications-outline" size={scaleFont(22)} color="#1E293B" />
+            {hasUnreadNotifs && <View style={styles.notificationDot} />}
           </TouchableOpacity>
         </View>
+      </View>
 
-        <TouchableOpacity
-          style={[
-            styles.consultationCard,
-            { padding: scaleWidth(14), borderRadius: scaleWidth(10), marginBottom: scaleHeight(20) },
-          ]}
-          onPress={() => {
-            const sid = upcomingSession?.consultationId || 'session_demo_priya';
-            const sName = upcomingSession?.userName || 'Priya S.';
-            if (onNavigateConsultationChat) {
-              onNavigateConsultationChat(sid, sName);
-            } else {
-              Alert.alert('Upcoming Consultation', `${sName}\nScheduled for ${upcomingSession?.messages?.[0]?.time || '4:30 PM'}\nMode: ${upcomingSession?.channel === 'video' ? 'Video Call' : upcomingSession?.channel === 'chat' ? 'Live Chat' : 'Audio Call'}`);
-            }
-          }}
-          activeOpacity={0.8}
+      {/* ================= TAB 1: HOME ================= */}
+      {activeTab === 'home' && (
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[styles.scrollContent, { paddingHorizontal: horizontalPadding }]}
         >
-          <View style={[styles.consultationIconCircle, { width: scaleWidth(38), height: scaleWidth(38) }]}>
-            <Text style={{ fontSize: scaleFont(16) }}>{upcomingSession?.channel === 'video' ? '📹' : upcomingSession?.channel === 'chat' ? '💬' : '📞'}</Text>
-          </View>
-          <View style={[styles.consultationDetails, { marginLeft: scaleWidth(12) }]}>
-            <Text style={[styles.consultationTimeMode, { fontSize: scaleFont(15) }]}>
-              {upcomingSession?.messages?.[0]?.time || '4:30 PM'} • {upcomingSession?.channel === 'video' ? 'Video Call' : upcomingSession?.channel === 'chat' ? 'Live Chat' : 'Audio Call'}
-            </Text>
-            <Text style={[styles.consultationClient, { fontSize: scaleFont(12), marginTop: 2 }]}>
-              Consultation with {upcomingSession?.userName || 'Priya S.'}
-            </Text>
-          </View>
-          <Text style={[styles.consultationChevron, { fontSize: scaleFont(18) }]}>›</Text>
-        </TouchableOpacity>
-      </ScrollView>
+          {/* Overline Tag */}
+          <Text style={[styles.goldTag, { fontSize: scaleFont(11.5), marginTop: scaleHeight(12) }]}>
+            ASTROLOGER DASHBOARD
+          </Text>
 
-      {/* 4-Tab Bottom Navigation Bar */}
+          {/* Profile Info & Date Card Row */}
+          <View style={[styles.profileRow, { marginVertical: scaleHeight(12) }]}>
+            <View style={styles.avatarWrapper}>
+              {hasCustomAvatar && avatarUri ? (
+                <Image
+                  source={{ uri: avatarUri }}
+                  onError={() => setImageLoadError(true)}
+                  style={[
+                    styles.avatarImage,
+                    { width: scaleWidth(56), height: scaleWidth(56), borderRadius: scaleWidth(28) },
+                  ]}
+                />
+              ) : (
+                <View
+                  style={[
+                    styles.avatarImage,
+                    {
+                      width: scaleWidth(56),
+                      height: scaleWidth(56),
+                      borderRadius: scaleWidth(28),
+                      backgroundColor: '#FEF3C7',
+                      borderWidth: 2,
+                      borderColor: '#D4AF37',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    },
+                  ]}
+                >
+                  <Text style={{ color: '#92400E', fontWeight: '700', fontSize: scaleFont(18) }}>
+                    {resolvedName.slice(0, 2).toUpperCase()}
+                  </Text>
+                </View>
+              )}
+              {/* Gold verified checkmark */}
+              <View
+                style={[
+                  styles.verifiedBadge,
+                  { width: scaleWidth(18), height: scaleWidth(18), borderRadius: scaleWidth(9) },
+                ]}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: scaleFont(10), fontWeight: '700' }}>✓</Text>
+              </View>
+            </View>
+
+            <View style={[styles.profileTextWrapper, { marginLeft: scaleWidth(12), marginRight: scaleWidth(8) }]}>
+              <Text style={[styles.welcomeGreeting, { fontSize: scaleFont(17) }]} numberOfLines={1}>
+                Namaste, {resolvedName}
+              </Text>
+              <Text style={[styles.welcomeSub, { fontSize: scaleFont(11.5), marginTop: scaleHeight(2) }]} numberOfLines={2}>
+                Guiding lives with the wisdom of the stars.
+              </Text>
+            </View>
+
+            {/* Clean Date Card */}
+            <View
+              style={[
+                styles.dateCard,
+                {
+                  paddingHorizontal: scaleWidth(10),
+                  paddingVertical: scaleHeight(6),
+                  borderRadius: scaleWidth(8),
+                },
+              ]}
+            >
+              <Ionicons
+                name="calendar-outline"
+                size={scaleFont(15)}
+                color="#B45309"
+                style={{ marginBottom: scaleHeight(2) }}
+              />
+              <Text style={[styles.dateTextWeekday, { fontSize: scaleFont(11) }]}>{todayWeekday}</Text>
+              <Text style={[styles.dateTextDay, { fontSize: scaleFont(11) }]}>{todayDateStr}</Text>
+            </View>
+          </View>
+
+          {/* Availability Toggle Card */}
+          <View
+            style={[
+              styles.availabilityCard,
+              {
+                paddingVertical: scaleHeight(12),
+                paddingHorizontal: scaleWidth(16),
+                borderRadius: scaleWidth(12),
+                marginBottom: scaleHeight(14),
+              },
+            ]}
+          >
+            <View style={[styles.availabilityLeft, { marginRight: scaleWidth(8) }]}>
+              <View
+                style={[
+                  styles.statusDotOuter,
+                  isOnline ? styles.statusDotOuterOnline : styles.statusDotOuterOffline,
+                  { width: scaleWidth(22), height: scaleWidth(22), borderRadius: scaleWidth(11) },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.statusDotInner,
+                    isOnline ? styles.statusDotInnerOnline : styles.statusDotInnerOffline,
+                    { width: scaleWidth(10), height: scaleWidth(10), borderRadius: scaleWidth(5) },
+                  ]}
+                />
+              </View>
+
+              <View style={{ marginLeft: scaleWidth(10), flex: 1 }}>
+                <Text style={[styles.availabilityTitle, { fontSize: scaleFont(14.5) }]} numberOfLines={1}>
+                  Your Availability
+                </Text>
+                <Text style={[styles.availabilitySub, { fontSize: scaleFont(11.5), marginTop: scaleHeight(1) }]} numberOfLines={2}>
+                  {isOnline ? 'You are accepting new consultations.' : 'You are currently offline for seekers.'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.toggleRow}>
+              <Text
+                style={[
+                  styles.onlineLabel,
+                  { fontSize: scaleFont(11), color: isOnline ? '#15803D' : '#64748B', marginRight: scaleWidth(6) },
+                ]}
+              >
+                {isOnline ? 'ONLINE' : 'OFFLINE'}
+              </Text>
+              <Switch
+                value={isOnline}
+                onValueChange={handleToggleAvailability}
+                trackColor={{ false: '#CBD5E1', true: '#86EFAC' }}
+                thumbColor={isOnline ? '#16A34A' : '#94A3B8'}
+              />
+            </View>
+          </View>
+
+          {/* 2x3 Quick Action Grid (Clean Ionicons, Warm Background, Sans Fonts) */}
+          <View style={styles.actionGrid}>
+            {/* Row 1: Audio Call & Video Call */}
+            <View style={[styles.actionRow, { marginBottom: scaleHeight(10) }]}>
+              <TouchableOpacity
+                style={[
+                  styles.actionCard,
+                  { padding: scaleWidth(12), borderRadius: scaleWidth(10), marginRight: scaleWidth(8) },
+                ]}
+                onPress={() => handleActionClick('Audio Call')}
+                activeOpacity={0.8}
+              >
+                <View
+                  style={[
+                    styles.actionIconCircle,
+                    { width: scaleWidth(36), height: scaleWidth(36), borderRadius: scaleWidth(18) },
+                  ]}
+                >
+                  <Ionicons name="call" size={scaleFont(18)} color="#800000" />
+                </View>
+                <Text style={[styles.actionLabel, { fontSize: scaleFont(13.5) }]} numberOfLines={1} ellipsizeMode="tail">
+                  Audio Call
+                </Text>
+                <Ionicons name="chevron-forward" size={scaleFont(16)} color="#94A3B8" />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.actionCard,
+                  { padding: scaleWidth(12), borderRadius: scaleWidth(10) },
+                ]}
+                onPress={() => handleActionClick('Video Call')}
+                activeOpacity={0.8}
+              >
+                <View
+                  style={[
+                    styles.actionIconCircle,
+                    { width: scaleWidth(36), height: scaleWidth(36), borderRadius: scaleWidth(18) },
+                  ]}
+                >
+                  <Ionicons name="videocam" size={scaleFont(18)} color="#800000" />
+                </View>
+                <Text style={[styles.actionLabel, { fontSize: scaleFont(13.5) }]} numberOfLines={1} ellipsizeMode="tail">
+                  Video Call
+                </Text>
+                <Ionicons name="chevron-forward" size={scaleFont(16)} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Row 2: Chat & Wallet */}
+            <View style={[styles.actionRow, { marginBottom: scaleHeight(10) }]}>
+              <TouchableOpacity
+                style={[
+                  styles.actionCard,
+                  { padding: scaleWidth(12), borderRadius: scaleWidth(10), marginRight: scaleWidth(8) },
+                  liveChatUnreadCount > 0 && { borderColor: '#FCA5A5', backgroundColor: '#FFF5F5' },
+                ]}
+                onPress={() => handleActionClick('Chat')}
+                activeOpacity={0.8}
+              >
+                <View
+                  style={[
+                    styles.actionIconCircle,
+                    { width: scaleWidth(36), height: scaleWidth(36), borderRadius: scaleWidth(18), position: 'relative' },
+                  ]}
+                >
+                  <Ionicons name="chatbubbles" size={scaleFont(18)} color="#800000" />
+                  {/* Real-time SSE Message Count Badge */}
+                  {liveChatUnreadCount > 0 && (
+                    <Animated.View style={[styles.chatSseBadge, { opacity: sseRedPulseAnim }]}>
+                      <Text style={styles.chatSseBadgeText}>
+                        {liveChatUnreadCount > 99 ? '99+' : liveChatUnreadCount}
+                      </Text>
+                    </Animated.View>
+                  )}
+                </View>
+                <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
+                  <Text style={[styles.actionLabel, { fontSize: scaleFont(13.5) }]} numberOfLines={1} ellipsizeMode="tail">
+                    Chat
+                  </Text>
+                  {liveChatUnreadCount > 0 && (
+                    <Animated.View
+                      style={[
+                        styles.sseLiveBeacon,
+                        {
+                          opacity: sseRedPulseAnim,
+                          backgroundColor: '#FEE2E2',
+                          paddingHorizontal: scaleWidth(6),
+                          paddingVertical: scaleHeight(2),
+                          borderRadius: scaleWidth(10),
+                        },
+                      ]}
+                    >
+                      <View style={[styles.sseLiveBeaconDot, { marginRight: scaleWidth(4) }]} />
+                      <Text style={{ fontSize: scaleFont(10), fontFamily: 'PlusJakartaSans_700Bold', color: '#DC2626' }}>
+                        {liveChatUnreadCount}
+                      </Text>
+                    </Animated.View>
+                  )}
+                </View>
+                <Ionicons name="chevron-forward" size={scaleFont(16)} color="#94A3B8" />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.actionCard,
+                  { padding: scaleWidth(12), borderRadius: scaleWidth(10) },
+                ]}
+                onPress={() => handleActionClick('Wallet')}
+                activeOpacity={0.8}
+              >
+                <View
+                  style={[
+                    styles.actionIconCircle,
+                    { width: scaleWidth(36), height: scaleWidth(36), borderRadius: scaleWidth(18) },
+                  ]}
+                >
+                  <Ionicons name="wallet" size={scaleFont(18)} color="#800000" />
+                </View>
+                <Text style={[styles.actionLabel, { fontSize: scaleFont(13.5) }]} numberOfLines={1} ellipsizeMode="tail">
+                  Wallet
+                </Text>
+                <Ionicons name="chevron-forward" size={scaleFont(16)} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Row 3: Support & Settings */}
+            <View style={[styles.actionRow, { marginBottom: scaleHeight(14) }]}>
+              <TouchableOpacity
+                style={[
+                  styles.actionCard,
+                  { padding: scaleWidth(12), borderRadius: scaleWidth(10), marginRight: scaleWidth(8) },
+                ]}
+                onPress={() => handleActionClick('Support')}
+                activeOpacity={0.8}
+              >
+                <View
+                  style={[
+                    styles.actionIconCircle,
+                    { width: scaleWidth(36), height: scaleWidth(36), borderRadius: scaleWidth(18) },
+                  ]}
+                >
+                  <Ionicons name="headset" size={scaleFont(18)} color="#800000" />
+                </View>
+                <Text style={[styles.actionLabel, { fontSize: scaleFont(13.5) }]} numberOfLines={1} ellipsizeMode="tail">
+                  Support
+                </Text>
+                <Ionicons name="chevron-forward" size={scaleFont(16)} color="#94A3B8" />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.actionCard,
+                  { padding: scaleWidth(12), borderRadius: scaleWidth(10) },
+                ]}
+                onPress={() => handleActionClick('Settings')}
+                activeOpacity={0.8}
+              >
+                <View
+                  style={[
+                    styles.actionIconCircle,
+                    { width: scaleWidth(36), height: scaleWidth(36), borderRadius: scaleWidth(18) },
+                  ]}
+                >
+                  <Ionicons name="settings-sharp" size={scaleFont(18)} color="#800000" />
+                </View>
+                <Text style={[styles.actionLabel, { fontSize: scaleFont(13.5) }]} numberOfLines={1} ellipsizeMode="tail">
+                  Settings
+                </Text>
+                <Ionicons name="chevron-forward" size={scaleFont(16)} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Today's Overview Heading */}
+          <View style={styles.sectionHeaderRow}>
+            <Text style={[styles.sectionHeading, { fontSize: scaleFont(17) }]}>Today's Overview</Text>
+            <View style={styles.dividerLine} />
+            <Ionicons name="sparkles" size={scaleFont(12)} color="#D97706" />
+          </View>
+
+          {isLoading ? (
+            <AstrologerDashboardSkeleton />
+          ) : (
+            <>
+              {/* Overview Metrics Cards: Row 1 (Requests & Completed) */}
+              <View style={[styles.metricsRow, { marginTop: scaleHeight(10), marginBottom: scaleHeight(8) }]}>
+                {/* Metric 1: Requests */}
+                <View
+                  style={[
+                    styles.metricCard,
+                    { padding: scaleWidth(12), borderRadius: scaleWidth(12), marginRight: scaleWidth(10) },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.metricIconCircle,
+                      { width: scaleWidth(32), height: scaleWidth(32), borderRadius: scaleWidth(16) },
+                    ]}
+                  >
+                    <Ionicons name="people" size={scaleFont(16)} color="#800000" />
+                  </View>
+                  <View style={{ marginLeft: scaleWidth(10), flex: 1 }}>
+                    <Text style={[styles.metricValue, { fontSize: scaleFont(19) }]} numberOfLines={1}>
+                      {overviewMetrics.requests}
+                    </Text>
+                    <Text style={[styles.metricLabel, { fontSize: scaleFont(11.5) }]} numberOfLines={1}>Requests</Text>
+                  </View>
+                </View>
+
+                {/* Metric 2: Completed */}
+                <View
+                  style={[
+                    styles.metricCard,
+                    { padding: scaleWidth(12), borderRadius: scaleWidth(12) },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.metricIconCircleGreen,
+                      { width: scaleWidth(32), height: scaleWidth(32), borderRadius: scaleWidth(16) },
+                    ]}
+                  >
+                    <Ionicons name="checkmark-circle" size={scaleFont(16)} color="#15803D" />
+                  </View>
+                  <View style={{ marginLeft: scaleWidth(10), flex: 1 }}>
+                    <Text style={[styles.metricValue, { fontSize: scaleFont(19), color: '#15803D' }]} numberOfLines={1}>
+                      {overviewMetrics.completed}
+                    </Text>
+                    <Text style={[styles.metricLabel, { fontSize: scaleFont(11.5) }]} numberOfLines={1}>Completed</Text>
+                  </View>
+                </View>
+              </View>
+
+              {/* Overview Metrics: Row 2 (Full-width Earnings Card -> opens Earnings & Payouts) */}
+              <TouchableOpacity
+                activeOpacity={0.82}
+                onPress={() => setActiveTab('earnings')}
+                style={[
+                  styles.metricCard,
+                  {
+                    padding: scaleWidth(14),
+                    borderRadius: scaleWidth(12),
+                    marginBottom: scaleHeight(12),
+                    justifyContent: 'space-between',
+                    borderColor: '#FDE68A',
+                    backgroundColor: '#FFFDF7',
+                  },
+                ]}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: scaleWidth(8) }}>
+                  <View
+                    style={[
+                      styles.metricIconCircleAmber,
+                      { width: scaleWidth(36), height: scaleWidth(36), borderRadius: scaleWidth(18) },
+                    ]}
+                  >
+                    <Ionicons name="cash" size={scaleFont(18)} color="#B45309" />
+                  </View>
+                  <View style={{ marginLeft: scaleWidth(12), flex: 1 }}>
+                    <Text style={[styles.metricLabel, { fontSize: scaleFont(11.5) }]} numberOfLines={1}>
+                      Today's Earnings &amp; Payouts
+                    </Text>
+                    <Text
+                      style={[styles.metricValue, { fontSize: scaleFont(20), color: '#B45309', marginTop: 2 }]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.75}
+                    >
+                      ₹{overviewMetrics.earnings.toLocaleString('en-IN')}
+                    </Text>
+                  </View>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Text style={{ fontSize: scaleFont(11.5), color: '#800000', fontFamily: 'PlusJakartaSans_600SemiBold', marginRight: 4 }}>
+                    View
+                  </Text>
+                  <Ionicons name="chevron-forward" size={scaleFont(16)} color="#800000" />
+                </View>
+              </TouchableOpacity>
+
+              {/* Incoming Request Banner if any */}
+              {incomingRequest && (
+                <View
+                  style={[
+                    styles.consultationCard,
+                    {
+                      flexDirection: 'column',
+                      padding: scaleWidth(14),
+                      borderRadius: scaleWidth(12),
+                      marginBottom: scaleHeight(16),
+                      borderWidth: 1.5,
+                      borderColor: '#D4AF37',
+                      backgroundColor: '#FFFDF9',
+                    },
+                  ]}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: scaleHeight(6) }}>
+                    <View style={[styles.notificationDot, { position: 'relative', top: 0, right: 0, marginRight: scaleWidth(6) }]} />
+                    <Text style={{ fontSize: scaleFont(12), fontWeight: '700', color: '#D97706', textTransform: 'uppercase' }}>
+                      Incoming Consultation Request
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: scaleFont(15.5), fontWeight: '700', color: '#1E293B' }}>
+                    {incomingRequest.userName || 'Devotee'}
+                  </Text>
+                  <Text style={{ fontSize: scaleFont(12.5), color: '#64748B', marginTop: scaleHeight(2) }}>
+                    Topic: {incomingRequest.topic || 'Vedic Guidance'} • {incomingRequest.channel === 'video' ? 'Video' : incomingRequest.channel === 'chat' ? 'Chat' : 'Audio'} (₹{incomingRequest.ratePerMin || 25}/min)
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: scaleWidth(10), marginTop: scaleHeight(10) }}>
+                    <TouchableOpacity
+                      style={{ flex: 1, paddingVertical: scaleHeight(8), borderRadius: scaleWidth(8), backgroundColor: '#2E7D32', alignItems: 'center' }}
+                      onPress={async () => {
+                        await respondToConsultationApi(incomingRequest.consultationId, { decision: 'accepted' });
+                        const targetId = incomingRequest.consultationId;
+                        const targetUser = incomingRequest.userName;
+                        setIncomingRequest(null);
+                        loadSessions();
+                        if (onNavigateConsultationChat) {
+                          onNavigateConsultationChat(targetId, targetUser);
+                        }
+                      }}
+                    >
+                      <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: scaleFont(12.5) }}>Accept & Connect</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={{ flex: 1, paddingVertical: scaleHeight(8), borderRadius: scaleWidth(8), borderWidth: 1, borderColor: '#C62828', alignItems: 'center' }}
+                      onPress={async () => {
+                        await respondToConsultationApi(incomingRequest.consultationId, { decision: 'rejected' });
+                        setIncomingRequest(null);
+                        loadSessions();
+                      }}
+                    >
+                      <Text style={{ color: '#C62828', fontWeight: '700', fontSize: scaleFont(12.5) }}>Decline</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
+              {/* Upcoming Consultation Section */}
+              <View style={[styles.upcomingHeaderRow, { marginTop: scaleHeight(10), marginBottom: scaleHeight(10) }]}>
+                <Text style={[styles.sectionHeading, { fontSize: scaleFont(17), flex: 1, marginRight: scaleWidth(8) }]} numberOfLines={1}>
+                  Upcoming Consultation
+                </Text>
+                <TouchableOpacity onPress={() => setActiveTab('sessions')} activeOpacity={0.7}>
+                  <Text style={[styles.viewScheduleLink, { fontSize: scaleFont(12.5) }]}>View Schedule →</Text>
+                </TouchableOpacity>
+              </View>
+
+              {upcomingSession ? (
+                <TouchableOpacity
+                  style={[
+                    styles.consultationCard,
+                    { padding: scaleWidth(14), borderRadius: scaleWidth(10), marginBottom: scaleHeight(20) },
+                  ]}
+                  onPress={() => {
+                    if (upcomingSession.channel === 'video' && onNavigateVideoCall) {
+                      onNavigateVideoCall(upcomingSession);
+                    } else if (upcomingSession.channel === 'audio' && onNavigateAudioCall) {
+                      onNavigateAudioCall(upcomingSession);
+                    } else if (onNavigateConsultationChat) {
+                      onNavigateConsultationChat(upcomingSession.consultationId, upcomingSession.userName);
+                    }
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <View
+                    style={[
+                      styles.consultationIconCircle,
+                      { width: scaleWidth(38), height: scaleWidth(38), borderRadius: scaleWidth(19) },
+                    ]}
+                  >
+                    <Ionicons
+                      name={
+                        upcomingSession?.channel === 'video'
+                          ? 'videocam'
+                          : upcomingSession?.channel === 'chat'
+                          ? 'chatbubbles'
+                          : 'call'
+                      }
+                      size={scaleFont(18)}
+                      color="#800000"
+                    />
+                  </View>
+                  <View style={[styles.consultationDetails, { marginLeft: scaleWidth(12) }]}>
+                    <Text style={[styles.consultationTimeMode, { fontSize: scaleFont(14.5) }]} numberOfLines={1} ellipsizeMode="tail">
+                      {upcomingSession?.time || 'Live Now'} • {upcomingSession?.channel === 'video' ? 'Video Call' : upcomingSession?.channel === 'chat' ? 'Live Chat' : 'Audio Call'}
+                    </Text>
+                    <Text style={[styles.consultationClient, { fontSize: scaleFont(12), marginTop: scaleHeight(2) }]} numberOfLines={1} ellipsizeMode="tail">
+                      Consultation with {upcomingSession?.userName}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={scaleFont(18)} color="#800000" />
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  style={[
+                    styles.consultationCard,
+                    { padding: scaleWidth(14), borderRadius: scaleWidth(10), marginBottom: scaleHeight(20) },
+                  ]}
+                  onPress={() => setActiveTab('sessions')}
+                  activeOpacity={0.8}
+                >
+                  <View
+                    style={[
+                      styles.consultationIconCircle,
+                      { width: scaleWidth(38), height: scaleWidth(38), borderRadius: scaleWidth(19) },
+                    ]}
+                  >
+                    <Ionicons name="calendar-outline" size={scaleFont(18)} color="#800000" />
+                  </View>
+                  <View style={[styles.consultationDetails, { marginLeft: scaleWidth(12) }]}>
+                    <Text style={[styles.consultationTimeMode, { fontSize: scaleFont(14.5) }]}>
+                      No Consultations Scheduled
+                    </Text>
+                    <Text
+                      style={[styles.consultationClient, { fontSize: scaleFont(12), marginTop: scaleHeight(2) }]}
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                    >
+                      Incoming devotee requests will appear here
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={scaleFont(18)} color="#800000" />
+                </TouchableOpacity>
+              )}
+            </>
+          )}
+        </ScrollView>
+      )}
+
+      {/* ================= TAB 2: SESSIONS ================= */}
+      {activeTab === 'sessions' && (
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[styles.scrollContent, { paddingHorizontal: horizontalPadding }]}
+        >
+          <Text style={[styles.goldTag, { fontSize: scaleFont(11.5), marginTop: scaleHeight(12) }]}>
+            CONSULTATION SESSIONS
+          </Text>
+          <Text style={[styles.pageHeading, { fontSize: scaleFont(22), marginVertical: scaleHeight(6) }]}>
+            Client Queue & Appointments
+          </Text>
+
+          {isLoading ? (
+            <AstrologerSessionsSkeleton />
+          ) : (
+            <>
+              {/* Filter Chips */}
+              <View style={[styles.filterRow, { marginVertical: scaleHeight(10) }]}>
+                {(['all', 'upcoming', 'completed'] as const).map((filter) => {
+                  const isSelected = sessionFilter === filter;
+                  const allCount = sessions.length;
+                  const upcomingCount = sessions.filter(
+                    (s) => s.status === 'scheduled' || s.status === 'pending' || s.status === 'active'
+                  ).length;
+                  const completedCount = sessions.filter((s) => s.status === 'completed').length;
+                  const countLabel =
+                    filter === 'all'
+                      ? `All (${allCount})`
+                      : filter === 'upcoming'
+                      ? `Upcoming (${upcomingCount})`
+                      : `Completed (${completedCount})`;
+
+                  return (
+                    <TouchableOpacity
+                      key={filter}
+                      style={[
+                        styles.filterChip,
+                        isSelected && styles.filterChipActive,
+                        {
+                          paddingHorizontal: scaleWidth(14),
+                          paddingVertical: scaleHeight(6),
+                          borderRadius: scaleWidth(16),
+                          marginRight: scaleWidth(8),
+                        },
+                      ]}
+                      onPress={() => setSessionFilter(filter)}
+                    >
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          isSelected && styles.filterChipTextActive,
+                          { fontSize: scaleFont(12.5) },
+                        ]}
+                      >
+                        {countLabel}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {/* Session Cards List */}
+              <View style={{ gap: scaleHeight(12), marginBottom: scaleHeight(24) }}>
+                {sessions.filter((item) => {
+                  if (sessionFilter === 'upcoming') {
+                    return item.status === 'scheduled' || item.status === 'pending' || item.status === 'active';
+                  }
+                  if (sessionFilter === 'completed') return item.status === 'completed';
+                  return true;
+                }).length === 0 ? (
+                  <View
+                    style={[
+                      styles.emptyQueueCard,
+                      {
+                        padding: scaleWidth(24),
+                        borderRadius: scaleWidth(12),
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.emptyQueueIconCircle,
+                        {
+                          width: scaleWidth(52),
+                          height: scaleWidth(52),
+                          borderRadius: scaleWidth(26),
+                          marginBottom: scaleHeight(10),
+                        },
+                      ]}
+                    >
+                      <Ionicons name="chatbubbles-outline" size={scaleFont(26)} color="#800000" />
+                    </View>
+                    <Text
+                      style={{
+                        fontSize: scaleFont(14.5),
+                        fontWeight: '700',
+                        color: '#1E293B',
+                        textAlign: 'center',
+                        marginBottom: scaleHeight(4),
+                      }}
+                    >
+                      No Sessions in this Category
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: scaleFont(12),
+                        color: '#64748B',
+                        textAlign: 'center',
+                        lineHeight: 18,
+                        maxWidth: '92%',
+                      }}
+                    >
+                      Active, upcoming, and completed consultations from devotees will be displayed here.
+                    </Text>
+                  </View>
+                ) : (
+                  sessions
+                    .filter((item) => {
+                      if (sessionFilter === 'upcoming') {
+                        return item.status === 'scheduled' || item.status === 'pending' || item.status === 'active';
+                      }
+                      if (sessionFilter === 'completed') return item.status === 'completed';
+                      return true;
+                    })
+                    .map((item, idx) => (
+                      <View
+                        key={item.consultationId || idx}
+                        style={[
+                          styles.sessionCard,
+                          { padding: scaleWidth(14), borderRadius: scaleWidth(12) },
+                        ]}
+                      >
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: scaleWidth(8) }}>
+                            <View
+                              style={[
+                                styles.actionIconCircle,
+                                { width: scaleWidth(36), height: scaleWidth(36), borderRadius: scaleWidth(18), marginRight: scaleWidth(10) },
+                              ]}
+                            >
+                              <Ionicons
+                                name={
+                                  item.channel === 'video'
+                                    ? 'videocam'
+                                    : item.channel === 'chat'
+                                    ? 'chatbubbles'
+                                    : 'call'
+                                }
+                                size={scaleFont(17)}
+                                color="#800000"
+                              />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text style={{ fontSize: scaleFont(14.5), fontFamily: 'PlusJakartaSans_700Bold', color: '#1E293B' }} numberOfLines={1}>
+                                {item.userName}
+                              </Text>
+                            </View>
+                          </View>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: scaleWidth(6), flexShrink: 0 }}>
+                            {item.status === 'completed' && (
+                              <View
+                                style={[
+                                  styles.sessionStatusBadge,
+                                  {
+                                    backgroundColor: '#F1F5F9',
+                                    borderColor: '#CBD5E1',
+                                  },
+                                ]}
+                              >
+                                <Text style={{ fontSize: scaleFont(11), color: '#334155', fontWeight: '700' }}>
+                                  {item.totalMinutes ?? 0} min
+                                </Text>
+                              </View>
+                            )}
+                            <View
+                              style={[
+                                styles.sessionStatusBadge,
+                                {
+                                  backgroundColor: item.status === 'completed' ? '#F0FDF4' : item.status === 'pending' ? '#FEF3C7' : '#EFF6FF',
+                                  borderColor: item.status === 'completed' ? '#BBF7D0' : item.status === 'pending' ? '#FCD34D' : '#BFDBFE',
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: scaleFont(11),
+                                  color: item.status === 'completed' ? '#15803D' : item.status === 'pending' ? '#B45309' : '#1D4ED8',
+                                  fontWeight: '700',
+                                  textTransform: 'capitalize',
+                                }}
+                              >
+                                {item.status || 'Active'}
+                              </Text>
+                            </View>
+                          </View>
+                        </View>
+
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            marginTop: scaleHeight(12),
+                            paddingTop: scaleHeight(10),
+                            borderTopWidth: 1,
+                            borderTopColor: '#F1F5F9',
+                          }}
+                        >
+                          <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: scaleWidth(8) }}>
+                            <Ionicons name="time-outline" size={scaleFont(13)} color="#64748B" style={{ marginRight: scaleWidth(4) }} />
+                            <Text style={{ fontSize: scaleFont(11.5), color: '#64748B', flexShrink: 1 }} numberOfLines={2}>
+                              {item.status === 'completed'
+                                ? (item.endedAt || item.updatedAt || item.createdAt
+                                    ? new Date(item.endedAt || item.updatedAt || item.createdAt).toLocaleString('en-IN', {
+                                        day: '2-digit',
+                                        month: 'short',
+                                        year: 'numeric',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                        hour12: true,
+                                      })
+                                    : 'Ended')
+                                : (item.scheduledDate && item.scheduledTimeSlot
+                                    ? `${item.scheduledDate} ${item.scheduledTimeSlot}`
+                                    : item.time || 'Live')}
+                            </Text>
+                          </View>
+
+                          {item.status === 'pending' ? (
+                            <View style={{ flexDirection: 'row', gap: scaleWidth(8) }}>
+                              <TouchableOpacity
+                                style={[
+                                  styles.sessionActionBtn,
+                                  {
+                                    backgroundColor: '#2E7D32',
+                                    paddingHorizontal: scaleWidth(12),
+                                    paddingVertical: scaleHeight(6),
+                                    borderRadius: scaleWidth(6),
+                                  },
+                                ]}
+                                onPress={async () => {
+                                  await respondToConsultationApi(item.consultationId, { decision: 'accepted' });
+                                  loadSessions();
+                                  if (item.channel === 'video' && onNavigateVideoCall) {
+                                    onNavigateVideoCall(item);
+                                  } else if (item.channel === 'audio' && onNavigateAudioCall) {
+                                    onNavigateAudioCall(item);
+                                  } else if (onNavigateConsultationChat) {
+                                    onNavigateConsultationChat(item.consultationId, item.userName);
+                                  }
+                                }}
+                              >
+                                <Text style={{ fontSize: scaleFont(12), fontWeight: '700', color: '#FFFFFF' }}>Accept</Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                style={[
+                                  styles.sessionActionBtn,
+                                  {
+                                    backgroundColor: '#FFFFFF',
+                                    borderWidth: 1,
+                                    borderColor: '#DC2626',
+                                    paddingHorizontal: scaleWidth(12),
+                                    paddingVertical: scaleHeight(6),
+                                    borderRadius: scaleWidth(6),
+                                  },
+                                ]}
+                                onPress={async () => {
+                                  await respondToConsultationApi(item.consultationId, { decision: 'rejected' });
+                                  loadSessions();
+                                }}
+                              >
+                                <Text style={{ fontSize: scaleFont(12), fontWeight: '700', color: '#DC2626' }}>Decline</Text>
+                              </TouchableOpacity>
+                            </View>
+                          ) : item.status === 'completed' ? (
+                            <Text style={{ fontSize: scaleFont(12.5), fontWeight: '700', color: '#15803D', flexShrink: 0 }}>
+                              Earned ₹{Number(item.totalBilled || 0).toLocaleString('en-IN')}
+                            </Text>
+                          ) : (
+                            <TouchableOpacity
+                              style={[
+                                styles.sessionActionBtn,
+                                {
+                                  backgroundColor: '#800000',
+                                  paddingHorizontal: scaleWidth(12),
+                                  paddingVertical: scaleHeight(6),
+                                  borderRadius: scaleWidth(6),
+                                },
+                              ]}
+                              onPress={() => {
+                                if (item.channel === 'video' && onNavigateVideoCall) {
+                                  onNavigateVideoCall(item);
+                                } else if (item.channel === 'audio' && onNavigateAudioCall) {
+                                  onNavigateAudioCall(item);
+                                } else if (onNavigateConsultationChat) {
+                                  onNavigateConsultationChat(item.consultationId, item.userName);
+                                }
+                              }}
+                            >
+                              <Text style={{ fontSize: scaleFont(12), fontWeight: '700', color: '#FFFFFF' }}>
+                                {item.channel === 'video' ? 'Join Video →' : item.channel === 'audio' ? 'Join Call →' : 'Join Chat →'}
+                              </Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      </View>
+                    ))
+                )}
+              </View>
+            </>
+          )}
+        </ScrollView>
+      )}
+
+      {/* ================= TAB 3: EARNINGS ================= */}
+      {activeTab === 'earnings' && (
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[styles.scrollContent, { paddingHorizontal: horizontalPadding }]}
+        >
+          <Text style={[styles.goldTag, { fontSize: scaleFont(11.5), marginTop: scaleHeight(12) }]}>
+            PAYOUT WALLET
+          </Text>
+          <Text style={[styles.pageHeading, { fontSize: scaleFont(22), marginVertical: scaleHeight(6) }]}>
+            Earnings & Payouts
+          </Text>
+
+          {isLoading ? (
+            <AstrologerEarningsSkeleton />
+          ) : (
+            <>
+              {/* Primary Wallet Balance Card */}
+              <View
+                style={[
+                  styles.walletHeroCard,
+                  { padding: scaleWidth(18), borderRadius: scaleWidth(14), marginVertical: scaleHeight(10) },
+                ]}
+              >
+                <Text style={{ fontSize: scaleFont(12.5), color: '#FDE68A', fontWeight: '600' }}>
+                  Available Consultation Balance
+                </Text>
+                <Text
+                  style={{
+                    fontSize: scaleFont(32),
+                    fontFamily: 'PlusJakartaSans_700Bold',
+                    color: '#FFFFFF',
+                    marginTop: scaleHeight(4),
+                  }}
+                >
+                  ₹{overviewMetrics.earnings.toLocaleString('en-IN')}
+                </Text>
+                <Text style={{ fontSize: scaleFont(11.5), color: 'rgba(255,255,255,0.8)', marginTop: scaleHeight(4) }}>
+                  Payout Account: {astrologerData?.payoutUpiId || 'Linked UPI ID'}
+                </Text>
+
+                <TouchableOpacity
+                  style={[
+                    styles.walletWithdrawBtn,
+                    {
+                      marginTop: scaleHeight(14),
+                      paddingVertical: scaleHeight(10),
+                      borderRadius: scaleWidth(8),
+                      opacity: overviewMetrics.earnings > 0 ? 1 : 0.6,
+                    },
+                  ]}
+                  onPress={() => {
+                    if (overviewMetrics.earnings <= 0) {
+                      showDashboardPopup({
+                        type: 'info',
+                        title: 'No Balance Available',
+                        badgeText: 'Payout Wallet',
+                        message: 'You currently have ₹0 available consultation balance. Earnings from completed devotee sessions will credit here.',
+                      });
+                      return;
+                    }
+                    showDashboardPopup({
+                      type: 'success',
+                      title: 'Instant Payout Initiated',
+                      badgeText: `₹${overviewMetrics.earnings.toLocaleString('en-IN')} Transfer`,
+                      subBadgeText: astrologerData?.payoutUpiId || 'Linked UPI ID',
+                      message: `Your instant payout of ₹${overviewMetrics.earnings.toLocaleString('en-IN')} has been submitted to ${astrologerData?.payoutUpiId || 'your registered UPI account'}. Transfer will credit within 15 minutes.`,
+                    });
+                  }}
+                  activeOpacity={0.85}
+                >
+                  <Text style={{ color: '#800000', fontWeight: '700', fontSize: scaleFont(13.5) }}>
+                    Request Instant Payout →
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Revenue Breakdown */}
+              <View
+                style={[
+                  styles.card,
+                  { padding: scaleWidth(16), borderRadius: scaleWidth(12), marginBottom: scaleHeight(14) },
+                ]}
+              >
+                <Text style={[styles.cardTitle, { fontSize: scaleFont(15), marginBottom: scaleHeight(12) }]}>
+                  Consultation Mode Breakdown
+                </Text>
+
+                {(() => {
+                  const audioEarn = sessions.filter((s) => s.channel === 'audio').reduce((acc, s) => acc + (Number(s.totalBilled) || 0), 0);
+                  const videoEarn = sessions.filter((s) => s.channel === 'video').reduce((acc, s) => acc + (Number(s.totalBilled) || 0), 0);
+                  const chatEarn = sessions.filter((s) => s.channel === 'chat').reduce((acc, s) => acc + (Number(s.totalBilled) || 0), 0);
+
+                  return (
+                    <>
+                      <View style={styles.breakdownRow}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: scaleWidth(8) }}>
+                          <Ionicons name="call" size={scaleFont(16)} color="#800000" style={{ marginRight: 8 }} />
+                          <Text style={{ fontSize: scaleFont(13), color: '#1E293B', fontWeight: '500' }}>Audio Consultations</Text>
+                        </View>
+                        <Text style={{ fontSize: scaleFont(13.5), fontWeight: '700', color: '#1E293B' }}>₹{audioEarn.toLocaleString('en-IN')}</Text>
+                      </View>
+
+                      <View style={styles.breakdownRow}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: scaleWidth(8) }}>
+                          <Ionicons name="videocam" size={scaleFont(16)} color="#800000" style={{ marginRight: 8 }} />
+                          <Text style={{ fontSize: scaleFont(13), color: '#1E293B', fontWeight: '500' }}>Video Consultations</Text>
+                        </View>
+                        <Text style={{ fontSize: scaleFont(13.5), fontWeight: '700', color: '#1E293B' }}>₹{videoEarn.toLocaleString('en-IN')}</Text>
+                      </View>
+
+                      <View style={[styles.breakdownRow, { borderBottomWidth: 0 }]}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: scaleWidth(8) }}>
+                          <Ionicons name="chatbubbles" size={scaleFont(16)} color="#800000" style={{ marginRight: 8 }} />
+                          <Text style={{ fontSize: scaleFont(13), color: '#1E293B', fontWeight: '500' }}>Live Chat</Text>
+                        </View>
+                        <Text style={{ fontSize: scaleFont(13.5), fontWeight: '700', color: '#1E293B' }}>₹{chatEarn.toLocaleString('en-IN')}</Text>
+                      </View>
+                    </>
+                  );
+                })()}
+              </View>
+
+              {/* Transaction History Option Card */}
+              <TouchableOpacity
+                activeOpacity={0.82}
+                onPress={() => onNavigateTransactions?.()}
+                style={[
+                  styles.card,
+                  {
+                    padding: scaleWidth(16),
+                    borderRadius: scaleWidth(12),
+                    marginBottom: scaleHeight(20),
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  },
+                ]}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: scaleWidth(10) }}>
+                  <View
+                    style={[
+                      styles.actionIconCircle,
+                      { width: scaleWidth(40), height: scaleWidth(40), borderRadius: scaleWidth(20) },
+                    ]}
+                  >
+                    <Ionicons name="receipt-outline" size={scaleFont(20)} color="#800000" />
+                  </View>
+                  <View style={{ marginLeft: scaleWidth(12), flex: 1 }}>
+                    <Text style={[styles.cardTitle, { fontSize: scaleFont(14.5) }]} numberOfLines={1}>
+                      Transaction History
+                    </Text>
+                    <Text style={{ fontSize: scaleFont(11.5), color: '#64748B', marginTop: 2 }} numberOfLines={1}>
+                      View all consultation earnings &amp; TXN IDs
+                    </Text>
+                  </View>
+                </View>
+                <Ionicons name="chevron-forward" size={scaleFont(18)} color="#800000" />
+              </TouchableOpacity>
+            </>
+          )}
+        </ScrollView>
+      )}
+
+      {/* ================= TAB 4: PROFILE ================= */}
+      {activeTab === 'profile' && (
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[styles.scrollContent, { paddingHorizontal: horizontalPadding }]}
+        >
+          {/* Header Row with Title and Settings Icon */}
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: scaleHeight(12) }}>
+            <View>
+              <Text style={[styles.goldTag, { fontSize: scaleFont(11.5) }]}>
+                PARTNER PROFILE
+              </Text>
+              <Text style={[styles.pageHeading, { fontSize: scaleFont(22), marginVertical: scaleHeight(4) }]}>
+                Account & Preferences
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              onPress={() => {
+                if (onNavigateSettings) {
+                  onNavigateSettings();
+                }
+              }}
+              style={[
+                styles.profileSettingsBtn,
+                {
+                  width: scaleWidth(40),
+                  height: scaleWidth(40),
+                  borderRadius: scaleWidth(20),
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Open Astrologer Settings"
+              activeOpacity={0.75}
+            >
+              <Ionicons name="settings-outline" size={scaleFont(22)} color="#800000" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Profile Card */}
+          <View
+            style={[
+              styles.card,
+              { padding: scaleWidth(16), borderRadius: scaleWidth(12), marginVertical: scaleHeight(10) },
+            ]}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: scaleHeight(12) }}>
+              <View style={styles.avatarWrapper}>
+                {hasCustomAvatar && avatarUri ? (
+                  <Image
+                    source={{ uri: avatarUri }}
+                    onError={() => setImageLoadError(true)}
+                    style={{
+                      width: scaleWidth(60),
+                      height: scaleWidth(60),
+                      borderRadius: scaleWidth(30),
+                      borderWidth: 2,
+                      borderColor: '#D4AF37',
+                    }}
+                  />
+                ) : (
+                  <View
+                    style={{
+                      width: scaleWidth(60),
+                      height: scaleWidth(60),
+                      borderRadius: scaleWidth(30),
+                      borderWidth: 2,
+                      borderColor: '#D4AF37',
+                      backgroundColor: '#FEF3C7',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text style={{ color: '#92400E', fontWeight: '700', fontSize: scaleFont(20) }}>
+                      {resolvedName.slice(0, 2).toUpperCase()}
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              <View style={{ marginLeft: scaleWidth(12), flex: 1 }}>
+                <Text style={{ fontSize: scaleFont(17), fontFamily: 'PlayfairDisplay_700Bold', color: '#1E293B' }}>
+                  {resolvedName}
+                </Text>
+                <Text style={{ fontSize: scaleFont(12.5), color: '#800000', fontWeight: '600', marginTop: 2 }}>
+                  {profileData.primarySpecialization} • {profileData.experience} Yrs
+                </Text>
+                <View
+                  style={{
+                    backgroundColor: '#F0FDF4',
+                    borderColor: '#86EFAC',
+                    borderWidth: 1,
+                    paddingHorizontal: 8,
+                    paddingVertical: 2,
+                    borderRadius: 10,
+                    alignSelf: 'flex-start',
+                    marginTop: 4,
+                  }}
+                >
+                  <Text style={{ fontSize: scaleFont(11), color: '#15803D', fontWeight: '700' }}>
+                    ✓ Verified Council Partner
+                  </Text>
+                </View>
+              </View>
+            </View>
+
+            <View style={styles.profileDetailRow}>
+              <Text style={styles.profileLabel}>{strings.registeredPhoneLabel || 'Registered Phone'}:</Text>
+              <Text style={styles.profileValue}>{profileData.phone || '+91 98765 43210'}</Text>
+            </View>
+            <View style={styles.profileDetailRow}>
+              <Text style={styles.profileLabel}>{strings.payoutUpiLabel || 'Payout UPI ID'}:</Text>
+              <Text style={styles.profileValue}>{profileData.payoutUpiId || 'acharya@upi'}</Text>
+            </View>
+            <View style={styles.profileDetailRow}>
+              <Text style={styles.profileLabel}>{strings.chatRateLabel || 'Chat Consultation Rate'}:</Text>
+              <Text style={styles.profileValue}>₹{profileData.chatRate || 25} / min</Text>
+            </View>
+            <View style={styles.profileDetailRow}>
+              <Text style={styles.profileLabel}>{strings.callRateLabel || 'Audio Call Rate'}:</Text>
+              <Text style={styles.profileValue}>₹{profileData.callRate || 35} / min</Text>
+            </View>
+            <View style={[styles.profileDetailRow, { borderBottomWidth: 0 }]}>
+              <Text style={styles.profileLabel}>{strings.videoRateLabel || 'Video Call Rate'}:</Text>
+              <Text style={styles.profileValue}>₹{profileData.videoRate || 50} / min</Text>
+            </View>
+
+            {/* Edit Profile Action Button */}
+            <TouchableOpacity
+              style={[
+                styles.editProfileBtn,
+                {
+                  height: scaleHeight(44),
+                  borderRadius: scaleWidth(8),
+                  marginTop: scaleHeight(14),
+                },
+              ]}
+              onPress={() => {
+                setEditForm({
+                  displayName: profileData.displayName,
+                  phone: profileData.phone,
+                  payoutUpiId: profileData.payoutUpiId,
+                  experience: profileData.experience,
+                  primarySpecialization: profileData.primarySpecialization,
+                  chatRate: profileData.chatRate,
+                  callRate: profileData.callRate,
+                  videoRate: profileData.videoRate,
+                  bio: profileData.bio,
+                  photoUri: avatarUri,
+                });
+                setIsEditProfileVisible(true);
+              }}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="create-outline" size={scaleFont(18)} color="#800000" style={{ marginRight: 6 }} />
+              <Text style={[styles.editProfileBtnText, { fontSize: scaleFont(13.5) }]}>
+                {strings.editProfileBtn || 'Edit Profile Information'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Partner Portal Sign Out */}
+          <View style={{ marginBottom: scaleHeight(24) }}>
+            <TouchableOpacity
+              style={[
+                styles.profileActionBtn,
+                {
+                  height: scaleHeight(46),
+                  borderRadius: scaleWidth(8),
+                  backgroundColor: '#FEF2F2',
+                  borderColor: '#FECACA',
+                },
+              ]}
+              onPress={() => setShowSignOutModal(true)}
+            >
+              <Ionicons name="log-out-outline" size={scaleFont(18)} color="#DC2626" style={{ marginRight: 8 }} />
+              <Text style={{ fontSize: scaleFont(13.5), fontWeight: '700', color: '#DC2626' }}>
+                Sign Out of Partner Portal
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      )}
+
+      {/* 4-Tab Bottom Navigation Bar (Clean Vector Icons, No Broken Emojis) */}
       <View style={[styles.bottomNavBar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
         {/* Tab 1: Home */}
         <TouchableOpacity
@@ -442,7 +2230,11 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
           onPress={() => setActiveTab('home')}
           activeOpacity={0.7}
         >
-          <Text style={[styles.navIcon, activeTab === 'home' && styles.navIconActive]}>🏠</Text>
+          <Ionicons
+            name={activeTab === 'home' ? 'home' : 'home-outline'}
+            size={scaleFont(22)}
+            color={activeTab === 'home' ? '#800000' : '#64748B'}
+          />
           <Text style={[styles.navText, activeTab === 'home' && styles.navTextActive]}>Home</Text>
           {activeTab === 'home' && <View style={styles.activeBar} />}
         </TouchableOpacity>
@@ -453,7 +2245,11 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
           onPress={() => setActiveTab('sessions')}
           activeOpacity={0.7}
         >
-          <Text style={[styles.navIcon, activeTab === 'sessions' && styles.navIconActive]}>📅</Text>
+          <Ionicons
+            name={activeTab === 'sessions' ? 'calendar' : 'calendar-outline'}
+            size={scaleFont(22)}
+            color={activeTab === 'sessions' ? '#800000' : '#64748B'}
+          />
           <Text style={[styles.navText, activeTab === 'sessions' && styles.navTextActive]}>Sessions</Text>
           {activeTab === 'sessions' && <View style={styles.activeBar} />}
         </TouchableOpacity>
@@ -464,7 +2260,11 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
           onPress={() => setActiveTab('earnings')}
           activeOpacity={0.7}
         >
-          <Text style={[styles.navIcon, activeTab === 'earnings' && styles.navIconActive]}>🪙</Text>
+          <Ionicons
+            name={activeTab === 'earnings' ? 'wallet' : 'wallet-outline'}
+            size={scaleFont(22)}
+            color={activeTab === 'earnings' ? '#800000' : '#64748B'}
+          />
           <Text style={[styles.navText, activeTab === 'earnings' && styles.navTextActive]}>Earnings</Text>
           {activeTab === 'earnings' && <View style={styles.activeBar} />}
         </TouchableOpacity>
@@ -472,41 +2272,25 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
         {/* Tab 4: Profile */}
         <TouchableOpacity
           style={styles.navTab}
-          onPress={() => setSwitchRoleModalVisible(true)}
+          onPress={() => setActiveTab('profile')}
           activeOpacity={0.7}
         >
-          <Text style={[styles.navIcon, activeTab === 'profile' && styles.navIconActive]}>👤</Text>
+          <Ionicons
+            name={activeTab === 'profile' ? 'person' : 'person-outline'}
+            size={scaleFont(22)}
+            color={activeTab === 'profile' ? '#800000' : '#64748B'}
+          />
           <Text style={[styles.navText, activeTab === 'profile' && styles.navTextActive]}>Profile</Text>
           {activeTab === 'profile' && <View style={styles.activeBar} />}
         </TouchableOpacity>
       </View>
-
-      {/* Vedic Partner Account Modal (Switch View or Sign Out) */}
-      <VedicPopupModal
-        visible={switchRoleModalVisible}
-        type="info"
-        title={strings.astrologerPartnerPortal}
-        badgeText={`✨ ${astrologerName}`}
-        subBadgeText="Verified Astrologer Partner"
-        message="Manage your session: switch to the Devotee Home view or sign out of your partner portal."
-        confirmText="Switch to Devotee View"
-        cancelText="Sign Out"
-        onConfirm={() => {
-          setSwitchRoleModalVisible(false);
-          if (onNavigateHomeUser) onNavigateHomeUser();
-        }}
-        onCancel={() => {
-          setSwitchRoleModalVisible(false);
-          setShowSignOutModal(true);
-        }}
-      />
 
       {/* Consultation Availability Confirmation Popup */}
       <VedicPopupModal
         visible={availabilityModalVisible}
         type="confirm"
         title={!targetStatus ? strings.availabilityOfflineTitle : strings.availabilityOnlineTitle}
-        badgeText={!targetStatus ? '🔴 Offline Mode' : '🟢 Online Mode'}
+        badgeText={!targetStatus ? 'Offline Mode' : 'Online Mode'}
         message={!targetStatus ? strings.availabilityOfflineMessage : strings.availabilityOnlineMessage}
         confirmText={!targetStatus ? strings.goOfflineBtn : strings.goOnlineBtn}
         cancelText={strings.cancelBtn || 'Cancel'}
@@ -515,6 +2299,15 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
           setAvailabilityModalVisible(false);
           try {
             await updateAstrologerAvailabilityApi(targetStatus);
+            const currentSession = await AsyncStorage.getItem('@rudhvi_auth_astrologer_session');
+            if (currentSession) {
+              const parsed = JSON.parse(currentSession);
+              parsed.isOnline = targetStatus;
+              await AsyncStorage.setItem('@rudhvi_auth_astrologer_session', JSON.stringify(parsed));
+            }
+            if (updateAstrologer) {
+              updateAstrologer({ isOnline: targetStatus });
+            }
           } catch (err) {
             console.warn('Astrologer availability sync fallback:', err);
           }
@@ -530,8 +2323,358 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
           setShowSignOutModal(false);
           if (onLogout) onLogout();
         }}
-        astrologerName={astrologerName}
+        astrologerName={resolvedName}
         currentLanguage={currentLanguage}
+      />
+
+      {/* Edit Partner Profile Modal */}
+      <Modal
+        visible={isEditProfileVisible}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => {
+          if (!isSavingProfile) setIsEditProfileVisible(false);
+        }}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalOverlay}
+        >
+          <View style={styles.modalContainer}>
+            {/* Modal Header */}
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1, marginRight: 12 }}>
+                <Text style={[styles.modalTitle, { fontSize: scaleFont(19) }]}>
+                  {strings.editProfileTitle || 'Edit Partner Profile'}
+                </Text>
+                <Text style={[styles.modalSubtitle, { fontSize: scaleFont(12) }]}>
+                  {strings.editProfileSubtitle || 'Update your profile information and consultation rates'}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.modalCloseBtn}
+                onPress={() => setIsEditProfileVisible(false)}
+                disabled={isSavingProfile}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Ionicons name="close" size={scaleFont(22)} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Modal Body */}
+            <ScrollView
+              contentContainerStyle={styles.modalBody}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {/* Photo Picker */}
+              <View style={styles.avatarPickerContainer}>
+                <TouchableOpacity
+                  style={styles.avatarPickerWrapper}
+                  onPress={() => setShowPhotoOptionsModal(true)}
+                  activeOpacity={0.8}
+                >
+                  {editForm.photoUri && isValidImageUri(editForm.photoUri) ? (
+                    <Image
+                      source={{ uri: editForm.photoUri }}
+                      style={[
+                        styles.avatarPickerImage,
+                        {
+                          width: scaleWidth(76),
+                          height: scaleWidth(76),
+                          borderRadius: scaleWidth(38),
+                        },
+                      ]}
+                    />
+                  ) : hasCustomAvatar && avatarUri ? (
+                    <Image
+                      source={{ uri: avatarUri }}
+                      style={[
+                        styles.avatarPickerImage,
+                        {
+                          width: scaleWidth(76),
+                          height: scaleWidth(76),
+                          borderRadius: scaleWidth(38),
+                        },
+                      ]}
+                    />
+                  ) : (
+                    <View
+                      style={[
+                        styles.avatarPickerImage,
+                        {
+                          width: scaleWidth(76),
+                          height: scaleWidth(76),
+                          borderRadius: scaleWidth(38),
+                          backgroundColor: '#FEF3C7',
+                          borderWidth: 2,
+                          borderColor: '#D4AF37',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        },
+                      ]}
+                    >
+                      <Text style={{ color: '#92400E', fontWeight: '700', fontSize: scaleFont(24) }}>
+                        {resolvedName.slice(0, 2).toUpperCase()}
+                      </Text>
+                    </View>
+                  )}
+                  <View
+                    style={[
+                      styles.avatarCameraBadge,
+                      {
+                        width: scaleWidth(26),
+                        height: scaleWidth(26),
+                        borderRadius: scaleWidth(13),
+                      },
+                    ]}
+                  >
+                    <Ionicons name="camera" size={scaleFont(14)} color="#FFFFFF" />
+                  </View>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => setShowPhotoOptionsModal(true)}
+                  hitSlop={{ top: 8, bottom: 8, left: 10, right: 10 }}
+                >
+                  <Text style={[styles.changePhotoLink, { fontSize: scaleFont(12.5) }]}>
+                    {strings.changePhoto || 'Change Photo'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Display Name */}
+              <View style={styles.formSection}>
+                <Text style={[styles.formLabel, { fontSize: scaleFont(12.5) }]}>
+                  {strings.displayNameLabel || 'Display Name'} *
+                </Text>
+                <TextInput
+                  style={[styles.formInput, { height: scaleHeight(44), fontSize: scaleFont(13.5) }]}
+                  value={editForm.displayName}
+                  onChangeText={(text) => setEditForm((p) => ({ ...p, displayName: text }))}
+                  placeholder="e.g. Acharya Rajesh Sharma"
+                  placeholderTextColor="#94A3B8"
+                  autoCapitalize="words"
+                />
+              </View>
+
+              {/* Specialization */}
+              <View style={styles.formSection}>
+                <Text style={[styles.formLabel, { fontSize: scaleFont(12.5) }]}>
+                  {strings.primarySpecializationLabel || 'Primary Specialization'}
+                </Text>
+                <TextInput
+                  style={[styles.formInput, { height: scaleHeight(44), fontSize: scaleFont(13.5) }]}
+                  value={editForm.primarySpecialization}
+                  onChangeText={(text) => setEditForm((p) => ({ ...p, primarySpecialization: text }))}
+                  placeholder="e.g. Vedic Astrology, Kundli"
+                  placeholderTextColor="#94A3B8"
+                />
+              </View>
+
+              {/* Experience & Registered Phone Row */}
+              <View style={styles.ratesRow}>
+                <View style={[styles.rateInputCol, { flex: 1 }]}>
+                  <Text style={[styles.formLabel, { fontSize: scaleFont(12.5) }]}>
+                    {strings.experienceYearsLabel || 'Experience (Yrs)'}
+                  </Text>
+                  <TextInput
+                    style={[styles.formInput, { height: scaleHeight(44), fontSize: scaleFont(13.5) }]}
+                    value={editForm.experience}
+                    onChangeText={(text) => setEditForm((p) => ({ ...p, experience: text }))}
+                    placeholder="e.g. 10"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                  />
+                </View>
+                <View style={[styles.rateInputCol, { flex: 1.5 }]}>
+                  <Text style={[styles.formLabel, { fontSize: scaleFont(12.5) }]}>
+                    {strings.registeredPhoneLabel || 'Mobile Number'}
+                  </Text>
+                  <TextInput
+                    style={[styles.formInput, { height: scaleHeight(44), fontSize: scaleFont(13.5) }]}
+                    value={editForm.phone}
+                    onChangeText={(text) => setEditForm((p) => ({ ...p, phone: text }))}
+                    placeholder="+91 98765 43210"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="phone-pad"
+                  />
+                </View>
+              </View>
+
+              {/* Payout UPI ID */}
+              <View style={[styles.formSection, { marginTop: scaleHeight(12) }]}>
+                <Text style={[styles.formLabel, { fontSize: scaleFont(12.5) }]}>
+                  {strings.payoutUpiLabel || 'Payout UPI ID'}
+                </Text>
+                <TextInput
+                  style={[styles.formInput, { height: scaleHeight(44), fontSize: scaleFont(13.5) }]}
+                  value={editForm.payoutUpiId}
+                  onChangeText={(text) => setEditForm((p) => ({ ...p, payoutUpiId: text }))}
+                  placeholder="e.g. acharya@upi"
+                  placeholderTextColor="#94A3B8"
+                  autoCapitalize="none"
+                />
+              </View>
+
+              {/* Consultation Rates Section */}
+              <View style={[styles.formSection, { marginTop: scaleHeight(8) }]}>
+                <Text
+                  style={[
+                    styles.formLabel,
+                    { fontSize: scaleFont(13), fontWeight: '700', color: '#800000', marginBottom: 8 },
+                  ]}
+                >
+                  {strings.consultationRatesLabel || 'Consultation Fees (₹ / Min)'}
+                </Text>
+                <View style={styles.ratesRow}>
+                  <View style={styles.rateInputCol}>
+                    <Text style={[styles.formLabel, { fontSize: scaleFont(11.5) }]}>
+                      {strings.chatRateLabel || 'Chat'}
+                    </Text>
+                    <TextInput
+                      style={[styles.formInput, { height: scaleHeight(42), fontSize: scaleFont(13) }]}
+                      value={editForm.chatRate}
+                      onChangeText={(text) => setEditForm((p) => ({ ...p, chatRate: text }))}
+                      placeholder="₹25"
+                      placeholderTextColor="#94A3B8"
+                      keyboardType="numeric"
+                    />
+                  </View>
+                  <View style={styles.rateInputCol}>
+                    <Text style={[styles.formLabel, { fontSize: scaleFont(11.5) }]}>
+                      {strings.callRateLabel || 'Audio'}
+                    </Text>
+                    <TextInput
+                      style={[styles.formInput, { height: scaleHeight(42), fontSize: scaleFont(13) }]}
+                      value={editForm.callRate}
+                      onChangeText={(text) => setEditForm((p) => ({ ...p, callRate: text }))}
+                      placeholder="₹35"
+                      placeholderTextColor="#94A3B8"
+                      keyboardType="numeric"
+                    />
+                  </View>
+                  <View style={styles.rateInputCol}>
+                    <Text style={[styles.formLabel, { fontSize: scaleFont(11.5) }]}>
+                      {strings.videoRateLabel || 'Video'}
+                    </Text>
+                    <TextInput
+                      style={[styles.formInput, { height: scaleHeight(42), fontSize: scaleFont(13) }]}
+                      value={editForm.videoRate}
+                      onChangeText={(text) => setEditForm((p) => ({ ...p, videoRate: text }))}
+                      placeholder="₹50"
+                      placeholderTextColor="#94A3B8"
+                      keyboardType="numeric"
+                    />
+                  </View>
+                </View>
+              </View>
+
+              {/* Bio / About */}
+              <View style={[styles.formSection, { marginTop: scaleHeight(8) }]}>
+                <Text style={[styles.formLabel, { fontSize: scaleFont(12.5) }]}>
+                  {strings.bioLabel || 'About / Professional Bio'}
+                </Text>
+                <TextInput
+                  style={[styles.formInputMulti, { height: scaleHeight(80), fontSize: scaleFont(13) }]}
+                  value={editForm.bio}
+                  onChangeText={(text) => setEditForm((p) => ({ ...p, bio: text }))}
+                  placeholder="Share a brief overview of your astrological experience..."
+                  placeholderTextColor="#94A3B8"
+                  multiline={true}
+                  numberOfLines={3}
+                />
+              </View>
+            </ScrollView>
+
+            {/* Modal Footer Buttons */}
+            <View style={[styles.modalFooter, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+              <TouchableOpacity
+                style={styles.cancelModalBtn}
+                onPress={() => setIsEditProfileVisible(false)}
+                disabled={isSavingProfile}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.cancelModalBtnText, { fontSize: scaleFont(13.5) }]}>
+                  {strings.cancelBtn || 'Cancel'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.saveModalBtn}
+                onPress={handleSaveProfile}
+                disabled={isSavingProfile}
+                activeOpacity={0.8}
+              >
+                {isSavingProfile ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={[styles.saveModalBtnText, { fontSize: scaleFont(14) }]}>
+                    {strings.saveChangesBtn || 'Save Changes'}
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Photo Picker Options Modal (Gallery or Camera) */}
+      <Modal
+        visible={showPhotoOptionsModal}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setShowPhotoOptionsModal(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setShowPhotoOptionsModal(false)}
+        >
+          <View style={[styles.photoOptionsModalContainer, { paddingBottom: Math.max(insets.bottom, 20) }]}>
+            <Text style={[styles.modalTitle, { fontSize: scaleFont(17), marginBottom: scaleHeight(12) }]}>
+              {strings.changePhoto || 'Change Profile Photo'}
+            </Text>
+
+            <TouchableOpacity
+              style={styles.photoOptionItem}
+              onPress={pickImageFromGallery}
+              activeOpacity={0.7}
+            >
+              <View style={styles.photoOptionIconBox}>
+                <Ionicons name="images-outline" size={scaleFont(22)} color="#800000" />
+              </View>
+              <Text style={[styles.photoOptionText, { fontSize: scaleFont(14.5) }]}>
+                {strings.chooseFromGallery || 'Choose from Gallery'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.photoOptionItem, { borderBottomWidth: 0 }]}
+              onPress={captureImageWithCamera}
+              activeOpacity={0.7}
+            >
+              <View style={styles.photoOptionIconBox}>
+                <Ionicons name="camera-outline" size={scaleFont(22)} color="#800000" />
+              </View>
+              <Text style={[styles.photoOptionText, { fontSize: scaleFont(14.5) }]}>
+                {strings.takePhoto || 'Take Photo with Camera'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* General Dashboard Feedback Vedic Popup Modal */}
+      <VedicPopupModal
+        visible={dashboardModal.visible}
+        type={dashboardModal.type || 'info'}
+        title={dashboardModal.title}
+        badgeText={dashboardModal.badgeText}
+        subBadgeText={dashboardModal.subBadgeText}
+        message={dashboardModal.message}
+        confirmText={dashboardModal.confirmText}
+        cancelText={dashboardModal.cancelText}
+        onConfirm={dashboardModal.onConfirm || (() => setDashboardModal((p) => ({ ...p, visible: false })))}
+        onCancel={dashboardModal.onCancel || (() => setDashboardModal((p) => ({ ...p, visible: false })))}
       />
     </View>
   );
@@ -540,7 +2683,7 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FCFBF8',
+    backgroundColor: '#FCFAF7',
   },
   topBar: {
     height: 52,
@@ -566,16 +2709,32 @@ const styles = StyleSheet.create({
   },
   notificationBtn: {
     position: 'relative',
-    padding: 4,
+    padding: 6,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  profileSettingsBtn: {
+    backgroundColor: '#FAF5ED',
+    borderWidth: 1,
+    borderColor: '#EFE2CD',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#800000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    elevation: 2,
   },
   notificationDot: {
     position: 'absolute',
-    top: 4,
-    right: 4,
+    top: 5,
+    right: 5,
     width: 8,
     height: 8,
     borderRadius: 4,
     backgroundColor: '#DC2626',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
   },
   scrollContent: {
     paddingBottom: 24,
@@ -584,7 +2743,13 @@ const styles = StyleSheet.create({
     fontFamily: 'PlusJakartaSans_700Bold',
     fontWeight: '700',
     color: '#B45309',
-    letterSpacing: 1.5,
+    letterSpacing: 1.3,
+    textTransform: 'uppercase',
+  },
+  pageHeading: {
+    fontFamily: 'PlayfairDisplay_700Bold',
+    fontWeight: '700',
+    color: '#1E293B',
   },
   profileRow: {
     flexDirection: 'row',
@@ -601,7 +2766,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: -2,
     right: -2,
-    backgroundColor: '#0284C7',
+    backgroundColor: '#15803D',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
@@ -624,10 +2789,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#FEF3C7',
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  dateText: {
+  dateTextWeekday: {
     fontFamily: 'PlusJakartaSans_600SemiBold',
     color: '#1E293B',
+    lineHeight: 14,
+  },
+  dateTextDay: {
+    fontFamily: 'PlusJakartaSans_500Medium',
+    color: '#64748B',
     lineHeight: 14,
   },
   availabilityCard: {
@@ -639,8 +2810,8 @@ const styles = StyleSheet.create({
     borderColor: '#FEF3C7',
     shadowColor: '#78350F',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
+    shadowOpacity: 0.04,
+    shadowRadius: 5,
     elevation: 2,
   },
   availabilityLeft: {
@@ -658,8 +2829,7 @@ const styles = StyleSheet.create({
   statusDotOuterOffline: {
     backgroundColor: '#F1F5F9',
   },
-  statusDotInner: {
-  },
+  statusDotInner: {},
   statusDotInnerOnline: {
     backgroundColor: '#16A34A',
   },
@@ -667,7 +2837,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#94A3B8',
   },
   availabilityTitle: {
-    fontFamily: 'PlayfairDisplay_700Bold',
+    fontFamily: 'PlusJakartaSans_700Bold',
     fontWeight: '700',
     color: '#1E293B',
   },
@@ -703,21 +2873,18 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   actionIconCircle: {
-    borderRadius: 18,
-    backgroundColor: '#FFF1F2',
+    backgroundColor: '#FAF5ED',
+    borderWidth: 1,
+    borderColor: 'rgba(180, 83, 9, 0.12)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   actionLabel: {
     flex: 1,
-    fontFamily: 'PlayfairDisplay_700Bold',
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_600SemiBold',
+    fontWeight: '600',
     color: '#1E293B',
     marginLeft: 10,
-  },
-  actionChevron: {
-    color: '#800000',
-    fontWeight: '700',
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -753,19 +2920,28 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   metricIconCircle: {
-    borderRadius: 15,
-    backgroundColor: '#FFF1F2',
+    backgroundColor: '#FAF5ED',
+    borderWidth: 1,
+    borderColor: 'rgba(128, 0, 0, 0.15)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   metricIconCircleGreen: {
-    borderRadius: 15,
     backgroundColor: '#DCFCE7',
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  metricIconCircleAmber: {
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
     alignItems: 'center',
     justifyContent: 'center',
   },
   metricValue: {
-    fontFamily: 'PlayfairDisplay_700Bold',
+    fontFamily: 'PlusJakartaSans_700Bold',
     fontWeight: '700',
     color: '#800000',
     lineHeight: 22,
@@ -782,7 +2958,6 @@ const styles = StyleSheet.create({
   viewScheduleLink: {
     fontFamily: 'PlusJakartaSans_600SemiBold',
     color: '#800000',
-    textDecorationLine: 'underline',
   },
   consultationCard: {
     flexDirection: 'row',
@@ -797,8 +2972,9 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   consultationIconCircle: {
-    borderRadius: 19,
-    backgroundColor: '#FFF1F2',
+    backgroundColor: '#FAF5ED',
+    borderWidth: 1,
+    borderColor: 'rgba(128, 0, 0, 0.12)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -806,7 +2982,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   consultationTimeMode: {
-    fontFamily: 'PlayfairDisplay_700Bold',
+    fontFamily: 'PlusJakartaSans_700Bold',
     fontWeight: '700',
     color: '#1E293B',
   },
@@ -814,9 +2990,109 @@ const styles = StyleSheet.create({
     fontFamily: 'PlusJakartaSans_400Regular',
     color: '#64748B',
   },
-  consultationChevron: {
-    color: '#800000',
+  filterRow: {
+    flexDirection: 'row',
+  },
+  filterChip: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  filterChipActive: {
+    backgroundColor: '#800000',
+    borderColor: '#800000',
+  },
+  filterChipText: {
+    fontFamily: 'PlusJakartaSans_500Medium',
+    color: '#64748B',
+  },
+  filterChipTextActive: {
+    color: '#FFFFFF',
     fontWeight: '700',
+  },
+  sessionCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#FEF3C7',
+    shadowColor: '#78350F',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  sessionStatusBadge: {
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  sessionActionBtn: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  walletHeroCard: {
+    backgroundColor: '#800000',
+    shadowColor: '#800000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  walletWithdrawBtn: {
+    backgroundColor: '#FDE68A',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#FEF3C7',
+    shadowColor: '#78350F',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  cardTitle: {
+    fontFamily: 'PlayfairDisplay_700Bold',
+    fontWeight: '700',
+    color: '#800000',
+  },
+  breakdownRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  profileDetailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F8FAFC',
+  },
+  profileLabel: {
+    fontFamily: 'PlusJakartaSans_500Medium',
+    color: '#64748B',
+    fontSize: 12.5,
+    flexShrink: 1,
+    marginRight: 8,
+  },
+  profileValue: {
+    fontFamily: 'PlusJakartaSans_600SemiBold',
+    color: '#1E293B',
+    fontSize: 12.5,
+    flex: 1,
+    textAlign: 'right',
+  },
+  profileActionBtn: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    backgroundColor: '#FFFFFF',
   },
   bottomNavBar: {
     flexDirection: 'row',
@@ -831,18 +3107,11 @@ const styles = StyleSheet.create({
     position: 'relative',
     paddingVertical: 2,
   },
-  navIcon: {
-    fontSize: 20,
-    color: '#64748B',
-  },
-  navIconActive: {
-    color: '#800000',
-  },
   navText: {
     fontSize: 11,
     fontFamily: 'PlusJakartaSans_500Medium',
     color: '#64748B',
-    marginTop: 2,
+    marginTop: 3,
   },
   navTextActive: {
     color: '#800000',
@@ -852,10 +3121,249 @@ const styles = StyleSheet.create({
   activeBar: {
     position: 'absolute',
     bottom: -4,
-    width: 24,
+    width: 20,
     height: 2.5,
     backgroundColor: '#800000',
     borderRadius: 1.5,
+  },
+  emptyQueueCard: {
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#FEF3C7',
+    shadowColor: '#78350F',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 2,
+    width: '100%',
+  },
+  emptyQueueIconCircle: {
+    backgroundColor: '#FAF5ED',
+    borderWidth: 1,
+    borderColor: 'rgba(128, 0, 0, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editProfileBtn: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#FFFDF9',
+    borderWidth: 1,
+    borderColor: '#D4AF37',
+    shadowColor: '#78350F',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  editProfileBtnText: {
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontWeight: '700',
+    color: '#800000',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    justifyContent: 'flex-end',
+  },
+  modalContainer: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '90%',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    elevation: 10,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  modalTitle: {
+    fontFamily: 'PlayfairDisplay_700Bold',
+    fontWeight: '700',
+    color: '#800000',
+  },
+  modalSubtitle: {
+    fontFamily: 'PlusJakartaSans_400Regular',
+    color: '#64748B',
+    marginTop: 2,
+  },
+  modalCloseBtn: {
+    padding: 6,
+    borderRadius: 20,
+    backgroundColor: '#F8FAFC',
+  },
+  modalBody: {
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 24,
+  },
+  avatarPickerContainer: {
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  avatarPickerWrapper: {
+    position: 'relative',
+  },
+  avatarPickerImage: {
+    borderWidth: 2.5,
+    borderColor: '#D4AF37',
+  },
+  avatarCameraBadge: {
+    position: 'absolute',
+    bottom: -2,
+    right: -2,
+    backgroundColor: '#800000',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  changePhotoLink: {
+    fontFamily: 'PlusJakartaSans_600SemiBold',
+    color: '#800000',
+    marginTop: 8,
+  },
+  formSection: {
+    marginBottom: 16,
+  },
+  formLabel: {
+    fontFamily: 'PlusJakartaSans_600SemiBold',
+    color: '#334155',
+    marginBottom: 6,
+  },
+  formInput: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    fontFamily: 'PlusJakartaSans_500Medium',
+    color: '#1E293B',
+  },
+  formInputMulti: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    fontFamily: 'PlusJakartaSans_500Medium',
+    color: '#1E293B',
+    textAlignVertical: 'top',
+  },
+  ratesRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  rateInputCol: {
+    flex: 1,
+  },
+  modalFooter: {
+    flexDirection: 'row',
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    gap: 12,
+    backgroundColor: '#FFFFFF',
+  },
+  cancelModalBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  cancelModalBtnText: {
+    fontFamily: 'PlusJakartaSans_600SemiBold',
+    color: '#64748B',
+  },
+  saveModalBtn: {
+    flex: 2,
+    height: 46,
+    borderRadius: 8,
+    backgroundColor: '#800000',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  saveModalBtnText: {
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  photoOptionsModalContainer: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 20,
+  },
+  photoOptionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  photoOptionIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FAF5ED',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 14,
+  },
+  photoOptionText: {
+    fontFamily: 'PlusJakartaSans_600SemiBold',
+    color: '#1E293B',
+    fontSize: 15,
+  },
+  chatSseBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    backgroundColor: '#EF4444',
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  chatSseBadgeText: {
+    fontFamily: 'PlusJakartaSans_700Bold',
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  sseLiveBeacon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginLeft: 6,
+  },
+  sseLiveBeaconDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#EF4444',
   },
 });
 

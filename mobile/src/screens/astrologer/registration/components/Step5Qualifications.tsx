@@ -6,10 +6,14 @@ import {
   StyleSheet,
   TouchableOpacity,
   Modal,
-  Alert,
+  ScrollView,
+  ActivityIndicator,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { uploadMediaFile } from '../../../../api/apiClient';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { AstrologerPortalTranslationDictionary } from '../../../../i18n/astrologerPortalTranslations';
+import VedicPopupModal from '../../../common/VedicPopupModal';
 
 export interface Step5FormData {
   primaryExpertise: string;
@@ -18,6 +22,7 @@ export interface Step5FormData {
   guruInstitute: string;
   educationQualification: string;
   certificateName: string | null;
+  certificateUri?: string | null;
   professionalIntro: string;
   workedOnOtherPlatform: boolean;
   platformName: string;
@@ -39,6 +44,16 @@ const LEARNING_BACKGROUNDS = [
   'Self-Taught with Mentorship',
 ];
 
+const CERTIFICATE_PRESETS = [
+  'Jyotish Acharya Degree (Vedic Astrology)',
+  'Jyotish Visharad / Jyotish Ratna',
+  'Gurukul Parampara Lineage Sanad',
+  'Hastarekha & Palmistry Certification',
+  'Vastu Shastra Acharya Diploma',
+  'Numerology & Prashna Shastra Diploma',
+  'Tarot Master Reader Certification',
+];
+
 export const Step5Qualifications: React.FC<Step5Props> = ({
   data,
   chosenSystems,
@@ -50,22 +65,115 @@ export const Step5Qualifications: React.FC<Step5Props> = ({
   const [expertiseModalVisible, setExpertiseModalVisible] = useState(false);
   const [languageModalVisible, setLanguageModalVisible] = useState(false);
   const [learningModalVisible, setLearningModalVisible] = useState(false);
+  const [certificateModalVisible, setCertificateModalVisible] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+
+  // Themed Feedback Vedic Popup Modal State (No Native Alerts)
+  const [certFeedbackModal, setCertFeedbackModal] = useState<{
+    visible: boolean;
+    title: string;
+    badgeText?: string;
+    subBadgeText?: string;
+    message: string;
+  }>({
+    visible: false,
+    title: '',
+    message: '',
+  });
+
+  const showCertFeedback = (title: string, message: string, badgeText = 'Certificate Document', subBadgeText?: string) => {
+    setCertFeedbackModal({
+      visible: true,
+      title,
+      badgeText,
+      subBadgeText,
+      message,
+    });
+  };
 
   const availableSystems = chosenSystems.length > 0 ? chosenSystems : ['Vedic', 'KP System', 'Numerology', 'Tarot Reading'];
   const availableLanguages = chosenLanguages.length > 0 ? chosenLanguages : ['English', 'हिन्दी (Hindi)'];
 
-  const handleUploadCertificate = () => {
-    Alert.alert(
-      'Upload Certificate',
-      'Choose certificate file (PDF, JPG or PNG):',
-      [
-        {
-          text: 'Upload Jyotish Acharya Certificate',
-          onPress: () => onChange({ certificateName: 'Jyotish_Acharya_Certificate.pdf' }),
-        },
-        { text: 'Cancel', style: 'cancel' },
-      ]
-    );
+  const handlePickFromGallery = async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        showCertFeedback('Permission Required', 'Please grant photo library access to upload certificate.', 'Device Permission');
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'] as any,
+        allowsEditing: true,
+        quality: 0.85,
+        base64: true,
+      });
+      if (!res.canceled && res.assets && res.assets.length > 0) {
+        const asset = res.assets[0];
+        const fileName = asset.fileName || `Jyotish_Certificate_${Date.now()}.jpg`;
+        const initialUri = asset.base64
+          ? `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}`
+          : asset.uri;
+        onChange({ certificateName: fileName, certificateUri: initialUri });
+        setIsUploading(true);
+        try {
+          const uploadRes = await uploadMediaFile(
+            asset.uri,
+            asset.mimeType || 'image/jpeg',
+            fileName,
+            'certificates',
+            asset.base64 || undefined
+          );
+          const uploadedUrl = uploadRes?.data?.url || uploadRes?.url;
+          if (uploadedUrl) {
+            onChange({ certificateUri: uploadedUrl });
+          }
+        } catch (err) {
+          console.warn('Certificate upload fallback to local URI:', err);
+        } finally {
+          setIsUploading(false);
+        }
+      }
+    } catch (err: any) {
+      showCertFeedback('Selection Error', err?.message || 'Unable to open photos.', 'Gallery Error');
+    }
+  };
+
+  const handleTakePhoto = async () => {
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        showCertFeedback('Permission Required', 'Please grant camera access to take certificate photo.', 'Device Permission');
+        return;
+      }
+      const res = await ImagePicker.launchCameraAsync({
+        allowsEditing: true,
+        quality: 0.85,
+      });
+      if (!res.canceled && res.assets && res.assets.length > 0) {
+        const asset = res.assets[0];
+        const fileName = asset.fileName || `Certificate_Camera_${Date.now()}.jpg`;
+        onChange({ certificateName: fileName, certificateUri: asset.uri });
+        setIsUploading(true);
+        try {
+          const uploadRes = await uploadMediaFile(
+            asset.uri,
+            asset.mimeType || 'image/jpeg',
+            fileName,
+            'certificates'
+          );
+          const uploadedUrl = uploadRes?.data?.url || uploadRes?.url;
+          if (uploadedUrl) {
+            onChange({ certificateUri: uploadedUrl });
+          }
+        } catch (err) {
+          console.warn('Certificate camera upload fallback:', err);
+        } finally {
+          setIsUploading(false);
+        }
+      }
+    } catch (err: any) {
+      showCertFeedback('Camera Error', err?.message || 'Unable to open camera.', 'Camera Error');
+    }
   };
 
   return (
@@ -192,23 +300,51 @@ export const Step5Qualifications: React.FC<Step5Props> = ({
         {/* Certificates */}
         <View style={styles.inputGroup}>
           <View style={styles.labelRow}>
-            <Text style={{ fontSize: scaleFont(13), marginRight: scaleWidth(6), color: '#800000' }}>☁️</Text>
+            <Text style={{ fontSize: scaleFont(13), marginRight: scaleWidth(6), color: '#800000' }}>📜</Text>
             <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>{strings.certificatesLabel}</Text>
           </View>
           <TouchableOpacity
             style={[
               styles.uploadCertificateBox,
+              data.certificateName && {
+                borderColor: '#16A34A',
+                backgroundColor: '#F0FDF4',
+                borderStyle: 'solid',
+              },
               { paddingVertical: scaleHeight(14), borderRadius: scaleWidth(8) },
             ]}
-            onPress={handleUploadCertificate}
+            onPress={() => setCertificateModalVisible(true)}
             activeOpacity={0.8}
           >
-            <Text style={{ fontSize: scaleFont(22), color: '#800000', marginBottom: 2 }}>☁️</Text>
-            <Text style={[styles.uploadCertificateTitle, { fontSize: scaleFont(13) }]}>
-              {data.certificateName || strings.uploadCertificate}
+            <Text
+              style={{
+                fontSize: scaleFont(24),
+                color: data.certificateName ? '#16A34A' : '#800000',
+                marginBottom: 2,
+              }}
+            >
+              {data.certificateName ? '📜' : '☁️'}
             </Text>
-            <Text style={[styles.certificateHint, { fontSize: scaleFont(11), marginTop: 2 }]}>
-              {strings.certificateFormatHint}
+            <Text
+              style={[
+                styles.uploadCertificateTitle,
+                data.certificateName && { color: '#166534', fontWeight: '700' },
+                { fontSize: scaleFont(13) },
+              ]}
+              numberOfLines={1}
+            >
+              {data.certificateName ? `✓ ${data.certificateName}` : strings.uploadCertificate}
+            </Text>
+            <Text
+              style={[
+                styles.certificateHint,
+                data.certificateName && { color: '#047857' },
+                { fontSize: scaleFont(11), marginTop: 2 },
+              ]}
+            >
+              {data.certificateName
+                ? 'Tap to manage or change certificate'
+                : strings.certificateFormatHint}
             </Text>
           </TouchableOpacity>
         </View>
@@ -397,29 +533,280 @@ export const Step5Qualifications: React.FC<Step5Props> = ({
       </Modal>
 
       {/* Learning Background Modal */}
-      <Modal visible={learningModalVisible} transparent animationType="fade">
+      <Modal
+        visible={learningModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLearningModalVisible(false)}
+      >
         <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setLearningModalVisible(false)}>
-          <View style={[styles.modalContent, { borderRadius: scaleWidth(14), padding: scaleWidth(16) }]}>
-            <Text style={[styles.modalTitle, { fontSize: scaleFont(16), marginBottom: scaleHeight(12) }]}>
-              {strings.selectLearningBackground}
-            </Text>
-            {LEARNING_BACKGROUNDS.map((lb) => (
-              <TouchableOpacity
-                key={lb}
-                style={[styles.modalOption, data.learningBackground === lb && styles.modalOptionSelected, { paddingVertical: scaleHeight(10) }]}
-                onPress={() => {
-                  onChange({ learningBackground: lb });
-                  setLearningModalVisible(false);
-                }}
-              >
-                <Text style={[styles.modalOptionText, data.learningBackground === lb && styles.modalOptionTextSelected, { fontSize: scaleFont(13) }]}>
-                  {lb}
-                </Text>
+          <TouchableOpacity
+            activeOpacity={1}
+            style={[styles.modalContent, { borderRadius: scaleWidth(14), padding: scaleWidth(16), maxHeight: '75%', flexShrink: 1 }]}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: scaleHeight(12),
+                paddingBottom: scaleHeight(8),
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: '#E2E8F0',
+              }}
+            >
+              <Text style={[styles.modalTitle, { fontSize: scaleFont(16) }]}>
+                {strings.selectLearningBackground}
+              </Text>
+              <TouchableOpacity onPress={() => setLearningModalVisible(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                <Text style={{ fontSize: scaleFont(16), color: '#64748B', fontWeight: 'bold' }}>✕</Text>
               </TouchableOpacity>
-            ))}
-          </View>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={true} keyboardShouldPersistTaps="handled">
+              {LEARNING_BACKGROUNDS.map((lb) => (
+                <TouchableOpacity
+                  key={lb}
+                  style={[styles.modalOption, data.learningBackground === lb && styles.modalOptionSelected, { paddingVertical: scaleHeight(12), paddingHorizontal: scaleWidth(8), borderRadius: scaleWidth(6) }]}
+                  onPress={() => {
+                    onChange({ learningBackground: lb });
+                    setLearningModalVisible(false);
+                  }}
+                >
+                  <Text style={[styles.modalOptionText, data.learningBackground === lb && styles.modalOptionTextSelected, { fontSize: scaleFont(13) }]}>
+                    {lb} {data.learningBackground === lb ? ' ✓' : ''}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
+
+      {/* Upload Certificate Popup Modal */}
+      <Modal
+        visible={certificateModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCertificateModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setCertificateModalVisible(false)}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            style={[
+              styles.modalContent,
+              {
+                borderRadius: scaleWidth(14),
+                padding: scaleWidth(16),
+                maxHeight: '80%',
+                maxWidth: 380,
+                flexShrink: 1,
+              },
+            ]}
+          >
+            {/* Modal Header */}
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: scaleHeight(12),
+                paddingBottom: scaleHeight(8),
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: '#E2E8F0',
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={{ fontSize: scaleFont(18), marginRight: scaleWidth(8) }}>📜</Text>
+                <Text style={[styles.modalTitle, { fontSize: scaleFont(16) }]}>
+                  {strings.uploadCertificate}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setCertificateModalVisible(false)}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              >
+                <Text style={{ fontSize: scaleFont(16), color: '#64748B', fontWeight: 'bold' }}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={true}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: scaleHeight(12) }}
+            >
+              <Text style={{ fontSize: scaleFont(12), color: '#64748B', marginBottom: scaleHeight(12) }}>
+                Upload an authentic diploma, Jyotish Acharya certification, or Gurukul lineage document.
+              </Text>
+
+              {/* Upload Status Card if selected */}
+              {data.certificateName && (
+                <View
+                  style={{
+                    backgroundColor: '#ECFDF5',
+                    borderWidth: 1,
+                    borderColor: '#A7F3D0',
+                    borderRadius: scaleWidth(8),
+                    padding: scaleWidth(12),
+                    marginBottom: scaleHeight(14),
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <View style={{ flex: 1, marginRight: scaleWidth(8) }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Text style={{ fontSize: scaleFont(14), color: '#059669', marginRight: 4 }}>✓</Text>
+                      <Text style={{ fontSize: scaleFont(12.5), fontWeight: '700', color: '#065F46' }} numberOfLines={1}>
+                        {data.certificateName}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: scaleFont(11), color: '#047857', marginTop: 2 }}>
+                      {data.certificateUri ? 'Ready for verification' : 'Title selected'}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => onChange({ certificateName: null, certificateUri: null })}
+                    style={{ padding: 4 }}
+                  >
+                    <Text style={{ fontSize: scaleFont(11.5), color: '#DC2626', fontWeight: '600' }}>Remove</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {/* Primary Action Tiles */}
+              <View style={{ gap: scaleHeight(10), marginBottom: scaleHeight(14) }}>
+                <TouchableOpacity
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: '#FAF8F5',
+                    borderWidth: 1.5,
+                    borderColor: '#D4AF37',
+                    borderRadius: scaleWidth(8),
+                    padding: scaleWidth(12),
+                  }}
+                  onPress={handlePickFromGallery}
+                  disabled={isUploading}
+                  activeOpacity={0.8}
+                >
+                  <Text style={{ fontSize: scaleFont(24), marginRight: scaleWidth(12) }}>🖼️</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: scaleFont(13.5), fontWeight: '700', color: '#1E293B' }}>
+                      Choose Photo / Document
+                    </Text>
+                    <Text style={{ fontSize: scaleFont(11), color: '#64748B', marginTop: 2 }}>
+                      Upload certificate scan (JPG, PNG or PDF)
+                    </Text>
+                  </View>
+                  {isUploading ? (
+                    <ActivityIndicator size="small" color="#800000" />
+                  ) : (
+                    <Text style={{ fontSize: scaleFont(13), color: '#800000', fontWeight: '700' }}>Browse →</Text>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: '#FAF8F5',
+                    borderWidth: 1,
+                    borderColor: '#E2E8F0',
+                    borderRadius: scaleWidth(8),
+                    padding: scaleWidth(12),
+                  }}
+                  onPress={handleTakePhoto}
+                  disabled={isUploading}
+                  activeOpacity={0.8}
+                >
+                  <Text style={{ fontSize: scaleFont(24), marginRight: scaleWidth(12) }}>📷</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: scaleFont(13.5), fontWeight: '700', color: '#1E293B' }}>
+                      Capture with Camera
+                    </Text>
+                    <Text style={{ fontSize: scaleFont(11), color: '#64748B', marginTop: 2 }}>
+                      Snap a photo of your paper certificate
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: scaleFont(13), color: '#800000', fontWeight: '700' }}>Camera →</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Standard Certificate Presets */}
+              <Text style={{ fontSize: scaleFont(12.5), fontWeight: '700', color: '#1E293B', marginBottom: scaleHeight(8) }}>
+                Or select credential title:
+              </Text>
+              <View style={{ gap: scaleHeight(6), marginBottom: scaleHeight(12) }}>
+                {CERTIFICATE_PRESETS.map((preset) => {
+                  const isSelected = data.certificateName === preset;
+                  return (
+                    <TouchableOpacity
+                      key={preset}
+                      style={{
+                        paddingVertical: scaleHeight(8),
+                        paddingHorizontal: scaleWidth(10),
+                        borderRadius: scaleWidth(6),
+                        backgroundColor: isSelected ? '#FFF7ED' : '#F8FAFC',
+                        borderWidth: 1,
+                        borderColor: isSelected ? '#FDBA74' : '#E2E8F0',
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
+                      onPress={() => onChange({ certificateName: preset })}
+                    >
+                      <Text
+                        style={{
+                          fontSize: scaleFont(12),
+                          color: isSelected ? '#C2410C' : '#334155',
+                          fontWeight: isSelected ? '700' : '500',
+                          flex: 1,
+                        }}
+                      >
+                        {preset}
+                      </Text>
+                      {isSelected && <Text style={{ fontSize: scaleFont(12), color: '#C2410C', fontWeight: 'bold' }}>✓</Text>}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
+
+            {/* Bottom Done Button */}
+            <TouchableOpacity
+              style={{
+                backgroundColor: '#800000',
+                borderRadius: scaleWidth(8),
+                paddingVertical: scaleHeight(10),
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginTop: scaleHeight(8),
+              }}
+              onPress={() => setCertificateModalVisible(false)}
+            >
+              <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: scaleFont(14) }}>
+                Done ✓
+              </Text>
+            </TouchableOpacity>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Vedic Feedback Modal for Permissions / Errors */}
+      <VedicPopupModal
+        visible={certFeedbackModal.visible}
+        type="info"
+        title={certFeedbackModal.title}
+        badgeText={certFeedbackModal.badgeText}
+        subBadgeText={certFeedbackModal.subBadgeText}
+        message={certFeedbackModal.message}
+        confirmText="Understood"
+        onConfirm={() => setCertFeedbackModal((prev) => ({ ...prev, visible: false }))}
+      />
     </View>
   );
 };

@@ -4,27 +4,26 @@ import {
   StyleSheet,
   ScrollView,
   StatusBar,
-  Alert,
   BackHandler,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsive } from '../../../theme/useResponsive';
 import { getAstrologerPortalTranslation } from '../../../i18n/astrologerPortalTranslations';
 import {
-  loginAstrologerApi,
   sendAstrologerOtpApi,
   loginAstrologerOtpApi,
-  forgotPasswordAstrologerApi,
 } from '../../../api/apiClient';
 
 import { AstrologerLoginHeader } from './components/AstrologerLoginHeader';
 import { AstrologerLoginFormCard } from './components/AstrologerLoginFormCard';
 import VedicPopupModal from '../../common/VedicPopupModal';
+import { AstrologerFormSkeleton } from '../../user/common/Skeleton';
 
 interface AstrologerLoginScreenProps {
   onBackPress?: () => void;
   onLoginSuccess?: (astrologer: any) => void;
   onNavigateApply?: () => void;
+  onNavigateDevoteeLogin?: () => void;
   currentLanguage?: string;
   onLanguageChange?: (lang: string) => void;
 }
@@ -33,6 +32,7 @@ export default function AstrologerLoginScreen({
   onBackPress,
   onLoginSuccess,
   onNavigateApply,
+  onNavigateDevoteeLogin,
   currentLanguage = 'English',
   onLanguageChange,
 }: AstrologerLoginScreenProps): React.JSX.Element {
@@ -44,29 +44,57 @@ export default function AstrologerLoginScreen({
     [currentLanguage]
   );
 
-  // Authentication Mode
-  const [authMode, setAuthMode] = useState<'otp' | 'password'>('otp');
-
   // OTP Mode State
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
 
-  // Password Mode State
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [rememberMe, setRememberMe] = useState(false);
-
   const [isLoading, setIsLoading] = useState(false);
   const [welcomeModalVisible, setWelcomeModalVisible] = useState(false);
   const [loggedInAstro, setLoggedInAstro] = useState<any>(null);
-  const [pwdResetModalVisible, setPwdResetModalVisible] = useState(false);
   const [otpResentModalVisible, setOtpResentModalVisible] = useState(false);
+
+  // Reusable Vedic Popup Modal State (No Native Alerts)
+  const [noticeModal, setNoticeModal] = useState<{
+    visible: boolean;
+    title: string;
+    type?: 'info' | 'success' | 'confirm';
+    badgeText?: string;
+    subBadgeText?: string;
+    message: string;
+    confirmText?: string;
+    cancelText?: string;
+    onConfirm?: () => void;
+    onCancel?: () => void;
+  }>({
+    visible: false,
+    title: '',
+    message: '',
+  });
+
+  const showNotice = (config: Partial<typeof noticeModal>) => {
+    setNoticeModal({
+      visible: true,
+      title: config.title || 'Required Field',
+      type: config.type || 'info',
+      badgeText: config.badgeText,
+      subBadgeText: config.subBadgeText,
+      message: config.message || '',
+      confirmText: config.confirmText || 'Understood',
+      cancelText: config.cancelText,
+      onConfirm: config.onConfirm || (() => setNoticeModal((prev) => ({ ...prev, visible: false }))),
+      onCancel: config.onCancel || (() => setNoticeModal((prev) => ({ ...prev, visible: false }))),
+    });
+  };
 
   // Hardware Back button handling on mobile
   useEffect(() => {
     const handleHardwareBack = () => {
-      if (authMode === 'otp' && otpSent) {
+      if (noticeModal.visible) {
+        setNoticeModal((prev) => ({ ...prev, visible: false }));
+        return true;
+      }
+      if (otpSent) {
         setOtpSent(false);
         setOtp('');
         return true;
@@ -80,18 +108,39 @@ export default function AstrologerLoginScreen({
 
     const backSub = BackHandler.addEventListener('hardwareBackPress', handleHardwareBack);
     return () => backSub.remove();
-  }, [authMode, otpSent, onBackPress]);
+  }, [otpSent, onBackPress, noticeModal.visible]);
 
   // Handle Send OTP
   const handleSendOtp = async () => {
     if (!phone || phone.length < 10) {
-      Alert.alert('Required', strings.invalidPhoneError);
+      showNotice({
+        title: 'Mobile Number Required',
+        badgeText: '10-Digit Mobile',
+        subBadgeText: 'Authentication Required',
+        message: strings.invalidPhoneError || 'Please enter a valid 10-digit registered mobile number.',
+      });
       return;
     }
 
     try {
       setIsLoading(true);
-      await sendAstrologerOtpApi(phone);
+      const res = await sendAstrologerOtpApi(phone);
+      if (res?.data?.existsAsRole === 'devotee') {
+        showNotice({
+          type: 'confirm',
+          title: 'Account Exists as Devotee',
+          badgeText: 'Devotee Account',
+          subBadgeText: `+91 ${phone}`,
+          message: 'An account with this mobile number already exists as a Devotee. Would you like to sign in as a Devotee?',
+          confirmText: 'Sign in as Devotee',
+          cancelText: 'Cancel',
+          onConfirm: () => {
+            setNoticeModal((prev) => ({ ...prev, visible: false }));
+            if (onNavigateDevoteeLogin) onNavigateDevoteeLogin();
+          },
+        });
+        return;
+      }
       setOtpSent(true);
       setOtp('');
     } catch {
@@ -106,7 +155,12 @@ export default function AstrologerLoginScreen({
   // Handle Verify OTP
   const handleVerifyOtp = async () => {
     if (!otp || otp.length < 4) {
-      Alert.alert('Required', strings.invalidOtpError);
+      showNotice({
+        title: 'OTP Required',
+        badgeText: '4-Digit Code',
+        subBadgeText: 'Verification Code',
+        message: strings.invalidOtpError || 'Please enter the 4-digit verification code sent to your mobile.',
+      });
       return;
     }
 
@@ -117,91 +171,53 @@ export default function AstrologerLoginScreen({
 
       if (astrologerData) {
         setLoggedInAstro(astrologerData);
-        setWelcomeModalVisible(true);
+        const isRejected =
+          astrologerData.status === 'rejected' ||
+          astrologerData.status === 'suspended' ||
+          astrologerData.rawStatus === 'rejected' ||
+          astrologerData.rawStatus === 'suspended' ||
+          astrologerData.kycStatus === 'Rejected';
+        const isApproved =
+          !isRejected &&
+          (astrologerData.status === 'approved' || astrologerData.isVerified === true);
+
+        if (isApproved) {
+          setWelcomeModalVisible(true);
+        } else if (onLoginSuccess) {
+          onLoginSuccess(astrologerData);
+        }
       } else {
-        Alert.alert(
-          'Registration Required',
-          'No registered astrologer account was found with this phone number. Please submit your application first.',
-          [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Apply Now', onPress: onNavigateApply },
-          ]
-        );
+        showNotice({
+          type: 'confirm',
+          title: 'Registration Required',
+          badgeText: 'No Account Found',
+          subBadgeText: 'Partner Application',
+          message: 'No registered astrologer account was found with this phone number. Please submit your partner application first.',
+          confirmText: 'Apply',
+          cancelText: 'Cancel',
+          onConfirm: () => {
+            setNoticeModal((p) => ({ ...p, visible: false }));
+            if (onNavigateApply) onNavigateApply();
+          },
+        });
       }
     } catch (err: any) {
-      const msg = err?.data?.message || err?.message || 'No astrologer account found. Please apply first.';
-      Alert.alert(
-        'Application Required',
-        msg,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Apply Now', onPress: onNavigateApply },
-        ]
-      );
+      const msg = err?.data?.message || err?.message || 'No astrologer account found with this phone number. Please apply first.';
+      showNotice({
+        type: 'confirm',
+        title: 'Application Required',
+        badgeText: 'Account Not Registered',
+        subBadgeText: 'Partner Application',
+        message: msg,
+        confirmText: 'Apply',
+        cancelText: 'Cancel',
+        onConfirm: () => {
+          setNoticeModal((p) => ({ ...p, visible: false }));
+          if (onNavigateApply) onNavigateApply();
+        },
+      });
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  // Handle Email + Password Login
-  const handleLoginPassword = async () => {
-    if (!email.trim()) {
-      Alert.alert('Required', strings.emailRequired);
-      return;
-    }
-    if (!password.trim()) {
-      Alert.alert('Required', strings.passwordRequired);
-      return;
-    }
-
-    try {
-      setIsLoading(true);
-      const res = await loginAstrologerApi({ email, password, rememberMe });
-      const astrologerData = res?.data?.astrologer;
-
-      if (astrologerData) {
-        setLoggedInAstro(astrologerData);
-        setWelcomeModalVisible(true);
-      } else {
-        Alert.alert(
-          'Registration Required',
-          'No astrologer account was found with this email. Please apply first.',
-          [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Apply Now', onPress: onNavigateApply },
-          ]
-        );
-      }
-    } catch (err: any) {
-      const msg = err?.data?.message || err?.message || 'No astrologer account found with this email.';
-      Alert.alert(
-        'Application Required',
-        msg,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Apply Now', onPress: onNavigateApply },
-        ]
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // Handle Forgot Password
-  const handleForgotPassword = async () => {
-    if (!email.trim()) {
-      Alert.alert(
-        strings.forgotPassword,
-        'Please enter your registered email address first, then tap Forgot Password.'
-      );
-      return;
-    }
-
-    try {
-      await forgotPasswordAstrologerApi(email);
-      setPwdResetModalVisible(true);
-    } catch {
-      setPwdResetModalVisible(true);
     }
   };
 
@@ -233,40 +249,31 @@ export default function AstrologerLoginScreen({
 
         {/* Form Section */}
         <View style={[styles.formWrapper, { paddingHorizontal: horizontalPadding, marginTop: scaleHeight(16) }]}>
-          <AstrologerLoginFormCard
-            strings={strings}
-            authMode={authMode}
-            onChangeAuthMode={(mode) => {
-              setAuthMode(mode);
-              setOtpSent(false);
-              setOtp('');
-            }}
-            phone={phone}
-            onChangePhone={setPhone}
-            otp={otp}
-            onChangeOtp={setOtp}
-            otpSent={otpSent}
-            onSendOtp={handleSendOtp}
-            onEditPhone={() => {
-              setOtpSent(false);
-              setOtp('');
-            }}
-            onResendOtp={() => {
-              handleSendOtp();
-              setOtpResentModalVisible(true);
-            }}
-            onVerifyOtp={handleVerifyOtp}
-            email={email}
-            onChangeEmail={setEmail}
-            password={password}
-            onChangePassword={setPassword}
-            rememberMe={rememberMe}
-            onToggleRememberMe={() => setRememberMe(!rememberMe)}
-            onForgotPassword={handleForgotPassword}
-            onLoginPassword={handleLoginPassword}
-            onApply={handleApply}
-            isLoading={isLoading}
-          />
+          {isLoading ? (
+            <AstrologerFormSkeleton />
+          ) : (
+            <AstrologerLoginFormCard
+              strings={strings}
+              phone={phone}
+              onChangePhone={setPhone}
+              otp={otp}
+              onChangeOtp={setOtp}
+              otpSent={otpSent}
+              onSendOtp={handleSendOtp}
+              onEditPhone={() => {
+                setOtpSent(false);
+                setOtp('');
+              }}
+              onResendOtp={() => {
+                handleSendOtp();
+                setOtpResentModalVisible(true);
+              }}
+              onVerifyOtp={handleVerifyOtp}
+              onApply={handleApply}
+              onNavigateDevoteeLogin={onNavigateDevoteeLogin}
+              isLoading={isLoading}
+            />
+          )}
         </View>
       </ScrollView>
 
@@ -287,17 +294,6 @@ export default function AstrologerLoginScreen({
         }}
       />
 
-      {/* Password Reset Sent Modal */}
-      <VedicPopupModal
-        visible={pwdResetModalVisible}
-        type="success"
-        title={strings.pwdResetSentTitle}
-        subBadgeText={email}
-        message={strings.pwdResetSentMessage}
-        confirmText="OK"
-        onConfirm={() => setPwdResetModalVisible(false)}
-      />
-
       {/* OTP Resent Modal */}
       <VedicPopupModal
         visible={otpResentModalVisible}
@@ -307,6 +303,20 @@ export default function AstrologerLoginScreen({
         message={strings.astrologerOtpResentMessage}
         confirmText="OK"
         onConfirm={() => setOtpResentModalVisible(false)}
+      />
+
+      {/* General Alert Replacement Vedic Popup Modal */}
+      <VedicPopupModal
+        visible={noticeModal.visible}
+        type={noticeModal.type || 'info'}
+        title={noticeModal.title}
+        badgeText={noticeModal.badgeText}
+        subBadgeText={noticeModal.subBadgeText}
+        message={noticeModal.message}
+        confirmText={noticeModal.confirmText}
+        cancelText={noticeModal.cancelText}
+        onConfirm={noticeModal.onConfirm || (() => setNoticeModal((p) => ({ ...p, visible: false })))}
+        onCancel={noticeModal.onCancel || (() => setNoticeModal((p) => ({ ...p, visible: false })))}
       />
     </View>
   );
