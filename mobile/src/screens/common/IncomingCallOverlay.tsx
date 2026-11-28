@@ -15,6 +15,7 @@ import { useResponsive } from '../../theme/useResponsive';
 import { typography } from '../../theme/typography';
 import {
   acceptCallApi,
+  getCallSessionApi,
   IncomingCallPayload,
   rejectCallApi,
 } from '../../api/apiClient';
@@ -165,6 +166,20 @@ export default function IncomingCallOverlay({
     );
     pulse.start();
 
+    // Poll every 2s so if caller cancels or session expires, incoming overlay dismisses immediately
+    const sessionId = call.sessionId || call.callId;
+    const pollCancel = setInterval(async () => {
+      if (!sessionId) return;
+      try {
+        const res = await getCallSessionApi(sessionId);
+        const sess = res?.data?.session;
+        if (sess && (sess.status === 'cancelled' || sess.status === 'rejected' || sess.status === 'completed')) {
+          dismissNativeIncomingCall();
+          onDismissed();
+        }
+      } catch {}
+    }, 2000);
+
     // 45-second auto-timeout (Mingo pattern)
     const timeout = setTimeout(async () => {
       try {
@@ -176,6 +191,7 @@ export default function IncomingCallOverlay({
 
     return () => {
       pulse.stop();
+      clearInterval(pollCancel);
       clearTimeout(timeout);
     };
   }, [visible, call?.sessionId]);

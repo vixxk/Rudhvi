@@ -420,7 +420,7 @@ export default function VerifiedAstrologersScreen({
     });
   };
 
-  const handleConfirmSession = () => {
+  const handleConfirmSession = (selectedCallType?: 'audio' | 'video') => {
     const astro = sessionConfirmModal.astrologer;
     const mode = sessionConfirmModal.mode;
     setSessionConfirmModal({ visible: false, astrologer: null, mode: 'chat' });
@@ -435,7 +435,7 @@ export default function VerifiedAstrologersScreen({
       setActiveCallModal({
         visible: true,
         astrologer: astro,
-        callType: 'audio',
+        callType: selectedCallType || 'audio',
       });
     }
   };

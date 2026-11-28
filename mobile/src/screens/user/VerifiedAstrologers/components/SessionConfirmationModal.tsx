@@ -5,6 +5,7 @@ import {
   Text,
   Image,
   TouchableOpacity,
+  TextInput,
   StyleSheet,
   ScrollView,
   ActivityIndicator,
@@ -25,12 +26,24 @@ const MODE_SWITCHER_TRANSLATIONS: Record<string, {
   liveSub: string;
   scheduleTitle: string;
   scheduleSub: string;
+  purposeLabel?: string;
+  purposePlaceholder?: string;
+  purposeSummaryPrefix?: string;
+  doneLabel?: string;
+  audioCallLabel?: string;
+  videoCallLabel?: string;
 }> = {
   English: {
     liveTitle: 'Start Live Now',
     liveSub: 'Instant Connect',
     scheduleTitle: 'Schedule for Later',
     scheduleSub: 'Book Future Slot',
+    purposeLabel: '3. Purpose / Topic (Optional)',
+    purposePlaceholder: 'e.g., Career guidance, Kundli matching, health...',
+    purposeSummaryPrefix: 'Purpose',
+    doneLabel: 'Done',
+    audioCallLabel: 'Audio Call',
+    videoCallLabel: 'Video Call',
   },
   'हिन्दी (Hindi)': {
     liveTitle: 'अभी लाइव शुरू करें',
@@ -67,40 +80,56 @@ const MODE_SWITCHER_TRANSLATIONS: Record<string, {
     liveSub: 'ત્વરિત જોડાઓ',
     scheduleTitle: 'પછી માટે શેડ્યૂલ કરો',
     scheduleSub: 'સ્લોટ બુક કરો',
+    purposeLabel: '3. હેતુ / વિષય (વૈકલ્પિક)',
+    purposePlaceholder: 'દા.ત.: કારકિર્દી માર્ગદર્શન, કુંડળી મિલન, આરોગ્ય...',
+    purposeSummaryPrefix: 'હેતુ',
   },
   'ಕನ್ನಡ (Kannada)': {
     liveTitle: 'ಈಗಲೇ ಲೈವ್ ಪ್ರಾರಂಭಿಸಿ',
     liveSub: 'ತ್ವರಿತ ಸಂಪರ್ಕ',
     scheduleTitle: 'ನಂತರಕ್ಕಾಗಿ ನಿಗದಿಪಡಿಸಿ',
     scheduleSub: 'ಸ್ಲಾಟ್ ಬುಕ್ ಮಾಡಿ',
+    purposeLabel: '3. ಉದ್ದೇಶ / ವಿಷಯ (ಐಚ್ಛಿಕ)',
+    purposePlaceholder: 'ಉದಾ: ವೃತ್ತಿ ಮಾರ್ಗದರ್ಶನ, ಕುಂಡಲಿ ಹೊಂದಾಣಿಕೆ, ಆರೋಗ್ಯ...',
+    purposeSummaryPrefix: 'ಉದ್ದೇಶ',
   },
   'മലയാളം (Malayalam)': {
     liveTitle: 'ഇപ്പോൾ ലൈവ് ആരംഭിക്കുക',
     liveSub: 'ഉടൻ ബന്ധപ്പെടുക',
     scheduleTitle: 'പിന്നീടത്തേക്ക് ഷെഡ്യൂൾ ചെയ്യുക',
     scheduleSub: 'സ്ലോട്ട് ബുക്ക് ചെയ്യുക',
+    purposeLabel: '3. ഉദ്ദേശ്യം / വിഷയം (ഓപ്ഷണൽ)',
+    purposePlaceholder: 'ഉദാ: കരിയർ മാർഗ്ഗനിർദ്ദേശം, ജാതക പൊരുത്തം, ആരോഗ്യം...',
+    purposeSummaryPrefix: 'ഉദ്ദേശ്യം',
   },
   'ਪੰਜਾਬੀ (Punjabi)': {
     liveTitle: 'ਹੁਣੇ ਲਾਈਵ ਸ਼ੁਰੂ ਕਰੋ',
     liveSub: 'ਤੁਰੰਤ ਜੁੜੋ',
     scheduleTitle: 'ਬਾਅਦ ਲਈ ਸਮਾਂ ਤਹਿ ਕਰੋ',
     scheduleSub: 'ਸਲਾਟ ਬੁੱਕ ਕਰੋ',
+    purposeLabel: '3. ਉਦੇਸ਼ / ਵਿਸ਼ਾ (ਵਿਕਲਪਿਕ)',
+    purposePlaceholder: 'ਜਿਵੇਂ: ਕਰੀਅਰ ਮਾਰਗਦਰਸ਼ਨ, ਕੁੰਡਲੀ ਮਿਲਾਨ, ਸਿਹਤ...',
+    purposeSummaryPrefix: 'ਉਦੇਸ਼',
   },
   'ଓଡ଼ିଆ (Odia)': {
     liveTitle: 'ବର୍ତ୍ତମାନ ଲାଇଭ୍ ଆରମ୍ଭ କରନ୍ତୁ',
     liveSub: 'ତୁରନ୍ତ ସଂଯୋଗ',
     scheduleTitle: 'ପରେ ସମୟ ସ୍ଥିର କରନ୍ତୁ',
     scheduleSub: 'ସ୍ଲଟ୍ ବୁକ୍ କରନ୍ତୁ',
+    purposeLabel: '3. ଉଦ୍ଦେଶ୍ୟ / ବିଷୟ (ବୈକଳ୍ପିକ)',
+    purposePlaceholder: 'ଯଥା: କ୍ୟାରିଅର୍ ପରାମର୍ଶ, କୁଣ୍ଡଳୀ ମିଳନ, ସ୍ୱାସ୍ଥ୍ୟ...',
+    purposeSummaryPrefix: 'ଉଦ୍ଦେଶ୍ୟ',
   },
 };
 
 function getModeSwitcherStrings(lang?: string) {
-  if (!lang) return MODE_SWITCHER_TRANSLATIONS['English'];
-  if (MODE_SWITCHER_TRANSLATIONS[lang]) return MODE_SWITCHER_TRANSLATIONS[lang];
+  const base = MODE_SWITCHER_TRANSLATIONS['English'];
+  if (!lang) return base;
+  if (MODE_SWITCHER_TRANSLATIONS[lang]) return { ...base, ...MODE_SWITCHER_TRANSLATIONS[lang] };
   const matched = Object.keys(MODE_SWITCHER_TRANSLATIONS).find(
     (k) => k.toLowerCase().includes(lang.toLowerCase()) || lang.toLowerCase().includes(k.toLowerCase())
   );
-  return matched ? MODE_SWITCHER_TRANSLATIONS[matched] : MODE_SWITCHER_TRANSLATIONS['English'];
+  return matched ? { ...base, ...MODE_SWITCHER_TRANSLATIONS[matched] } : base;
 }
 
 export interface SessionConfirmationModalProps {
@@ -109,7 +138,7 @@ export interface SessionConfirmationModalProps {
   astrologer: Astrologer | null;
   mode: 'chat' | 'call';
   userBalance: number;
-  onConfirm: () => void;
+  onConfirm: (callType?: 'audio' | 'video') => void;
   onRechargePress?: () => void;
   onNavigateProfile?: () => void;
   currentLanguage?: string;
@@ -131,9 +160,10 @@ export default function SessionConfirmationModal({
   const { user } = useAuth();
 
   const [isScheduleMode, setIsScheduleMode] = useState<boolean>(false);
+  const [selectedCallType, setSelectedCallType] = useState<'audio' | 'video'>('audio');
   const [selectedDateIndex, setSelectedDateIndex] = useState<number>(0);
   const [selectedSlotIndex, setSelectedSlotIndex] = useState<number>(0);
-  const [selectedTopic, setSelectedTopic] = useState<string>('Career & Finances');
+  const [purpose, setPurpose] = useState<string>('');
   const [isScheduling, setIsScheduling] = useState<boolean>(false);
   const [scheduleSuccess, setScheduleSuccess] = useState<boolean>(false);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -150,12 +180,15 @@ export default function SessionConfirmationModal({
     ? `${strings.chat || 'Chat'} Consultation`
     : `${strings.call || 'Call'} Consultation`;
 
-  // Compute 3 upcoming dates
+  // Compute 3 upcoming dates (using local calendar date)
   const dateOptions = [1, 2, 3].map((offset) => {
     const d = new Date();
     d.setDate(d.getDate() + offset);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
     return {
-      dateString: d.toISOString().split('T')[0],
+      dateString: `${yyyy}-${mm}-${dd}`,
       display: d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }),
       relative: offset === 1 ? 'Tomorrow' : offset === 2 ? 'Day After' : d.toLocaleDateString('en-IN', { weekday: 'long' }),
     };
@@ -166,13 +199,6 @@ export default function SessionConfirmationModal({
     '02:30 PM - 03:00 PM',
     '06:00 PM - 06:30 PM',
     '08:30 PM - 09:00 PM',
-  ];
-
-  const topics = [
-    'Career & Finances',
-    'Kundli & Marriage',
-    'Health & Peace',
-    'Business & Growth',
   ];
 
   const handleScheduleSubmit = async () => {
@@ -189,11 +215,12 @@ export default function SessionConfirmationModal({
         astrologerId: String(astrologer.id),
         astrologerName: astrologer.name,
         astrologerAvatar: astrologer.avatarUrl,
-        channel: isChat ? 'chat' : 'audio',
+        channel: isChat ? 'chat' : selectedCallType,
         ratePerMin,
-        topic: selectedTopic,
+        topic: purpose.trim(),
         scheduledDate: chosenDate,
         scheduledTimeSlot: chosenSlot,
+        timezoneOffsetMinutes: new Date().getTimezoneOffset(),
       });
 
       setScheduleSuccess(true);
@@ -210,8 +237,10 @@ export default function SessionConfirmationModal({
 
   const handleModalClose = () => {
     setIsScheduleMode(false);
+    setSelectedCallType('audio');
     setScheduleSuccess(false);
     setProfileError(null);
+    setPurpose('');
     onClose();
   };
 
@@ -249,7 +278,9 @@ export default function SessionConfirmationModal({
             <View style={styles.kickerRow}>
               <SunLogo size={scaleFont(16)} color={colors.gold} />
               <Text style={[styles.kickerText, { fontSize: scaleFont(11), marginLeft: scaleWidth(6) }]}>
-                {isScheduleMode ? 'SCHEDULE FUTURE CONSULTATION' : `CONFIRM ${isChat ? 'CHAT' : 'AUDIO CALL'} SESSION`}
+                {isScheduleMode
+                  ? 'SCHEDULE FUTURE CONSULTATION'
+                  : `CONFIRM ${isChat ? 'CHAT' : selectedCallType === 'video' ? 'VIDEO CALL' : 'AUDIO CALL'} SESSION`}
               </Text>
             </View>
 
@@ -398,6 +429,58 @@ export default function SessionConfirmationModal({
             bounces={false}
             contentContainerStyle={{ paddingVertical: scaleHeight(6) }}
           >
+            {/* Audio / Video Call Selector (shown when Call mode is selected) */}
+            {!isChat && !scheduleSuccess && (() => {
+              const ms = getModeSwitcherStrings(currentLanguage);
+              return (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    gap: scaleWidth(8),
+                    marginBottom: scaleHeight(10),
+                  }}
+                >
+                  {(['audio', 'video'] as const).map((type) => {
+                    const isSelected = selectedCallType === type;
+                    return (
+                      <TouchableOpacity
+                        key={type}
+                        activeOpacity={0.85}
+                        onPress={() => setSelectedCallType(type)}
+                        style={{
+                          flex: 1,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          paddingVertical: scaleHeight(9),
+                          paddingHorizontal: scaleWidth(10),
+                          borderRadius: scaleWidth(10),
+                          backgroundColor: isSelected ? '#FFF7ED' : '#F8FAFC',
+                          borderWidth: 1.5,
+                          borderColor: isSelected ? '#800000' : '#E2E8F0',
+                        }}
+                      >
+                        <Ionicons
+                          name={type === 'video' ? 'videocam' : 'call'}
+                          size={scaleFont(15)}
+                          color={isSelected ? '#800000' : '#64748B'}
+                          style={{ marginRight: scaleWidth(6) }}
+                        />
+                        <Text
+                          style={{
+                            fontSize: scaleFont(12.5),
+                            fontWeight: isSelected ? '700' : '600',
+                            color: isSelected ? '#800000' : '#475569',
+                          }}
+                        >
+                          {type === 'video' ? ms.videoCallLabel || 'Video Call' : ms.audioCallLabel || 'Audio Call'}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              );
+            })()}
             {scheduleSuccess ? (
               <View style={{ alignItems: 'center', paddingVertical: scaleHeight(24) }}>
                 <View style={{ width: scaleWidth(60), height: scaleWidth(60), borderRadius: scaleWidth(30), backgroundColor: '#DCFCE7', alignItems: 'center', justifyContent: 'center', marginBottom: scaleHeight(12) }}>
@@ -407,10 +490,13 @@ export default function SessionConfirmationModal({
                   Consultation Scheduled!
                 </Text>
                 <Text style={{ fontSize: scaleFont(13), color: '#4B5563', textAlign: 'center', lineHeight: scaleFont(19), marginBottom: scaleHeight(14) }}>
-                  Your {isChat ? 'chat' : 'audio'} consultation with {astrologer.name} is booked for {dateOptions[selectedDateIndex].display} ({timeSlots[selectedSlotIndex]}).
+                  Your {isChat ? 'chat' : selectedCallType} consultation with {astrologer.name} is booked for {dateOptions[selectedDateIndex].display} ({timeSlots[selectedSlotIndex]}).
                 </Text>
                 <Text style={{ fontSize: scaleFont(12), color: '#6B7280', textAlign: 'center', backgroundColor: '#F3F4F6', padding: scaleWidth(10), borderRadius: scaleWidth(8), width: '100%' }}>
-                  Topic: {selectedTopic} • The astrologer will review your Janam Kundli and notify you when the session begins.
+                  {purpose.trim()
+                    ? `${getModeSwitcherStrings(currentLanguage).purposeSummaryPrefix}: ${purpose.trim()} • `
+                    : ''}
+                  The astrologer will review your Janam Kundli and notify you when the session begins.
                 </Text>
               </View>
             ) : isScheduleMode ? (
@@ -526,28 +612,38 @@ export default function SessionConfirmationModal({
                   ))}
                 </View>
 
-                {/* Consultation Topic */}
-                <Text style={{ fontSize: scaleFont(12.5), fontWeight: '700', color: '#1E293B', marginBottom: scaleHeight(6) }}>
-                  3. Consultation Focus / Topic
-                </Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: scaleWidth(6), marginBottom: scaleHeight(14) }}>
-                  {topics.map((top) => (
-                    <TouchableOpacity
-                      key={top}
-                      onPress={() => setSelectedTopic(top)}
-                      style={{
-                        paddingHorizontal: scaleWidth(10),
-                        paddingVertical: scaleHeight(6),
-                        borderRadius: scaleWidth(20),
-                        backgroundColor: selectedTopic === top ? '#800000' : '#F1F5F9',
-                      }}
-                    >
-                      <Text style={{ fontSize: scaleFont(11), fontWeight: '600', color: selectedTopic === top ? '#FFFFFF' : '#475569' }}>
-                        {top}
+                {/* Consultation Purpose (Optional) */}
+                {(() => {
+                  const ms = getModeSwitcherStrings(currentLanguage);
+                  return (
+                    <View style={{ marginBottom: scaleHeight(14) }}>
+                      <Text style={{ fontSize: scaleFont(12.5), fontWeight: '700', color: '#1E293B', marginBottom: scaleHeight(6) }}>
+                        {ms.purposeLabel}
                       </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
+                      <TextInput
+                        value={purpose}
+                        onChangeText={setPurpose}
+                        placeholder={ms.purposePlaceholder}
+                        placeholderTextColor="#94A3B8"
+                        multiline
+                        numberOfLines={2}
+                        maxLength={200}
+                        textAlignVertical="top"
+                        style={{
+                          backgroundColor: '#F8FAFC',
+                          borderWidth: 1.5,
+                          borderColor: '#E2E8F0',
+                          borderRadius: scaleWidth(10),
+                          paddingHorizontal: scaleWidth(12),
+                          paddingVertical: scaleHeight(10),
+                          fontSize: scaleFont(12.5),
+                          color: '#1E293B',
+                          minHeight: scaleHeight(64),
+                        }}
+                      />
+                    </View>
+                  );
+                })()}
               </View>
             ) : (
               <View>
@@ -696,97 +792,127 @@ export default function SessionConfirmationModal({
           </ScrollView>
 
           {/* Action Buttons */}
-          <View style={[styles.footerRow, { marginTop: scaleHeight(10) }]}>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={handleModalClose}
-              style={[
-                styles.cancelButton,
-                {
-                  height: scaleHeight(44),
-                  borderRadius: scaleWidth(12),
-                  paddingHorizontal: scaleWidth(16),
-                },
-              ]}
-            >
-              <Text style={[styles.cancelBtnText, { fontSize: scaleFont(13) }]}>
-                {scheduleSuccess ? 'Done' : strings.cancelAction || 'Cancel'}
-              </Text>
-            </TouchableOpacity>
-
-            {scheduleSuccess ? null : isScheduleMode ? (
+          <View style={[styles.footerRow, { marginTop: scaleHeight(12) }]}>
+            {scheduleSuccess ? (
               <TouchableOpacity
                 activeOpacity={0.85}
-                onPress={handleScheduleSubmit}
-                disabled={isScheduling}
+                onPress={handleModalClose}
                 style={[
                   styles.confirmButton,
                   {
-                    height: scaleHeight(44),
+                    height: scaleHeight(46),
                     borderRadius: scaleWidth(12),
-                    marginLeft: scaleWidth(10),
                     backgroundColor: '#800000',
-                  },
-                ]}
-              >
-                {isScheduling ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <>
-                    <Ionicons name="calendar" size={scaleFont(15)} color="#FFFFFF" style={{ marginRight: 6 }} />
-                    <Text style={[styles.confirmBtnText, { fontSize: scaleFont(13) }]}>
-                      Confirm Booking
-                    </Text>
-                  </>
-                )}
-              </TouchableOpacity>
-            ) : isBalanceSufficient ? (
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => {
-                  onClose();
-                  onConfirm();
-                }}
-                style={[
-                  styles.confirmButton,
-                  {
-                    height: scaleHeight(44),
-                    borderRadius: scaleWidth(12),
-                    marginLeft: scaleWidth(10),
+                    borderWidth: 1,
+                    borderColor: '#D4AF37',
                   },
                 ]}
               >
                 <Ionicons
-                  name={isChat ? 'chatbubbles' : 'call'}
-                  size={scaleFont(15)}
-                  color="#FFFFFF"
-                  style={{ marginRight: 6 }}
+                  name="checkmark-circle"
+                  size={scaleFont(17)}
+                  color="#FDE68A"
+                  style={{ marginRight: scaleWidth(6) }}
                 />
-                <Text style={[styles.confirmBtnText, { fontSize: scaleFont(13) }]}>
-                  Start {isChat ? 'Chat' : 'Call'} (₹{ratePerMin}/min)
+                <Text style={[styles.confirmBtnText, { fontSize: scaleFont(14) }]}>
+                  {getModeSwitcherStrings(currentLanguage).doneLabel || 'Done'}
                 </Text>
               </TouchableOpacity>
             ) : (
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => {
-                  onClose();
-                  if (onRechargePress) onRechargePress();
-                }}
-                style={[
-                  styles.rechargeButton,
-                  {
-                    height: scaleHeight(44),
-                    borderRadius: scaleWidth(12),
-                    marginLeft: scaleWidth(10),
-                  },
-                ]}
-              >
-                <Ionicons name="wallet-outline" size={scaleFont(15)} color="#FFFFFF" style={{ marginRight: 6 }} />
-                <Text style={[styles.rechargeBtnText, { fontSize: scaleFont(13) }]}>
-                  Recharge Wallet
-                </Text>
-              </TouchableOpacity>
+              <>
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={handleModalClose}
+                  style={[
+                    styles.cancelButton,
+                    {
+                      height: scaleHeight(44),
+                      borderRadius: scaleWidth(12),
+                      paddingHorizontal: scaleWidth(16),
+                    },
+                  ]}
+                >
+                  <Text style={[styles.cancelBtnText, { fontSize: scaleFont(13) }]}>
+                    {strings.cancelAction || 'Cancel'}
+                  </Text>
+                </TouchableOpacity>
+
+                {isScheduleMode ? (
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={handleScheduleSubmit}
+                    disabled={isScheduling}
+                    style={[
+                      styles.confirmButton,
+                      {
+                        height: scaleHeight(44),
+                        borderRadius: scaleWidth(12),
+                        marginLeft: scaleWidth(10),
+                        backgroundColor: '#800000',
+                      },
+                    ]}
+                  >
+                    {isScheduling ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <>
+                        <Ionicons name="calendar" size={scaleFont(15)} color="#FFFFFF" style={{ marginRight: 6 }} />
+                        <Text style={[styles.confirmBtnText, { fontSize: scaleFont(13) }]}>
+                          Confirm Booking
+                        </Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                ) : isBalanceSufficient ? (
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => {
+                      const chosenCallType = selectedCallType;
+                      onClose();
+                      onConfirm(isChat ? undefined : chosenCallType);
+                    }}
+                    style={[
+                      styles.confirmButton,
+                      {
+                        height: scaleHeight(44),
+                        borderRadius: scaleWidth(12),
+                        marginLeft: scaleWidth(10),
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name={isChat ? 'chatbubbles' : selectedCallType === 'video' ? 'videocam' : 'call'}
+                      size={scaleFont(15)}
+                      color="#FFFFFF"
+                      style={{ marginRight: 6 }}
+                    />
+                    <Text style={[styles.confirmBtnText, { fontSize: scaleFont(13) }]}>
+                      Start {isChat ? 'Chat' : selectedCallType === 'video' ? 'Video Call' : 'Audio Call'} (₹{ratePerMin}/min)
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => {
+                      onClose();
+                      if (onRechargePress) onRechargePress();
+                    }}
+                    style={[
+                      styles.rechargeButton,
+                      {
+                        height: scaleHeight(44),
+                        borderRadius: scaleWidth(12),
+                        marginLeft: scaleWidth(10),
+                      },
+                    ]}
+                  >
+                    <Ionicons name="wallet-outline" size={scaleFont(15)} color="#FFFFFF" style={{ marginRight: 6 }} />
+                    <Text style={[styles.rechargeBtnText, { fontSize: scaleFont(13) }]}>
+                      Recharge Wallet
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </>
             )}
           </View>
         </View>

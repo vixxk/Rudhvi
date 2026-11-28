@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Modal,
   View,
@@ -71,11 +71,18 @@ export default function ActiveCallModal({
     uid: number;
   } | null>(null);
 
-  // Concluded bill modal
+  // Concluded / outcome modal
   const [concludedData, setConcludedData] = useState<{
     mins: number;
     billed: number;
   } | null>(null);
+  const [callOutcome, setCallOutcome] = useState<
+    'connected_ended' | 'rejected' | 'not_connected' | null
+  >(null);
+  const [retryKey, setRetryKey] = useState(0);
+
+  const activeSessionIdRef = useRef<string>('');
+  const wasConnectedRef = useRef<boolean>(false);
 
   // Synchronize initial call type when modal becomes visible
   useEffect(() => {
@@ -88,7 +95,10 @@ export default function ActiveCallModal({
       setIsSpeakerOn(true);
       setIsVideoMuted(false);
       setConcludedData(null);
+      setCallOutcome(null);
       setAgoraSession(null);
+      activeSessionIdRef.current = '';
+      wasConnectedRef.current = false;
     } else {
       incomingCallNative.stopCallService();
     }
@@ -102,14 +112,21 @@ export default function ActiveCallModal({
     let pollTimer: any = null;
     let ringTimeout: any = null;
     let activeSessionId = '';
+    const chosenCallType = initialCallType || 'audio';
 
     const initCall = async () => {
       try {
         setCallState('securing_agora');
+        setStatusReason('');
+        setCallOutcome(null);
+        setConcludedData(null);
+        wasConnectedRef.current = false;
+        activeSessionIdRef.current = '';
+
         const res = await startCallApi({
           userId: user?.userId || 'default_user',
           astrologerId: String(astrologer.id || astrologer.name),
-          callType,
+          callType: chosenCallType,
           userName: user?.fullName || 'Devotee',
           userAvatar: user?.avatarUrl || '',
         });
@@ -117,14 +134,15 @@ export default function ActiveCallModal({
         if (!isMounted) return;
 
         if (!res?.success || !res?.data?.sessionId) {
-          setStatusReason(res?.message || 'Unable to connect call');
+          setStatusReason(res?.message || 'Unable to connect call. Please try again.');
           setCallState('ended');
-          setConcludedData({ mins: 0, billed: 0 });
+          setCallOutcome('not_connected');
           return;
         }
 
         const data = res.data;
         activeSessionId = data.sessionId;
+        activeSessionIdRef.current = activeSessionId;
         setAgoraSession({
           appId: data.agoraAppId,
           channelName: data.agoraChannel || data.sessionId,
@@ -136,13 +154,14 @@ export default function ActiveCallModal({
         // 45s unanswered ring timeout (Mingo pattern)
         ringTimeout = setTimeout(async () => {
           if (!isMounted) return;
+          if (pollTimer) clearInterval(pollTimer);
           try {
             await endCallApi({ sessionId: activeSessionId, reason: 'missed_timeout' });
           } catch {}
           if (isMounted) {
-            setStatusReason('No answer');
+            setStatusReason(`${astrologer.name} did not answer. No amount was deducted.`);
             setCallState('ended');
-            setConcludedData({ mins: 0, billed: 0 });
+            setCallOutcome('not_connected');
           }
         }, 45_000);
 
@@ -156,9 +175,10 @@ export default function ActiveCallModal({
 
             if (sess.status === 'active' && sess.isAccepted) {
               clearTimeout(ringTimeout);
+              wasConnectedRef.current = true;
               setCallState((prev) => {
                 if (prev !== 'connected') {
-                  incomingCallNative.startCallService(astrologer.name, callType);
+                  incomingCallNative.startCallService(astrologer.name, chosenCallType);
                   return 'connected';
                 }
                 return prev;
@@ -167,32 +187,50 @@ export default function ActiveCallModal({
               clearTimeout(ringTimeout);
               clearInterval(pollTimer);
               incomingCallNative.stopCallService();
-              setStatusReason(sess.rejectionReason || 'Call declined');
+              const isMissed =
+                sess.rejectionReason === 'missed_timeout' ||
+                sess.callEndedReason === 'missed_timeout';
+              setStatusReason(
+                isMissed
+                  ? `${astrologer.name} did not answer. No amount was deducted.`
+                  : sess.rejectionReason || `${astrologer.name} declined the call. No amount was deducted.`
+              );
               setCallState('ended');
-              setConcludedData({ mins: 0, billed: 0 });
+              setCallOutcome(isMissed ? 'not_connected' : 'rejected');
             } else if (sess.status === 'completed' || sess.status === 'cancelled') {
               clearTimeout(ringTimeout);
               clearInterval(pollTimer);
               incomingCallNative.stopCallService();
-              setStatusReason(
-                sess.callEndedReason === 'insufficient_balance'
-                  ? 'Wallet balance depleted'
-                  : ''
-              );
-              setCallState('ended');
-              setConcludedData({
-                mins: Number(sess.totalMinutes || 0),
-                billed: Number(sess.totalBilled || 0),
-              });
-              refreshBalance().catch(() => {});
+              if (!wasConnectedRef.current && sess.status === 'cancelled') {
+                setStatusReason(
+                  sess.callEndedReason === 'missed_timeout'
+                    ? `${astrologer.name} did not answer. No amount was deducted.`
+                    : 'Call was cancelled before connecting.'
+                );
+                setCallState('ended');
+                setCallOutcome('not_connected');
+              } else {
+                setStatusReason(
+                  sess.callEndedReason === 'insufficient_balance'
+                    ? 'Wallet balance depleted'
+                    : ''
+                );
+                setCallState('ended');
+                setCallOutcome('connected_ended');
+                setConcludedData({
+                  mins: Number(sess.totalMinutes || 0),
+                  billed: Number(sess.totalBilled || 0),
+                });
+                refreshBalance().catch(() => {});
+              }
             }
           } catch {}
         }, 2000);
       } catch (err: any) {
         if (!isMounted) return;
-        setStatusReason(err?.message || 'Unable to place call');
+        setStatusReason(err?.message || 'Unable to connect call. Please try again.');
         setCallState('ended');
-        setConcludedData({ mins: 0, billed: 0 });
+        setCallOutcome('not_connected');
       }
     };
 
@@ -203,7 +241,7 @@ export default function ActiveCallModal({
       if (pollTimer) clearInterval(pollTimer);
       if (ringTimeout) clearTimeout(ringTimeout);
     };
-  }, [visible, astrologer?.id, callType]);
+  }, [visible, astrologer?.id, initialCallType, retryKey]);
 
   // Active call duration timer (backend 60s billing timer handles authoritative deductions)
   useEffect(() => {
@@ -254,15 +292,26 @@ export default function ActiveCallModal({
   };
 
   const handleEndCall = async () => {
-    let elapsedMinutes = secondsElapsed > 0 ? Math.max(1, Math.ceil(secondsElapsed / 60)) : 0;
-    let totalBilled = elapsedMinutes * ratePerMin;
+    const sid = activeSessionIdRef.current || agoraSession?.channelName;
+    const wasConnected = wasConnectedRef.current;
 
     incomingCallNative.stopCallService();
     setCallState('ended');
 
+    if (!wasConnected) {
+      if (sid) {
+        endCallApi({ sessionId: sid, reason: 'caller_cancelled' }).catch(() => null);
+      }
+      onClose();
+      return;
+    }
+
+    let elapsedMinutes = secondsElapsed > 0 ? Math.max(1, Math.ceil(secondsElapsed / 60)) : 0;
+    let totalBilled = elapsedMinutes * ratePerMin;
+
     try {
-      if (agoraSession?.channelName) {
-        const res = await endCallApi({ sessionId: agoraSession.channelName, reason: 'user_ended' }).catch(() => null);
+      if (sid) {
+        const res = await endCallApi({ sessionId: sid, reason: 'user_ended' }).catch(() => null);
         const data = res?.data;
         if (data) {
           elapsedMinutes = Number(data.totalMinutes ?? elapsedMinutes);
@@ -272,6 +321,7 @@ export default function ActiveCallModal({
       refreshBalance();
     } catch {}
 
+    setCallOutcome('connected_ended');
     setConcludedData({
       mins: elapsedMinutes,
       billed: totalBilled,
@@ -684,8 +734,81 @@ export default function ActiveCallModal({
           </Text>
         </View>
 
+        {/* ================= CALL DECLINED / NOT CONNECTED MODAL ================= */}
+        {(callOutcome === 'rejected' || callOutcome === 'not_connected') && (
+          <Modal visible transparent animationType="fade">
+            <View style={styles.concludedOverlay}>
+              <View
+                style={[
+                  styles.concludedCard,
+                  {
+                    width: Math.min(width - scaleWidth(36), 400),
+                    borderRadius: scaleWidth(20),
+                    padding: scaleWidth(24),
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.concludedIconCircle,
+                    { backgroundColor: callOutcome === 'rejected' ? '#FEE2E2' : '#FEF3C7' },
+                  ]}
+                >
+                  <Ionicons
+                    name={callOutcome === 'rejected' ? 'close-circle' : 'call-outline'}
+                    size={scaleFont(34)}
+                    color={callOutcome === 'rejected' ? '#DC2626' : '#D97706'}
+                  />
+                </View>
+
+                <Text style={[styles.concludedTitle, { fontSize: scaleFont(18) }]}>
+                  {callOutcome === 'rejected' ? 'Call Declined' : 'Call Not Connected'}
+                </Text>
+                <Text style={[styles.concludedSub, { fontSize: scaleFont(13), marginBottom: scaleHeight(18) }]}>
+                  {statusReason || `${astrologer.name} is unavailable right now. No amount was deducted.`}
+                </Text>
+
+                <View style={{ flexDirection: 'row', gap: scaleWidth(10), width: '100%' }}>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={onClose}
+                    style={{
+                      flex: 1,
+                      paddingVertical: scaleHeight(12),
+                      borderRadius: scaleWidth(12),
+                      backgroundColor: '#F1F5F9',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: scaleFont(14), fontWeight: '600', color: '#475569' }}>
+                      Close
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => setRetryKey((k) => k + 1)}
+                    style={[
+                      styles.doneBtn,
+                      {
+                        flex: 1,
+                        paddingVertical: scaleHeight(12),
+                        borderRadius: scaleWidth(12),
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.doneBtnText, { fontSize: scaleFont(14) }]}>
+                      Try Again
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          </Modal>
+        )}
+
         {/* ================= CONSULTATION CONCLUDED MODAL ================= */}
-        {concludedData && (
+        {callOutcome === 'connected_ended' && concludedData && (
           <Modal visible transparent animationType="fade">
             <View style={styles.concludedOverlay}>
               <View
