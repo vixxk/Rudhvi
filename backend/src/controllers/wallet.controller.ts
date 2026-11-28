@@ -4,6 +4,7 @@ import WalletPlan from '../models/walletPlan.model';
 import WalletTransaction from '../models/walletTransaction.model';
 import UserProfile from '../models/userProfile.model';
 import Notification from '../models/notification.model';
+import PushService from '../services/pushService';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 
 export const getWalletPlans = async (_req: Request, res: Response, next: NextFunction) => {
@@ -125,6 +126,8 @@ export const rechargeWallet = async (req: Request, res: Response, next: NextFunc
         iconName: 'wallet-outline',
         iconColor: '#2E7D32',
       });
+
+      PushService.sendPaymentSuccessNotification(userId, totalAdded).catch(() => null);
 
       return sendSuccess(res, 200, 'Recharge successful', {
         transactionId: txId,

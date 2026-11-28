@@ -494,11 +494,13 @@ export const CallService = {
     }
 
     if (session.status === 'pending' && !session.isAccepted) {
+      const isMissed = reason === 'missed_timeout';
       session.status = 'rejected';
       session.endedAt = new Date();
       session.totalMinutes = 0;
       session.totalBilled = 0;
-      session.rejectionReason = reason || 'Declined by astrologer';
+      session.callEndedReason = isMissed ? 'missed_timeout' : 'astrologer_declined';
+      session.rejectionReason = isMissed ? 'No answer' : (reason || 'Declined by astrologer');
       await session.save();
     }
 

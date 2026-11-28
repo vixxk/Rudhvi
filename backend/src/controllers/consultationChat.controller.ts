@@ -8,6 +8,48 @@ import Notification from '../models/notification.model';
 import AstrologerAccount from '../models/astrologerAccount.model';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 import sseService from '../services/sseService';
+import PushService from '../services/pushService';
+
+/**
+ * Parses a YYYY-MM-DD date and a time slot string (e.g. "10:00 AM - 10:30 AM")
+ * into a UTC Date representing the slot's start time. Defaults to IST (+05:30)
+ * when timezoneOffsetMinutes is not provided.
+ */
+function parseScheduledStartTime(
+  scheduledDate: string,
+  scheduledTimeSlot: string,
+  timezoneOffsetMinutes?: number
+): Date {
+  try {
+    const [yearStr, monthStr, dayStr] = String(scheduledDate || '').split('-');
+    const year = parseInt(yearStr, 10);
+    const month = parseInt(monthStr, 10);
+    const day = parseInt(dayStr, 10);
+    if (!year || !month || !day) return new Date();
+
+    const startPart = String(scheduledTimeSlot || '').split('-')[0].trim();
+    const match = startPart.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+    let hours = 10;
+    let minutes = 0;
+    if (match) {
+      hours = parseInt(match[1], 10);
+      minutes = parseInt(match[2], 10);
+      const meridiem = match[3].toUpperCase();
+      if (meridiem === 'PM' && hours < 12) hours += 12;
+      if (meridiem === 'AM' && hours === 12) hours = 0;
+    }
+
+    // getTimezoneOffset() returns (UTC - local) in minutes, e.g. -330 for IST (+05:30)
+    const offsetMins =
+      typeof timezoneOffsetMinutes === 'number' && !Number.isNaN(timezoneOffsetMinutes)
+        ? timezoneOffsetMinutes
+        : -330;
+    const utcMs = Date.UTC(year, month - 1, day, hours, minutes, 0, 0) + offsetMins * 60 * 1000;
+    return new Date(utcMs);
+  } catch {
+    return new Date();
+  }
+}
 
 export const inMemoryConsultations = new Map<string, any>();
 
@@ -548,9 +590,10 @@ export async function requestConsultation(req: Request, res: Response): Promise<
         session = await ConsultationSession.create(newSessionPayload);
         // Dispatch in-app notification to astrologer
         await Notification.create({
+          notificationId: `NOTIF_REQ_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
           userId: astrologerId,
           title: `New Consultation Request 🌟`,
-          message: `${userName} has requested a ${channel} consultation on: "${topic}" (₹${rate}/min).`,
+          message: `${userName} has requested a ${channel} consultation${topic ? ` on: "${topic}"` : ''} (₹${rate}/min).`,
           type: 'consultation',
           isRead: false,
           actionRoute: 'astrologer_dashboard',
@@ -566,7 +609,19 @@ export async function requestConsultation(req: Request, res: Response): Promise<
 
     inMemoryConsultations.set(consultationId, session);
 
-    // Notify astrologer in real time via SSE
+    // Notify astrologer on device + in real time via SSE
+    PushService.sendPushNotification(astrologerId, {
+      title: 'New Consultation Request 🌟',
+      body: `${userName} has requested a ${channel} consultation${topic ? ` (${topic})` : ''}.`,
+      priority: 'high',
+      data: {
+        type: 'incoming_request',
+        consultationId,
+        channel,
+        role: 'astrologer',
+      },
+    }).catch(() => null);
+
     sseService.notifyUser(astrologerId, {
       type: 'incoming_request',
       consultationId,
@@ -593,9 +648,10 @@ export async function scheduleConsultation(req: Request, res: Response): Promise
       astrologerAvatar = '/assets/astrologers/verified_acharya.jpg',
       channel = 'chat',
       ratePerMin = 25,
-      topic = 'Janam Kundli & Planetary Guidance',
+      topic = '',
       scheduledDate,
       scheduledTimeSlot,
+      timezoneOffsetMinutes,
     } = req.body;
 
     // Devotee profile verification
@@ -632,10 +688,16 @@ export async function scheduleConsultation(req: Request, res: Response): Promise
     }
 
     const consultationId = 'SCHED-' + Math.floor(10000 + Math.random() * 90000);
+    const resolvedDate = scheduledDate || new Date().toISOString().split('T')[0];
+    const resolvedSlot = scheduledTimeSlot || '10:00 AM - 10:30 AM';
+    const cleanTopic = typeof topic === 'string' ? topic.trim() : '';
+    const resolvedUserName = devoteeProfile.fullName || userName;
+    const scheduledStart = parseScheduledStartTime(resolvedDate, resolvedSlot, timezoneOffsetMinutes);
+
     const scheduledPayload = {
       consultationId,
       userId,
-      userName: devoteeProfile.fullName || userName,
+      userName: resolvedUserName,
       userAvatar: devoteeProfile.avatarUrl || userAvatar,
       devoteeDetails: devoteeProfile,
       astrologerId,
@@ -643,18 +705,19 @@ export async function scheduleConsultation(req: Request, res: Response): Promise
       astrologerAvatar,
       channel,
       status: 'scheduled' as const,
-      topic,
+      topic: cleanTopic,
       ratePerMin: Number(ratePerMin) || 25,
-      scheduledDate: scheduledDate || new Date().toISOString().split('T')[0],
-      scheduledTimeSlot: scheduledTimeSlot || '10:00 AM - 10:30 AM',
-      scheduledFor: new Date(),
+      scheduledDate: resolvedDate,
+      scheduledTimeSlot: resolvedSlot,
+      scheduledFor: scheduledStart,
+      reminder30MinSent: false,
       messages: [
         {
           id: 'msg_' + Date.now(),
           senderId: 'system',
           senderRole: 'astrologer' as const,
           senderName: 'System',
-          text: `Sacred ${channel} consultation successfully scheduled for ${scheduledDate || 'selected date'} at ${scheduledTimeSlot || 'selected slot'}.`,
+          text: `Sacred ${channel} consultation successfully scheduled for ${resolvedDate} at ${resolvedSlot}.${cleanTopic ? ` Purpose: ${cleanTopic}` : ''}`,
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           timestamp: new Date(),
         },
@@ -665,22 +728,44 @@ export async function scheduleConsultation(req: Request, res: Response): Promise
       createdAt: new Date(),
     };
 
+    const purposeSuffix = cleanTopic ? ` • Purpose: ${cleanTopic}` : '';
+    const astroTitle = `New Scheduled Consultation 📅`;
+    const astroMessage = `${resolvedUserName} scheduled a ${channel} consultation on ${resolvedDate} (${resolvedSlot})${purposeSuffix}.`;
+    const userTitle = `Consultation Scheduled 📅`;
+    const userMessage = `Your ${channel} consultation with ${astrologerName} is scheduled for ${resolvedDate} (${resolvedSlot})${purposeSuffix}.`;
+
     let session: any = null;
     if (mongoose.connection.readyState === 1) {
       try {
         session = await ConsultationSession.create(scheduledPayload);
-        // Create in-app notification for astrologer
-        await Notification.create({
-          notificationId: 'notif_' + Date.now(),
-          userId: astrologerId,
-          title: `Scheduled Consultation: ${userName} 📅`,
-          message: `${userName} scheduled a ${channel} consultation on ${scheduledDate || 'upcoming date'} (${scheduledTimeSlot || 'time slot'}).`,
-          type: 'consultation',
-          isRead: false,
-          actionRoute: 'astrologer_dashboard',
-          iconName: 'calendar-outline',
-          iconColor: '#D4AF37',
-        }).catch(() => null);
+        const ts = Date.now();
+        // Create in-app notifications for BOTH astrologer and user
+        await Promise.all([
+          Notification.create({
+            notificationId: `NOTIF_SCHED_A_${ts}_${Math.floor(Math.random() * 1000)}`,
+            userId: astrologerId,
+            title: astroTitle,
+            message: astroMessage,
+            type: 'consultation',
+            isRead: false,
+            actionRoute: 'sessions',
+            actionParams: { sessionId: consultationId, devoteeName: resolvedUserName },
+            iconName: 'calendar-outline',
+            iconColor: '#D4AF37',
+          }).catch(() => null),
+          Notification.create({
+            notificationId: `NOTIF_SCHED_U_${ts}_${Math.floor(Math.random() * 1000)}`,
+            userId,
+            title: userTitle,
+            message: userMessage,
+            type: 'consultation',
+            isRead: false,
+            actionRoute: 'verified_astrologers',
+            actionParams: { sessionId: consultationId, astrologerName },
+            iconName: 'calendar-outline',
+            iconColor: '#800000',
+          }).catch(() => null),
+        ]);
       } catch {}
     }
 
@@ -689,12 +774,50 @@ export async function scheduleConsultation(req: Request, res: Response): Promise
     }
     inMemoryConsultations.set(consultationId, session);
 
+    // Send on-device push notifications to BOTH astrologer and user
+    PushService.sendPushNotification(astrologerId, {
+      title: astroTitle,
+      body: astroMessage,
+      priority: 'high',
+      data: {
+        type: 'scheduled_consultation',
+        consultationId,
+        scheduledDate: resolvedDate,
+        scheduledTimeSlot: resolvedSlot,
+        role: 'astrologer',
+      },
+    }).catch(() => null);
+
+    PushService.sendPushNotification(userId, {
+      title: userTitle,
+      body: userMessage,
+      priority: 'high',
+      data: {
+        type: 'scheduled_consultation',
+        consultationId,
+        scheduledDate: resolvedDate,
+        scheduledTimeSlot: resolvedSlot,
+        role: 'user',
+      },
+    }).catch(() => null);
+
+    // Real-time SSE notifications to BOTH astrologer and user
     sseService.notifyUser(astrologerId, {
       type: 'scheduled_consultation',
       consultationId,
-      userName,
-      scheduledDate,
-      scheduledTimeSlot,
+      userName: resolvedUserName,
+      scheduledDate: resolvedDate,
+      scheduledTimeSlot: resolvedSlot,
+      topic: cleanTopic,
+    }).catch(() => null);
+
+    sseService.notifyUser(userId, {
+      type: 'scheduled_consultation',
+      consultationId,
+      astrologerName,
+      scheduledDate: resolvedDate,
+      scheduledTimeSlot: resolvedSlot,
+      topic: cleanTopic,
     }).catch(() => null);
 
     sendSuccess(res, 201, 'Consultation session scheduled successfully', session);
@@ -761,6 +884,7 @@ export async function respondToConsultation(req: Request, res: Response): Promis
 
       if (mongoose.connection.readyState === 1) {
         await Notification.create({
+          notificationId: `NOTIF_ACC_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
           userId: session.userId,
           title: `Consultation Accepted! 🌟`,
           message: `${session.astrologerName} has accepted your request. Your live consultation is now active.`,
@@ -771,6 +895,14 @@ export async function respondToConsultation(req: Request, res: Response): Promis
           iconColor: '#2E7D32',
         }).catch(() => null);
       }
+      if (session.userId) {
+        PushService.sendPushNotification(session.userId, {
+          title: 'Consultation Accepted! 🌟',
+          body: `${session.astrologerName} has accepted your request. Your live consultation is now active.`,
+          priority: 'high',
+          data: { type: 'consultation_accepted', consultationId: session.consultationId, channel: session.channel },
+        }).catch(() => null);
+      }
     } else {
       session.status = 'rejected';
       session.rejectionReason = reason || 'Acharya is currently occupied in rituals. Please try again shortly.';
@@ -778,6 +910,7 @@ export async function respondToConsultation(req: Request, res: Response): Promis
 
       if (mongoose.connection.readyState === 1) {
         await Notification.create({
+          notificationId: `NOTIF_REJ_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
           userId: session.userId,
           title: `Consultation Declined`,
           message: `${session.astrologerName} was unable to accept your request at this time: ${session.rejectionReason}`,
@@ -786,6 +919,13 @@ export async function respondToConsultation(req: Request, res: Response): Promis
           actionRoute: 'verified_astrologers',
           iconName: 'close-circle-outline',
           iconColor: '#C62828',
+        }).catch(() => null);
+      }
+      if (session.userId) {
+        PushService.sendPushNotification(session.userId, {
+          title: 'Consultation Declined',
+          body: `${session.astrologerName} was unable to accept your request: ${session.rejectionReason}`,
+          data: { type: 'consultation_rejected', consultationId: session.consultationId },
         }).catch(() => null);
       }
     }
@@ -987,6 +1127,22 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
       sseService.notifyUser(session.astrologerName, notificationPayload).catch(() => null);
     }
 
+    // On-device push notification to the opposite party for new chat messages
+    const recipientId = newMsg.senderRole === 'user' ? session.astrologerId : session.userId;
+    if (recipientId) {
+      const preview = newMsg.text ? newMsg.text.slice(0, 100) : 'Sent an image';
+      PushService.sendPushNotification(recipientId, {
+        title: `New message from ${newMsg.senderName}`,
+        body: preview,
+        priority: 'high',
+        data: {
+          type: 'new_message',
+          sessionId: session.consultationId,
+          senderRole: newMsg.senderRole,
+        },
+      }).catch(() => null);
+    }
+
     sendSuccess(res, 200, 'Message sent successfully', {
       message: newMsg,
       session,
@@ -1165,6 +1321,12 @@ export async function endConsultation(req: Request, res: Response): Promise<void
         iconName: 'wallet-outline',
         iconColor: '#7B1FA2',
       }).catch(() => null);
+
+      PushService.sendPushNotification(session.userId, {
+        title: 'Consultation Complete & Billed 🙏',
+        body: `₹${billed} debited for your ${elapsedMin}-minute consultation with ${session.astrologerName}.`,
+        data: { type: 'consultation_ended', consultationId: session.consultationId },
+      }).catch(() => null);
     }
 
     // 2. Credit remaining unbilled amount to astrologer & record earnings transaction
@@ -1214,6 +1376,14 @@ export async function endConsultation(req: Request, res: Response): Promise<void
           iconName: 'cash-outline',
           iconColor: '#2E7D32',
         }).catch(() => null);
+
+        if (session.astrologerId) {
+          PushService.sendPushNotification(session.astrologerId, {
+            title: 'Earnings Credited! 💰',
+            body: `₹${billed} has been credited to your payout wallet for consultation with ${session.userName}.`,
+            data: { type: 'earnings_credited', consultationId: session.consultationId },
+          }).catch(() => null);
+        }
       } catch (err) {
         console.warn('Astrologer credit error:', err);
       }

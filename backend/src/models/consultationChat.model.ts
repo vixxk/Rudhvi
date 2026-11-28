@@ -38,6 +38,8 @@ export interface IConsultationSession extends Document {
   scheduledDate?: string;
   scheduledTimeSlot?: string;
   scheduledFor?: Date;
+  reminder30MinSent?: boolean;
+  reminder30MinSentAt?: Date;
   astrologerRepliedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -160,6 +162,14 @@ const consultationSessionSchema = new Schema<IConsultationSession>(
       default: '',
     },
     scheduledFor: {
+      type: Date,
+    },
+    reminder30MinSent: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    reminder30MinSentAt: {
       type: Date,
     },
     astrologerRepliedAt: {
