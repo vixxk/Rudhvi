@@ -2,6 +2,8 @@ import { Request, Response } from 'express';
 import { Order } from '../models/order.model';
 import { Product } from '../models/product.model';
 import { Cart } from '../models/cart.model';
+import Notification from '../models/notification.model';
+import PushService from '../services/pushService';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 
 export const inMemoryOrders = new Map<string, any>();
@@ -78,6 +80,28 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
     }
 
     inMemoryOrders.set(orderId, saved);
+
+    if (orderPayload.userId && orderPayload.userId !== 'default_user') {
+      const orderTitle = 'Sacred Order Placed! 🙏';
+      const orderMsg = `Your order #${orderId} (₹${totalAmount}) has been confirmed and is being prepared.`;
+      await Notification.create({
+        notificationId: `NOTIF_ORDER_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        userId: orderPayload.userId,
+        title: orderTitle,
+        message: orderMsg,
+        type: 'order',
+        isRead: false,
+        actionRoute: 'my_orders',
+        iconName: 'bag-check-outline',
+        iconColor: '#EA580C',
+      }).catch(() => null);
+
+      PushService.sendPushNotification(orderPayload.userId, {
+        title: orderTitle,
+        body: orderMsg,
+        data: { type: 'order_created', orderId },
+      }).catch(() => null);
+    }
 
     sendSuccess(res, 201, 'Sacred order placed successfully', saved);
   } catch (error: any) {

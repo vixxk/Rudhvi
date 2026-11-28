@@ -12,6 +12,7 @@ import { ConsultationSession } from '../models/consultationChat.model';
 import { WalletTransaction } from '../models/walletTransaction.model';
 import Notification from '../models/notification.model';
 import sseService from '../services/sseService';
+import PushService from '../services/pushService';
 import { inMemoryAstrologerAccounts } from './astrologerAuth.controller';
 import { inMemoryOrders } from './order.controller';
 import { inMemoryPujaBookings } from './pujaBooking.controller';
@@ -411,10 +412,11 @@ export async function updateOperationalPujaBookingStatus(req: Request, res: Resp
       }
 
       const ts = Date.now();
+      const recipientList = Array.from(targetUserIds);
       await Promise.all(
-        Array.from(targetUserIds).map((uid, idx) =>
+        recipientList.map((uid, idx) =>
           Notification.create({
-            notificationId: `notif_puja_proof_${updated._id}_${ts}_${idx}`,
+            notificationId: `NOTIF_PUJA_PROOF_${updated._id}_${ts}_${idx}`,
             userId: uid,
             title: 'Pooja Video Uploaded',
             message: `Your ${updated.pujaTitle || 'Online Puja'} pooja video is ready! Tap to view or download.`,
@@ -431,6 +433,17 @@ export async function updateOperationalPujaBookingStatus(req: Request, res: Resp
           }).catch(() => {})
         )
       );
+
+      if (recipientList.length > 0) {
+        PushService.sendPushToMultiple(recipientList, {
+          title: 'Pooja Video Uploaded 🪔',
+          body: `Your ${updated.pujaTitle || 'Online Puja'} pooja video is ready! Tap to view or download.`,
+          data: {
+            type: 'puja_proof',
+            bookingId: updated._id?.toString(),
+          },
+        }).catch(() => null);
+      }
     }
 
     sendSuccess(res, 200, 'Operational status updated', {
@@ -1004,7 +1017,7 @@ export async function updateProductShippingStatus(req: Request, res: Response): 
       return null;
     });
 
-    // 2. Push real-time SSE event to devotee!
+    // 2. Push real-time SSE event & on-device notification to devotee!
     sseService.notifyUser(devoteeUserId, {
       type: 'order_status_update',
       orderId: updatedOrder?.orderId || cleanId,
@@ -1014,6 +1027,16 @@ export async function updateProductShippingStatus(req: Request, res: Response): 
       trackingLink: trackingLink ?? updatedOrder?.trackingLink ?? '',
       title: notifTitle,
       message: notifMessage,
+    }).catch(() => null);
+
+    PushService.sendPushNotification(devoteeUserId, {
+      title: notifTitle,
+      body: notifMessage,
+      data: {
+        type: 'order_status_update',
+        orderId: updatedOrder?.orderId || cleanId,
+        status: updatedOrder?.fulfilmentStatus || status,
+      },
     }).catch(() => null);
 
     sendSuccess(res, 200, 'Product shipping status updated successfully', {
@@ -1420,6 +1443,12 @@ export async function verifyAdminAstrologer(req: Request, res: Response): Promis
         val.isOnline = onlineState;
         val.isBanned = isBanned;
       }
+    }
+
+    if (normalizedDecision === 'approved') {
+      PushService.sendAstrologerApprovalNotification(String(idStr)).catch(() => null);
+    } else if (normalizedDecision === 'rejected' || normalizedDecision === 'banned') {
+      PushService.sendAstrologerRejectionNotification(String(idStr)).catch(() => null);
     }
 
     sendSuccess(res, 200, `Astrologer decision marked as ${normalizedDecision}`, {

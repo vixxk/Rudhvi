@@ -3,6 +3,7 @@ import { env } from './config/env';
 import { connectDB } from './config/db';
 import { seedDatabase } from './seed/seedDatabase';
 import { initRashifalCron } from './jobs/rashifalCron';
+import { initScheduleReminderCron } from './jobs/scheduleReminderCron';
 
 const startServer = async (): Promise<void> => {
   // Connect to MongoDB Atlas
@@ -15,6 +16,8 @@ const startServer = async (): Promise<void> => {
 
   // Initialize Daily Rashifal midnight cron job
   initRashifalCron();
+  // Initialize 30-min scheduled consultation reminder cron job
+  initScheduleReminderCron();
 
   const server = app.listen(env.PORT, () => {
     console.log(`🚀 Rudhvi REST API listening on port ${env.PORT} in [${env.NODE_ENV}] mode`);

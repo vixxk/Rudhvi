@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
 import { PujaBooking, IPujaBooking } from '../models/pujaBooking.model';
+import Notification from '../models/notification.model';
+import PushService from '../services/pushService';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 
 export const inMemoryPujaBookings = new Map<string, any>();
@@ -27,6 +29,31 @@ export async function createPujaBooking(req: Request, res: Response): Promise<vo
       ...(saved.toObject ? saved.toObject() : saved),
       bookingId: `RPU-${saved._id.toString().slice(-6)}`,
     };
+
+    if (bookingData?.userId && bookingData.userId !== 'default_user') {
+      const pujaTitle = bookingData.pujaTitle || 'Online Puja';
+      const notifTitle = 'Puja Booking Confirmed 🪔';
+      const notifMsg = `Your ${pujaTitle} (${result.bookingId}) has been confirmed. May divine blessings be with you!`;
+
+      await Notification.create({
+        notificationId: `NOTIF_PUJA_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        userId: bookingData.userId,
+        title: notifTitle,
+        message: notifMsg,
+        type: 'puja',
+        isRead: false,
+        actionRoute: 'puja_booking',
+        actionParams: { bookingId: saved._id?.toString() },
+        iconName: 'flame-outline',
+        iconColor: '#9E1B22',
+      }).catch(() => null);
+
+      PushService.sendPushNotification(bookingData.userId, {
+        title: notifTitle,
+        body: notifMsg,
+        data: { type: 'puja_booking_confirmed', bookingId: result.bookingId },
+      }).catch(() => null);
+    }
 
     sendSuccess(res, 201, 'Puja booking created successfully', result);
   } catch (error: any) {
