@@ -23,7 +23,8 @@
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS"
-      ]
+      ],
+      "package": "com.talkmingo.mobile"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -40,6 +41,11 @@
         }
       ],
       "./plugins/withIncomingCall"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "8b24eb09-4ebb-4ba7-88c5-a91dbabe4527"
+      }
+    }
   }
 }
