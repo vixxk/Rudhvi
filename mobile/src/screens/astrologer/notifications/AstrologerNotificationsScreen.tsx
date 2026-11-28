@@ -18,6 +18,12 @@ import { getAstrologerPortalTranslation } from '../../../i18n/astrologerPortalTr
 import SunLogo from '../../user/UserDashboard/components/SunLogo';
 import DivineConfirmModal from '../../user/common/DivineConfirmModal';
 import { NotificationListSkeleton } from '../../user/common/Skeleton';
+import {
+  fetchNotificationsApi,
+  markNotificationReadApi,
+  markAllNotificationsReadApi,
+  deleteNotificationApi,
+} from '../../../api/apiClient';
 
 export interface AstrologerNotification {
   notificationId: string;
@@ -68,20 +74,43 @@ export const AstrologerNotificationsScreen: React.FC<AstrologerNotificationsScre
   const [activeFilter, setActiveFilter] = useState<'all' | 'consultation' | 'payout' | 'council'>('all');
   const [isClearModalVisible, setIsClearModalVisible] = useState<boolean>(false);
 
-  // Restore notifications from storage (no mock data fallback)
+  // Restore notifications from storage and sync with live backend
   useEffect(() => {
     let isMounted = true;
     const loadNotifications = async () => {
       try {
+        let localList: AstrologerNotification[] = [];
         const stored = await AsyncStorage.getItem(storageKey);
         if (stored) {
           const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed) && isMounted) {
-            setNotifications(parsed);
-            return;
+          if (Array.isArray(parsed)) {
+            localList = parsed;
+            if (isMounted) setNotifications(parsed);
           }
         }
-        if (isMounted) {
+
+        const res = await fetchNotificationsApi(astrologerId).catch(() => null);
+        if (res?.data?.notifications && Array.isArray(res.data.notifications) && isMounted) {
+          const remoteList: AstrologerNotification[] = res.data.notifications.map((n: any) => ({
+            notificationId: n.notificationId,
+            title: n.title,
+            message: n.message,
+            type: n.type === 'payout' || n.type === 'council' || n.type === 'system' ? n.type : 'consultation',
+            isRead: Boolean(n.isRead),
+            createdAt: n.createdAt || new Date().toISOString(),
+            actionRoute:
+              n.actionRoute === 'chat' || n.actionRoute === 'sessions' || n.actionRoute === 'earnings' || n.actionRoute === 'profile'
+                ? n.actionRoute
+                : 'sessions',
+            actionParams: n.actionParams || {},
+          }));
+          const seen = new Set(remoteList.map((r) => r.notificationId));
+          const merged = [...remoteList, ...localList.filter((l) => !seen.has(l.notificationId))].sort(
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+          setNotifications(merged);
+          await AsyncStorage.setItem(storageKey, JSON.stringify(merged));
+        } else if (!stored && isMounted) {
           setNotifications([]);
         }
       } catch (err) {
@@ -96,7 +125,7 @@ export const AstrologerNotificationsScreen: React.FC<AstrologerNotificationsScre
     return () => {
       isMounted = false;
     };
-  }, [storageKey]);
+  }, [storageKey, astrologerId]);
 
   // Hardware Back button handling
   useEffect(() => {
@@ -143,16 +172,19 @@ export const AstrologerNotificationsScreen: React.FC<AstrologerNotificationsScre
       n.notificationId === id ? { ...n, isRead: true } : n
     );
     await saveNotifications(updated);
+    markNotificationReadApi(id).catch(() => {});
   };
 
   const markAllAsRead = async () => {
     const updated = notifications.map((n) => ({ ...n, isRead: true }));
     await saveNotifications(updated);
+    markAllNotificationsReadApi(astrologerId).catch(() => {});
   };
 
   const deleteNotification = async (id: string) => {
     const updated = notifications.filter((n) => n.notificationId !== id);
     await saveNotifications(updated);
+    deleteNotificationApi(id).catch(() => {});
   };
 
   const clearAllNotifications = async () => {

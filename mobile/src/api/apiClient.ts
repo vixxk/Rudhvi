@@ -356,6 +356,7 @@ export async function scheduleConsultationApi(payload: {
   topic?: string;
   scheduledDate: string;
   scheduledTimeSlot: string;
+  timezoneOffsetMinutes?: number;
 }): Promise<any> {
   return apiRequest('/consultations/schedule', {
     method: 'POST',

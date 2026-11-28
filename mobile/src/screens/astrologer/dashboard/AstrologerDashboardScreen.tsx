@@ -38,6 +38,7 @@ import {
   updateAstrologerProfileApi,
   uploadMediaFile,
   fetchAstrologerApplicationStatusApi,
+  fetchNotificationsApi,
 } from '../../../api/apiClient';
 
 import { useSSE } from '../../../utils/useSSE';
@@ -302,10 +303,18 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
   const checkUnreadNotifications = useCallback(async () => {
     try {
       const id = astrologerData?._id || astrologerName;
-      const [scopedNotifs, globalNotifs] = await Promise.all([
+      const [scopedNotifs, globalNotifs, remoteRes] = await Promise.all([
         AsyncStorage.getItem(`@rudhvi_astrologer_notifications_${id}`),
         AsyncStorage.getItem('@rudhvi_astrologer_notifications'),
+        fetchNotificationsApi(id).catch(() => null),
       ]);
+      const hasRemoteUnread =
+        Array.isArray(remoteRes?.data?.notifications) &&
+        remoteRes.data.notifications.some((n: any) => !n.isRead);
+      if (hasRemoteUnread) {
+        setHasUnreadNotifs(true);
+        return;
+      }
       const raw = scopedNotifs || globalNotifs;
       if (raw) {
         const list = JSON.parse(raw);
@@ -496,12 +505,70 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
     }
   };
 
+function getScheduledTimestampMs(item: any): number {
+  if (item?.scheduledDate) {
+    const [y, m, d] = String(item.scheduledDate).split('-').map(Number);
+    if (y && m && d) {
+      let hours = 0;
+      let mins = 0;
+      if (item.scheduledTimeSlot) {
+        const startPart = String(item.scheduledTimeSlot).split('-')[0].trim();
+        const match = startPart.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+        if (match) {
+          hours = parseInt(match[1], 10);
+          mins = parseInt(match[2], 10);
+          const meridiem = match[3].toUpperCase();
+          if (meridiem === 'PM' && hours < 12) hours += 12;
+          if (meridiem === 'AM' && hours === 12) hours = 0;
+        }
+      }
+      return new Date(y, m - 1, d, hours, mins, 0, 0).getTime();
+    }
+  }
+  if (item?.scheduledFor) {
+    const t = new Date(item.scheduledFor).getTime();
+    if (!Number.isNaN(t)) return t;
+  }
+  const fallback = new Date(item?.createdAt || 0).getTime();
+  return Number.isNaN(fallback) ? 0 : fallback;
+}
+
+function sortAstrologerSessions(list: any[]): any[] {
+  const isUpcoming = (s: any) =>
+    s?.status === 'scheduled' || s?.status === 'pending' || s?.status === 'active';
+
+  return [...list].sort((a, b) => {
+    const aUp = isUpcoming(a);
+    const bUp = isUpcoming(b);
+
+    // Upcoming schedules/sessions always remain at the top
+    if (aUp !== bUp) return aUp ? -1 : 1;
+
+    if (aUp && bUp) {
+      // Live active/pending requests first (newest first), then scheduled (soonest first)
+      const aSched = a?.status === 'scheduled';
+      const bSched = b?.status === 'scheduled';
+      if (aSched !== bSched) return aSched ? 1 : -1;
+
+      if (aSched && bSched) {
+        return getScheduledTimestampMs(a) - getScheduledTimestampMs(b);
+      }
+      return new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime();
+    }
+
+    // Past/completed sessions ordered by date (newest first)
+    const aTime = new Date(a?.endedAt || a?.updatedAt || a?.createdAt || 0).getTime();
+    const bTime = new Date(b?.endedAt || b?.updatedAt || b?.createdAt || 0).getTime();
+    return bTime - aTime;
+  });
+}
+
   const loadSessions = async (silent = false) => {
     try {
       if (!silent) setIsLoading(true);
       const res = await fetchAstrologerConsultationsApi(astrologerName);
       const list = Array.isArray(res?.data) ? res.data : [];
-      setSessions(list);
+      setSessions(sortAstrologerSessions(list));
       const reqCount = list.length;
       const compCount = list.filter((s: any) => s.status === 'completed').length;
       const totalEarn = list.reduce(
@@ -1514,11 +1581,18 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
                   </View>
                   <View style={[styles.consultationDetails, { marginLeft: scaleWidth(12) }]}>
                     <Text style={[styles.consultationTimeMode, { fontSize: scaleFont(14.5) }]} numberOfLines={1} ellipsizeMode="tail">
-                      {upcomingSession?.time || 'Live Now'} • {upcomingSession?.channel === 'video' ? 'Video Call' : upcomingSession?.channel === 'chat' ? 'Live Chat' : 'Audio Call'}
+                      {upcomingSession?.scheduledDate && upcomingSession?.scheduledTimeSlot
+                        ? `${upcomingSession.scheduledDate} ${upcomingSession.scheduledTimeSlot}`
+                        : (upcomingSession?.time || 'Live Now')} • {upcomingSession?.channel === 'video' ? 'Video Call' : upcomingSession?.channel === 'chat' ? 'Live Chat' : 'Audio Call'}
                     </Text>
                     <Text style={[styles.consultationClient, { fontSize: scaleFont(12), marginTop: scaleHeight(2) }]} numberOfLines={1} ellipsizeMode="tail">
                       Consultation with {upcomingSession?.userName}
                     </Text>
+                    {Boolean(upcomingSession?.topic && String(upcomingSession.topic).trim()) && (
+                      <Text style={{ fontSize: scaleFont(11.5), color: '#64748B', marginTop: scaleHeight(2) }} numberOfLines={1} ellipsizeMode="tail">
+                        Purpose: {String(upcomingSession.topic).trim()}
+                      </Text>
+                    )}
                   </View>
                   <Ionicons name="chevron-forward" size={scaleFont(18)} color="#800000" />
                 </TouchableOpacity>
@@ -1716,6 +1790,11 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
                               <Text style={{ fontSize: scaleFont(14.5), fontFamily: 'PlusJakartaSans_700Bold', color: '#1E293B' }} numberOfLines={1}>
                                 {item.userName}
                               </Text>
+                              {Boolean(item.topic && String(item.topic).trim()) && (
+                                <Text style={{ fontSize: scaleFont(11.5), color: '#475569', marginTop: scaleHeight(2) }} numberOfLines={2}>
+                                  Purpose: {String(item.topic).trim()}
+                                </Text>
+                              )}
                             </View>
                           </View>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: scaleWidth(6), flexShrink: 0 }}>
