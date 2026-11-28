@@ -5,6 +5,7 @@ import morgan from 'morgan';
 import mongoose from 'mongoose';
 import { env } from './config/env';
 import apiRouter from './routes/api.router';
+import { getHealth } from './controllers/health.controller';
 import { notFoundHandler } from './middlewares/notFound';
 import { errorHandler } from './middlewares/errorHandler';
 
@@ -39,6 +40,9 @@ if (env.NODE_ENV !== 'test') {
 // Body parsing with 50mb limit for media & document uploads
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
+
+// Root health route
+app.get('/', getHealth);
 
 // Mount API routes
 app.use(env.API_PREFIX, apiRouter);
