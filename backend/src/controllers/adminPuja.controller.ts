@@ -1273,6 +1273,11 @@ export async function getAdminAstrologers(req: Request, res: Response): Promise<
         maxHoursPerDay: acc.maxHoursPerDay || '',
         pricing: acc.pricing || { chatRate: 25, callRate: 35, videoRate: 50 },
         payoutUpiId: acc.payoutUpiId || acc.upiId || '',
+        walletBalance: Number(acc.walletBalance || 0),
+        totalEarnings: Number(acc.totalEarnings || 0),
+        completedConsultations: Number(acc.completedConsultations || 0),
+        isOnline: acc.isOnline !== false,
+        isBusy: Boolean(acc.isBusy),
         kycStatus: acc.kycStatus || 'Uploaded',
         bankDetail,
         applicationStatus: appStatus,
@@ -1548,26 +1553,36 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
 
       // Aggregate revenue
       const pujaBookings = await PujaBooking.find({}, 'totalAmount').lean();
-      const productOrders = await Order.find({}, 'totalAmount').lean();
+      const productOrders = await Order.find({}, 'totalAmount status').lean();
       const unlockedAiSessions = await AiChatSession.countDocuments({ isUnlocked: true });
+      const billedConsultations = await ConsultationSession.find(
+        { totalBilled: { $gt: 0 } },
+        'totalBilled'
+      ).lean();
 
       const pujaRev = pujaBookings.reduce((sum, b) => sum + (b.totalAmount || 0), 0);
       const prodRev = productOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+      const consultRev = billedConsultations.reduce((sum, c: any) => sum + (Number(c.totalBilled) || 0), 0);
       const aiRev = unlockedAiSessions * 19;
 
-      totalRevenue = pujaRev + prodRev + aiRev;
+      totalRevenue = pujaRev + prodRev + consultRev + aiRev;
+
+      const shippedCount = productOrders.filter((o: any) => o.status === 'shipped').length;
+      const processingCount = productOrders.filter((o: any) => o.status === 'confirmed' || o.status === 'pending').length;
+      (req as any)._computedShipments = { total: shippedCount + processingCount, shippedCount, processingCount };
     } catch {
-      bookingsCount = 18;
-      astrologersCount = 12;
-      pendingAstrologersCount = 3;
-      pendingPanditsCount = 1;
-      productsCount = 24;
-      ordersCount = 14;
-      usersCount = 168;
-      totalRevenue = 84600;
+      bookingsCount = 0;
+      astrologersCount = 0;
+      pendingAstrologersCount = 0;
+      pendingPanditsCount = 0;
+      productsCount = 0;
+      ordersCount = 0;
+      usersCount = 0;
+      totalRevenue = 0;
     }
 
-    const dailyTransactions = bookingsCount + ordersCount;
+    const shipmentsInfo = (req as any)._computedShipments || { total: 0, shippedCount: 0, processingCount: 0 };
+    const dailyTransactions = bookingsCount + ordersCount + consultationsCount;
     const formattedRevenue = totalRevenue >= 100000
       ? `₹${(totalRevenue / 100000).toFixed(2)}L`
       : `₹${totalRevenue.toLocaleString('en-IN')}`;
@@ -1579,17 +1594,17 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
       activeAstrologers: astrologersCount,
       physicalProducts: productsCount,
       dailyTransactions,
-      totalRevenue: totalRevenue > 0 ? totalRevenue : 84600,
+      totalRevenue,
       grossPaymentsToday: formattedRevenue,
-      grossPaymentsDelta: '↑ 14.2% vs. yesterday',
+      grossPaymentsDelta: 'Live platform revenue',
       paidOrdersBookings: dailyTransactions,
-      ordersBreakdown: `${ordersCount} products • ${bookingsCount} pujas`,
+      ordersBreakdown: `${ordersCount} orders • ${bookingsCount} pujas • ${consultationsCount} consultations`,
       kycReviewsAwaiting: pendingAstrologersCount + pendingPanditsCount,
       kycBreakdown: `${pendingAstrologersCount} astrologers • ${pendingPanditsCount} pandits`,
-      activeShipments: '12',
-      activeShipmentsBreakdown: '8 shipped • 4 out for delivery',
+      activeShipments: String(shipmentsInfo.total),
+      activeShipmentsBreakdown: `${shipmentsInfo.shippedCount} shipped • ${shipmentsInfo.processingCount} processing`,
       weeklyRevenue: formattedRevenue,
-      weeklyGrowth: '↑ 18.4%',
+      weeklyGrowth: 'Live',
       consultationsCount,
       systemHealth: 'Optimal',
     };
@@ -1635,6 +1650,30 @@ export async function getDailyTransactions(req: Request, res: Response) {
     }
 
     const unified: any[] = [];
+
+    // Resolve human names for wallet transactions
+    const userMap = new Map<string, { name: string; phone: string }>();
+    const astroMap = new Map<string, { name: string; phone: string }>();
+    if (isConnected) {
+      try {
+        const [allUsers, allAstros] = await Promise.all([
+          UserProfile.find({}, 'userId fullName mobileNumber').lean(),
+          AstrologerAccount.find({}, 'name displayName phone email').lean(),
+        ]);
+        for (const u of allUsers) {
+          userMap.set(String(u.userId || u._id), {
+            name: u.fullName || 'Devotee',
+            phone: u.mobileNumber || '',
+          });
+        }
+        for (const a of allAstros) {
+          astroMap.set(String(a._id), {
+            name: a.displayName || a.name || 'Astrologer',
+            phone: a.phone || a.email || '',
+          });
+        }
+      } catch {}
+    }
 
     for (const o of orders) {
       const itemsCount = Array.isArray(o.items)
@@ -1683,17 +1722,21 @@ export async function getDailyTransactions(req: Request, res: Response) {
     }
 
     for (const w of walletTxns) {
+      const ownerUser = userMap.get(String(w.userId || ''));
+      const ownerAstro = astroMap.get(String(w.userId || ''));
+      const resolvedOwnerName = ownerUser?.name || ownerAstro?.name || w.userId || 'User';
+      const resolvedOwnerContact = ownerUser?.phone || ownerAstro?.phone || w.userId || '';
       unified.push({
         id: w.transactionId || String(w._id || ''),
         referenceId: w.transactionId || String(w._id || ''),
         category: 'Wallet',
         title: w.title || (w.type === 'credit' ? 'Wallet Recharge' : 'Wallet Debit'),
         subtitle: w.description || w.category || w.type,
-        customerName: w.userId || 'User',
-        customerContact: w.userId || '',
+        customerName: resolvedOwnerName,
+        customerContact: resolvedOwnerContact,
         amount: Number(w.amount) || 0,
         paymentMethod: w.paymentMethod || 'Wallet',
-        status: 'Successful',
+        status: w.status === 'failed' ? 'Failed' : w.status === 'pending' ? 'Pending' : 'Successful',
         createdAt: w.createdAt ? new Date(w.createdAt).toISOString() : new Date().toISOString(),
       });
     }

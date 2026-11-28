@@ -15,7 +15,7 @@ const { IncomingCallModule } = NativeModules as {
 };
 
 export interface PendingCallAction {
-  action: 'accept' | 'decline' | 'open';
+  action: 'accept' | 'decline' | 'open' | 'timeout' | 'show' | 'cancel';
   callId: string;
   sessionId?: string;
   callerId?: string;
@@ -26,6 +26,35 @@ export interface PendingCallAction {
   agoraAppId?: string;
   agoraToken?: string;
   agoraChannel?: string;
+  agoraUid?: number;
+  payload?: string;
+}
+
+function normalizeActionPayload(raw: any): PendingCallAction | null {
+  if (!raw || typeof raw !== 'object') return null;
+  let parsed: Record<string, any> = {};
+  if (typeof raw.payload === 'string') {
+    try {
+      parsed = JSON.parse(raw.payload);
+    } catch {}
+  }
+  const merged = { ...parsed, ...raw };
+  const callId = String(merged.callId || merged.sessionId || '');
+  if (!callId && merged.action !== 'cancel') return null;
+  return {
+    action: merged.action || 'open',
+    callId,
+    sessionId: merged.sessionId ? String(merged.sessionId) : callId,
+    callerId: merged.callerId ? String(merged.callerId) : undefined,
+    callerName: merged.callerName ? String(merged.callerName) : undefined,
+    callerPhoto: merged.callerPhoto ? String(merged.callerPhoto) : undefined,
+    callType: merged.callType === 'video' ? 'video' : 'audio',
+    ratePerMin: merged.ratePerMin ? Number(merged.ratePerMin) : undefined,
+    agoraAppId: merged.agoraAppId ? String(merged.agoraAppId) : undefined,
+    agoraToken: merged.agoraToken ? String(merged.agoraToken) : undefined,
+    agoraChannel: merged.agoraChannel ? String(merged.agoraChannel) : undefined,
+    agoraUid: merged.agoraUid ? Number(merged.agoraUid) : undefined,
+  };
 }
 
 const emitter =
@@ -69,7 +98,8 @@ export const incomingCallNative = {
       return null;
     }
     try {
-      return await IncomingCallModule.getPendingCallAction();
+      const res = await IncomingCallModule.getPendingCallAction();
+      return normalizeActionPayload(res);
     } catch {
       return null;
     }
@@ -109,7 +139,10 @@ export const incomingCallNative = {
     if (!emitter || typeof callback !== 'function') {
       return () => {};
     }
-    const sub = emitter.addListener('IncomingCallAction', callback);
+    const sub = emitter.addListener('IncomingCallAction', (raw) => {
+      const normalized = normalizeActionPayload(raw);
+      if (normalized) callback(normalized);
+    });
     return () => sub.remove();
   },
 };

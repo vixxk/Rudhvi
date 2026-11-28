@@ -13,6 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useResponsive } from '../../theme/useResponsive';
 import { typography } from '../../theme/typography';
+import { colors } from '../../theme/colors';
 import {
   acceptCallApi,
   getCallSessionApi,
@@ -20,7 +21,9 @@ import {
   rejectCallApi,
 } from '../../api/apiClient';
 import { dismissNativeIncomingCall } from '../../utils/callNotifications';
+import { resolveAstrologerAvatar } from '../../utils/astrologerImageUtils';
 import incomingCallNative from '../../utils/incomingCall';
+import SunLogo from '../user/UserDashboard/components/SunLogo';
 
 interface IncomingCallOverlayProps {
   visible: boolean;
@@ -236,96 +239,134 @@ export default function IncomingCallOverlay({
     }
   };
 
+  const resolvedPhoto =
+    call.callerPhoto && !call.callerPhoto.includes('verified_acharya') && !call.callerPhoto.includes('mentor_hero')
+      ? resolveAstrologerAvatar(call.callerPhoto, call.callerName || 'Devotee')
+      : null;
+
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent>
-      <View style={styles.container}>
-        <StatusBar barStyle="light-content" />
-        <View style={[styles.badge, { paddingHorizontal: scaleWidth(14), paddingVertical: scaleHeight(6), marginTop: scaleHeight(48) }]}>
-          <Ionicons name={isVideo ? 'videocam' : 'call'} size={scaleFont(14)} color="#D99426" />
-          <Text style={[styles.badgeText, { fontSize: scaleFont(11) }]}>{strings.sacredCall}</Text>
-        </View>
-
-        <View style={styles.centerBlock}>
-          <Animated.View
-            style={[
-              styles.pulseRing,
-              {
-                width: scaleWidth(148),
-                height: scaleWidth(148),
-                borderRadius: scaleWidth(74),
-                transform: [{ scale: pulseAnim }],
-              },
-            ]}
-          />
-          <View
-            style={[
-              styles.avatarCircle,
-              {
-                width: scaleWidth(122),
-                height: scaleWidth(122),
-                borderRadius: scaleWidth(61),
-              },
-            ]}
-          >
-            {call.callerPhoto ? (
-              <Image source={{ uri: call.callerPhoto }} style={styles.avatarImage} />
-            ) : (
-              <Ionicons name="person" size={scaleFont(52)} color="#D99426" />
-            )}
+    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent>
+      <View style={styles.floatingBackdrop} pointerEvents="box-none">
+        <View
+          style={[
+            styles.floatingCard,
+            {
+              marginTop: scaleHeight(42),
+              marginHorizontal: scaleWidth(14),
+              borderRadius: scaleWidth(20),
+              padding: scaleWidth(16),
+            },
+          ]}
+        >
+          {/* Top Brand + Channel Strip */}
+          <View style={styles.topStrip}>
+            <View style={styles.brandChip}>
+              <SunLogo size={scaleFont(16)} color={colors.gold} />
+              <Text style={[styles.badgeText, { fontSize: scaleFont(10.5), marginLeft: scaleWidth(6) }]}>
+                {strings.sacredCall}
+              </Text>
+            </View>
+            <View style={[styles.typeBadge, { paddingHorizontal: scaleWidth(10), paddingVertical: scaleHeight(4) }]}>
+              <Ionicons name={isVideo ? 'videocam' : 'call'} size={scaleFont(12)} color="#4ADE80" />
+              <Text style={[styles.typeBadgeText, { fontSize: scaleFont(11) }]}>
+                {isVideo ? 'Video' : 'Audio'}
+              </Text>
+            </View>
           </View>
 
-          <Text style={[styles.callerName, { fontSize: scaleFont(26), marginTop: scaleHeight(24) }]}>
-            {call.callerName || 'Devotee'}
-          </Text>
-          <Text style={[styles.callSubtitle, { fontSize: scaleFont(15), marginTop: scaleHeight(8) }]}>
-            {isVideo ? strings.incomingVideo : strings.incomingAudio}
-          </Text>
-          <View style={[styles.ratePill, { marginTop: scaleHeight(14), paddingHorizontal: scaleWidth(16), paddingVertical: scaleHeight(6) }]}>
-            <Text style={[styles.rateText, { fontSize: scaleFont(14) }]}>
-              ₹{call.ratePerMin || 35}{strings.perMin}
-            </Text>
-          </View>
-        </View>
+          {/* Caller Avatar & Details */}
+          <View style={[styles.callerRow, { marginVertical: scaleHeight(14) }]}>
+            <View style={styles.avatarWrap}>
+              <Animated.View
+                style={[
+                  styles.pulseRing,
+                  {
+                    width: scaleWidth(72),
+                    height: scaleWidth(72),
+                    borderRadius: scaleWidth(36),
+                    transform: [{ scale: pulseAnim }],
+                  },
+                ]}
+              />
+              <View
+                style={[
+                  styles.avatarCircle,
+                  {
+                    width: scaleWidth(62),
+                    height: scaleWidth(62),
+                    borderRadius: scaleWidth(31),
+                  },
+                ]}
+              >
+                {resolvedPhoto ? (
+                  <Image source={resolvedPhoto} style={styles.avatarImage} resizeMode="cover" />
+                ) : (
+                  <Text style={[styles.avatarFallbackText, { fontSize: scaleFont(22) }]}>
+                    {(call.callerName || 'D').trim().charAt(0).toUpperCase()}
+                  </Text>
+                )}
+              </View>
+            </View>
 
-        <View style={[styles.actionsRow, { paddingBottom: scaleHeight(54), paddingHorizontal: scaleWidth(36) }]}>
-          <View style={styles.actionCol}>
+            <View style={[styles.callerTextCol, { marginLeft: scaleWidth(14) }]}>
+              <Text style={[styles.callerName, { fontSize: scaleFont(19) }]} numberOfLines={1}>
+                {call.callerName || 'Devotee'}
+              </Text>
+              <Text style={[styles.callSubtitle, { fontSize: scaleFont(12.5), marginTop: scaleHeight(3) }]} numberOfLines={1}>
+                {isVideo ? strings.incomingVideo : strings.incomingAudio}
+              </Text>
+            </View>
+          </View>
+
+          {/* Accept / Decline Pill Actions */}
+          <View style={styles.actionsRow}>
             <TouchableOpacity
               style={[
-                styles.actionBtn,
+                styles.actionPill,
                 styles.declineBtn,
-                { width: scaleWidth(68), height: scaleWidth(68), borderRadius: scaleWidth(34) },
+                { height: scaleHeight(46), borderRadius: scaleWidth(13), marginRight: scaleWidth(8) },
               ]}
               onPress={handleDecline}
               disabled={isBusyAction}
               activeOpacity={0.85}
             >
-              <Ionicons name="call" size={scaleFont(28)} color="#FFFFFF" style={{ transform: [{ rotate: '135deg' }] }} />
+              <Ionicons
+                name="call"
+                size={scaleFont(17)}
+                color="#FFFFFF"
+                style={{ transform: [{ rotate: '135deg' }], marginRight: scaleWidth(6) }}
+              />
+              <Text style={[styles.actionLabel, { fontSize: scaleFont(14) }]}>
+                {strings.decline}
+              </Text>
             </TouchableOpacity>
-            <Text style={[styles.actionLabel, { fontSize: scaleFont(13), marginTop: scaleHeight(10) }]}>
-              {strings.decline}
-            </Text>
-          </View>
 
-          <View style={styles.actionCol}>
             <TouchableOpacity
               style={[
-                styles.actionBtn,
+                styles.actionPill,
                 styles.acceptBtn,
-                { width: scaleWidth(68), height: scaleWidth(68), borderRadius: scaleWidth(34) },
+                { height: scaleHeight(46), borderRadius: scaleWidth(13), marginLeft: scaleWidth(8) },
               ]}
               onPress={handleAccept}
               disabled={isBusyAction}
               activeOpacity={0.85}
             >
               {isBusyAction ? (
-                <ActivityIndicator color="#FFFFFF" />
+                <ActivityIndicator color="#FFFFFF" size="small" />
               ) : (
-                <Ionicons name={isVideo ? 'videocam' : 'call'} size={scaleFont(28)} color="#FFFFFF" />
+                <>
+                  <Ionicons
+                    name={isVideo ? 'videocam' : 'call'}
+                    size={scaleFont(17)}
+                    color="#FFFFFF"
+                    style={{ marginRight: scaleWidth(6) }}
+                  />
+                  <Text style={[styles.actionLabel, { fontSize: scaleFont(14) }]}>
+                    {strings.accept}
+                  </Text>
+                </>
               )}
             </TouchableOpacity>
-            <Text style={[styles.actionLabel, { fontSize: scaleFont(13), marginTop: scaleHeight(10) }]}>
-              {isBusyAction ? strings.connecting : strings.accept}
-            </Text>
           </View>
         </View>
       </View>
@@ -334,40 +375,65 @@ export default function IncomingCallOverlay({
 }
 
 const styles = StyleSheet.create({
-  container: {
+  floatingBackdrop: {
     flex: 1,
-    backgroundColor: '#240404',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    justifyContent: 'flex-start',
+    backgroundColor: 'rgba(10, 4, 5, 0.25)',
   },
-  badge: {
+  floatingCard: {
+    backgroundColor: '#250609',
+    borderWidth: 1.5,
+    borderColor: '#D99426',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.45,
+    shadowRadius: 18,
+    elevation: 18,
+  },
+  topStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(217, 148, 38, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(217, 148, 38, 0.35)',
-    borderRadius: 999,
+    justifyContent: 'space-between',
+  },
+  brandChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   badgeText: {
-    color: '#D99426',
+    color: '#F3C669',
     fontFamily: typography.sansBold,
-    letterSpacing: 1,
+    letterSpacing: 0.8,
   },
-  centerBlock: {
+  typeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.35)',
+  },
+  typeBadgeText: {
+    color: '#4ADE80',
+    fontFamily: typography.sansBold,
+  },
+  callerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  avatarWrap: {
     alignItems: 'center',
     justifyContent: 'center',
   },
   pulseRing: {
     position: 'absolute',
-    top: -13,
     borderWidth: 2,
-    borderColor: 'rgba(217, 148, 38, 0.35)',
-    backgroundColor: 'rgba(128, 0, 0, 0.28)',
+    borderColor: 'rgba(217, 148, 38, 0.4)',
+    backgroundColor: 'rgba(128, 0, 0, 0.25)',
   },
   avatarCircle: {
-    backgroundColor: '#430A0A',
-    borderWidth: 3,
+    backgroundColor: '#4A0D12',
+    borderWidth: 2,
     borderColor: '#D99426',
     alignItems: 'center',
     justifyContent: 'center',
@@ -377,52 +443,40 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  avatarFallbackText: {
+    color: '#F3C669',
+    fontFamily: typography.serifBold,
+  },
+  callerTextCol: {
+    flex: 1,
+  },
   callerName: {
     color: '#FCFAF7',
     fontFamily: typography.serifBold,
-    textAlign: 'center',
   },
   callSubtitle: {
-    color: '#F3DEC0',
+    color: '#E7D4CC',
     fontFamily: typography.sansRegular,
-    textAlign: 'center',
-  },
-  ratePill: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(217, 148, 38, 0.4)',
-  },
-  rateText: {
-    color: '#F5C45E',
-    fontFamily: typography.sansBold,
   },
   actionsRow: {
-    width: '100%',
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'center',
   },
-  actionCol: {
-    alignItems: 'center',
-  },
-  actionBtn: {
+  actionPill: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 8,
   },
   declineBtn: {
-    backgroundColor: '#C62828',
+    backgroundColor: '#DC2626',
   },
   acceptBtn: {
-    backgroundColor: '#2E7D32',
+    backgroundColor: '#15803D',
   },
   actionLabel: {
-    color: '#FCFAF7',
-    fontFamily: typography.sansSemiBold,
+    color: '#FFFFFF',
+    fontFamily: typography.sansBold,
   },
 });

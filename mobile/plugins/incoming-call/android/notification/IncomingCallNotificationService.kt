@@ -31,29 +31,39 @@ class IncomingCallNotificationService : INotificationServiceExtension {
         } catch (e: Exception) {
             return // Let OneSignal display normally.
         }
-        if (type != "incoming_call" && type != "call_cancelled") return
+        val isIncoming = type == "incoming_call"
+        val isCancel = type == "call_cancelled" || type == "call_ended" || type == "call_rejected" || type == "call_auto_ended"
+        if (!isIncoming && !isCancel) return
 
         // We own these notifications from here on.
         event.preventDefault()
 
         try {
-            when (type) {
-                "incoming_call" -> {
-                    if (IncomingCallNotifications.appInForeground) {
-                        // The in-app popup + JS ringtone handle the foreground case.
-                        return
-                    }
-                    val data = event.notification.additionalData ?: return
+            val data = event.notification.additionalData
+            when {
+                isIncoming -> {
+                    if (data == null) return
                     val payload = JSONObject()
                     for (key in INCOMING_CALL_KEYS) {
-                        if (data.has(key)) payload.put(key, data.optString(key))
+                        if (data.has(key) && !data.isNull(key)) {
+                            payload.put(key, data.opt(key))
+                        }
+                    }
+                    if (!payload.has("callId") && payload.has("sessionId")) {
+                        payload.put("callId", payload.optString("sessionId"))
                     }
                     if (!payload.has("callId")) return
+                    if (IncomingCallNotifications.appInForeground) {
+                        IncomingCallNotifications.emitActionToJs?.invoke("show", payload.toString())
+                        return
+                    }
                     IncomingCallNotifications.showIncomingCall(event.context, payload)
                 }
-                "call_cancelled" -> {
-                    // Stop ringing and dismiss the full-screen card/popup quietly
+                isCancel -> {
                     IncomingCallNotifications.stopIncomingCall(event.context)
+                    if (IncomingCallNotifications.appInForeground && data != null) {
+                        IncomingCallNotifications.emitActionToJs?.invoke("cancel", data.toString())
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -63,9 +73,9 @@ class IncomingCallNotificationService : INotificationServiceExtension {
 
     private companion object {
         val INCOMING_CALL_KEYS = arrayOf(
-            "callId", "roomId", "callerId", "callerName", "avatarIndex", "gender",
-            "callerPhoto", "callType", "customRingtoneUrl",
-            "agoraAppId", "agoraToken", "agoraChannel"
+            "callId", "sessionId", "roomId", "callerId", "callerName", "avatarIndex", "gender",
+            "callerPhoto", "callType", "ratePerMin", "customRingtoneUrl",
+            "agoraAppId", "agoraToken", "agoraChannel", "agoraUid", "rejectUrl", "baseUrl"
         )
     }
 }

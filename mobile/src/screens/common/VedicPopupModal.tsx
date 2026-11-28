@@ -212,11 +212,16 @@ export default function VedicPopupModal({
                       {
                         height: scaleHeight(46),
                         borderRadius: 12,
-                        paddingHorizontal: scaleWidth(14),
+                        paddingHorizontal: scaleWidth(10),
                       },
                     ]}
                   >
-                    <Text style={[styles.cancelBtnText, { fontSize: scaleFont(13.5) }]}>
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.85}
+                      style={[styles.cancelBtnText, { fontSize: scaleFont(13) }]}
+                    >
                       {cancelText}
                     </Text>
                   </TouchableOpacity>
@@ -230,11 +235,16 @@ export default function VedicPopupModal({
                     {
                       height: scaleHeight(46),
                       borderRadius: 12,
-                      paddingHorizontal: scaleWidth(18),
+                      paddingHorizontal: scaleWidth(14),
                     },
                   ]}
                 >
-                  <Text style={[styles.confirmBtnText, { fontSize: scaleFont(14) }]}>
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}
+                    style={[styles.confirmBtnText, { fontSize: scaleFont(14) }]}
+                  >
                     {confirmText}
                   </Text>
                 </TouchableOpacity>
@@ -338,7 +348,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   cancelBtn: {
-    flex: 1,
+    flex: 0.78,
     backgroundColor: '#F4EFEA',
     borderWidth: 1,
     borderColor: 'rgba(28, 20, 16, 0.12)',
@@ -352,7 +362,7 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   confirmBtn: {
-    flex: 1.25,
+    flex: 1.5,
     backgroundColor: colors.primary,
     flexDirection: 'row',
     justifyContent: 'center',

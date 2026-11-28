@@ -35,6 +35,8 @@ import {
   updateAstrologerAvailabilityApi,
   fetchAstrologerConsultationsApi,
   respondToConsultationApi,
+  acceptCallApi,
+  rejectCallApi,
   updateAstrologerProfileApi,
   uploadMediaFile,
   fetchAstrologerApplicationStatusApi,
@@ -51,6 +53,7 @@ interface AstrologerDashboardScreenProps {
   onNavigateSettings?: () => void;
   onNavigateAudioCall?: (session?: any) => void;
   onNavigateVideoCall?: (session?: any) => void;
+  onJoinLiveCall?: (session: any) => void;
   onNavigateSupport?: () => void;
   onNavigateApplyNew?: () => void;
   onLogout?: () => void;
@@ -68,6 +71,7 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
   onNavigateSettings,
   onNavigateAudioCall,
   onNavigateVideoCall,
+  onJoinLiveCall,
   onNavigateSupport,
   onNavigateApplyNew,
   onLogout,
@@ -581,8 +585,8 @@ function sortAstrologerSessions(list: any[]): any[] {
         earnings: totalEarn || Number(astrologerData?.totalEarnings) || Number(astrologerData?.walletBalance) || 0,
       });
 
-      // Detect incoming pending request
-      const pending = list.find((s: any) => s.status === 'pending');
+      // Detect incoming pending chat request (audio/video live calls are handled via floating IncomingCallOverlay)
+      const pending = list.find((s: any) => s.status === 'pending' && s.channel === 'chat');
       if (pending) {
         setIncomingRequest(pending);
       } else {
@@ -1498,20 +1502,51 @@ function sortAstrologerSessions(list: any[]): any[] {
                       Incoming Consultation Request
                     </Text>
                   </View>
-                  <Text style={{ fontSize: scaleFont(15.5), fontWeight: '700', color: '#1E293B' }}>
-                    {incomingRequest.userName || 'Devotee'}
-                  </Text>
-                  <Text style={{ fontSize: scaleFont(12.5), color: '#64748B', marginTop: scaleHeight(2) }}>
-                    Topic: {incomingRequest.topic || 'Vedic Guidance'} • {incomingRequest.channel === 'video' ? 'Video' : incomingRequest.channel === 'chat' ? 'Chat' : 'Audio'} (₹{incomingRequest.ratePerMin || 25}/min)
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: scaleWidth(10), marginBottom: scaleHeight(4) }}>
+                    {incomingRequest.userAvatar ? (
+                      <Image
+                        source={{ uri: incomingRequest.userAvatar }}
+                        style={{ width: scaleWidth(38), height: scaleWidth(38), borderRadius: scaleWidth(19), borderWidth: 1, borderColor: '#D4AF37' }}
+                      />
+                    ) : (
+                      <View
+                        style={{
+                          width: scaleWidth(38),
+                          height: scaleWidth(38),
+                          borderRadius: scaleWidth(19),
+                          backgroundColor: '#FEF3C7',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Ionicons name="person" size={scaleFont(18)} color="#B45309" />
+                      </View>
+                    )}
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: scaleFont(15.5), fontWeight: '700', color: '#1E293B' }}>
+                        {incomingRequest.userName || 'Devotee'}
+                      </Text>
+                      <Text style={{ fontSize: scaleFont(12.5), color: '#64748B', marginTop: scaleHeight(2) }}>
+                        Topic: {incomingRequest.topic || 'Vedic Guidance'} • {incomingRequest.channel === 'video' ? 'Video' : incomingRequest.channel === 'chat' ? 'Chat' : 'Audio'}
+                      </Text>
+                    </View>
+                  </View>
                   <View style={{ flexDirection: 'row', gap: scaleWidth(10), marginTop: scaleHeight(10) }}>
                     <TouchableOpacity
                       style={{ flex: 1, paddingVertical: scaleHeight(8), borderRadius: scaleWidth(8), backgroundColor: '#2E7D32', alignItems: 'center' }}
                       onPress={async () => {
-                        await respondToConsultationApi(incomingRequest.consultationId, { decision: 'accepted' });
-                        const targetId = incomingRequest.consultationId;
-                        const targetUser = incomingRequest.userName;
+                        const targetReq = incomingRequest;
+                        const targetId = targetReq.consultationId;
+                        const targetUser = targetReq.userName;
                         setIncomingRequest(null);
+                        if (targetReq.channel === 'audio' || targetReq.channel === 'video') {
+                          if (onJoinLiveCall) {
+                            onJoinLiveCall(targetReq);
+                          }
+                          loadSessions(true);
+                          return;
+                        }
+                        await respondToConsultationApi(targetId, { decision: 'accepted' });
                         loadSessions();
                         if (onNavigateConsultationChat) {
                           onNavigateConsultationChat(targetId, targetUser);
@@ -1523,8 +1558,13 @@ function sortAstrologerSessions(list: any[]): any[] {
                     <TouchableOpacity
                       style={{ flex: 1, paddingVertical: scaleHeight(8), borderRadius: scaleWidth(8), borderWidth: 1, borderColor: '#C62828', alignItems: 'center' }}
                       onPress={async () => {
-                        await respondToConsultationApi(incomingRequest.consultationId, { decision: 'rejected' });
+                        const targetReq = incomingRequest;
                         setIncomingRequest(null);
+                        if (targetReq.channel === 'audio' || targetReq.channel === 'video') {
+                          await rejectCallApi({ sessionId: targetReq.consultationId, reason: 'Declined by astrologer' }).catch(() => {});
+                        } else {
+                          await respondToConsultationApi(targetReq.consultationId, { decision: 'rejected' });
+                        }
                         loadSessions();
                       }}
                     >
@@ -1551,7 +1591,9 @@ function sortAstrologerSessions(list: any[]): any[] {
                     { padding: scaleWidth(14), borderRadius: scaleWidth(10), marginBottom: scaleHeight(20) },
                   ]}
                   onPress={() => {
-                    if (upcomingSession.channel === 'video' && onNavigateVideoCall) {
+                    if ((upcomingSession.channel === 'video' || upcomingSession.channel === 'audio') && onJoinLiveCall) {
+                      onJoinLiveCall(upcomingSession);
+                    } else if (upcomingSession.channel === 'video' && onNavigateVideoCall) {
                       onNavigateVideoCall(upcomingSession);
                     } else if (upcomingSession.channel === 'audio' && onNavigateAudioCall) {
                       onNavigateAudioCall(upcomingSession);
@@ -1768,24 +1810,38 @@ function sortAstrologerSessions(list: any[]): any[] {
                       >
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: scaleWidth(8) }}>
-                            <View
-                              style={[
-                                styles.actionIconCircle,
-                                { width: scaleWidth(36), height: scaleWidth(36), borderRadius: scaleWidth(18), marginRight: scaleWidth(10) },
-                              ]}
-                            >
-                              <Ionicons
-                                name={
-                                  item.channel === 'video'
-                                    ? 'videocam'
-                                    : item.channel === 'chat'
-                                    ? 'chatbubbles'
-                                    : 'call'
-                                }
-                                size={scaleFont(17)}
-                                color="#800000"
+                            {item.userAvatar ? (
+                              <Image
+                                source={{ uri: item.userAvatar }}
+                                style={{
+                                  width: scaleWidth(38),
+                                  height: scaleWidth(38),
+                                  borderRadius: scaleWidth(19),
+                                  marginRight: scaleWidth(10),
+                                  borderWidth: 1,
+                                  borderColor: '#D4AF37',
+                                }}
                               />
-                            </View>
+                            ) : (
+                              <View
+                                style={[
+                                  styles.actionIconCircle,
+                                  { width: scaleWidth(36), height: scaleWidth(36), borderRadius: scaleWidth(18), marginRight: scaleWidth(10) },
+                                ]}
+                              >
+                                <Ionicons
+                                  name={
+                                    item.channel === 'video'
+                                      ? 'videocam'
+                                      : item.channel === 'chat'
+                                      ? 'chatbubbles'
+                                      : 'call'
+                                  }
+                                  size={scaleFont(17)}
+                                  color="#800000"
+                                />
+                              </View>
+                            )}
                             <View style={{ flex: 1 }}>
                               <Text style={{ fontSize: scaleFont(14.5), fontFamily: 'PlusJakartaSans_700Bold', color: '#1E293B' }} numberOfLines={1}>
                                 {item.userName}
@@ -1880,13 +1936,16 @@ function sortAstrologerSessions(list: any[]): any[] {
                                   },
                                 ]}
                                 onPress={async () => {
+                                  if (item.channel === 'audio' || item.channel === 'video') {
+                                    if (onJoinLiveCall) {
+                                      onJoinLiveCall(item);
+                                    }
+                                    loadSessions(true);
+                                    return;
+                                  }
                                   await respondToConsultationApi(item.consultationId, { decision: 'accepted' });
                                   loadSessions();
-                                  if (item.channel === 'video' && onNavigateVideoCall) {
-                                    onNavigateVideoCall(item);
-                                  } else if (item.channel === 'audio' && onNavigateAudioCall) {
-                                    onNavigateAudioCall(item);
-                                  } else if (onNavigateConsultationChat) {
+                                  if (onNavigateConsultationChat) {
                                     onNavigateConsultationChat(item.consultationId, item.userName);
                                   }
                                 }}
@@ -1906,16 +1965,20 @@ function sortAstrologerSessions(list: any[]): any[] {
                                   },
                                 ]}
                                 onPress={async () => {
-                                  await respondToConsultationApi(item.consultationId, { decision: 'rejected' });
+                                  if (item.channel === 'audio' || item.channel === 'video') {
+                                    await rejectCallApi({ sessionId: item.consultationId, reason: 'Declined by astrologer' }).catch(() => {});
+                                  } else {
+                                    await respondToConsultationApi(item.consultationId, { decision: 'rejected' });
+                                  }
                                   loadSessions();
                                 }}
                               >
                                 <Text style={{ fontSize: scaleFont(12), fontWeight: '700', color: '#DC2626' }}>Decline</Text>
                               </TouchableOpacity>
                             </View>
-                          ) : item.status === 'completed' ? (
-                            <Text style={{ fontSize: scaleFont(12.5), fontWeight: '700', color: '#15803D', flexShrink: 0 }}>
-                              Earned ₹{Number(item.totalBilled || 0).toLocaleString('en-IN')}
+                          ) : item.status === 'completed' || item.status === 'cancelled' || item.status === 'rejected' ? (
+                            <Text style={{ fontSize: scaleFont(12.5), fontWeight: '700', color: item.status === 'completed' ? '#15803D' : '#DC2626', flexShrink: 0, textTransform: 'capitalize' }}>
+                              {item.status === 'completed' ? `Completed (${item.totalMinutes ?? 0}m)` : item.status}
                             </Text>
                           ) : (
                             <TouchableOpacity
@@ -1929,7 +1992,9 @@ function sortAstrologerSessions(list: any[]): any[] {
                                 },
                               ]}
                               onPress={() => {
-                                if (item.channel === 'video' && onNavigateVideoCall) {
+                                if ((item.channel === 'video' || item.channel === 'audio') && onJoinLiveCall) {
+                                  onJoinLiveCall(item);
+                                } else if (item.channel === 'video' && onNavigateVideoCall) {
                                   onNavigateVideoCall(item);
                                 } else if (item.channel === 'audio' && onNavigateAudioCall) {
                                   onNavigateAudioCall(item);

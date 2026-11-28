@@ -107,32 +107,29 @@ export const sseService = {
   },
 
   notifyUser: async (userId: string, extraPayload?: any) => {
-    const key = userId.toString();
-    const keyLower = key.toLowerCase();
-    const isAstro =
-      keyLower.includes('astro') ||
-      keyLower.includes('acharya') ||
-      keyLower.includes('partner') ||
-      Boolean(key.match(/^[0-9a-fA-F]{24}$/)) ||
-      extraPayload?.senderRole === 'user';
+    const key = (userId || '').toString().trim();
+    const targetSet = new Set<string>();
+    if (key) targetSet.add(key.toLowerCase());
+    if (Array.isArray(extraPayload?.targetIds)) {
+      for (const tid of extraPayload.targetIds) {
+        if (tid) targetSet.add(String(tid).trim().toLowerCase());
+      }
+    }
 
-    // Notify targeted client and all astrologer sessions if key matches astrologer
+    if (targetSet.size === 0) return;
+
+    const cleanExtra = { ...extraPayload };
+    delete cleanExtra.targetIds;
+
+    // Notify only connected clients matching the exact intended user/astrologer IDs
     for (const [clientUserId, clientSet] of clients) {
-      const clientLower = clientUserId.toLowerCase();
-      const match =
-        clientLower === keyLower ||
-        (isAstro &&
-          (clientLower.includes('astro') ||
-            clientLower.includes('acharya') ||
-            clientLower.includes('partner') ||
-            Boolean(clientUserId.match(/^[0-9a-fA-F]{24}$/))));
-
-      if (match && clientSet.size > 0) {
+      const clientLower = clientUserId.trim().toLowerCase();
+      if (targetSet.has(clientLower) && clientSet.size > 0) {
         try {
           const unreadData = await buildUnreadData(clientUserId);
           const payload = {
             ...unreadData,
-            ...extraPayload,
+            ...cleanExtra,
             timestamp: new Date().toISOString(),
           };
           const dataStr = JSON.stringify(payload);

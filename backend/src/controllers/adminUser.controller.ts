@@ -2,7 +2,10 @@ import { Request, Response } from 'express';
 import { UserProfile } from '../models/userProfile.model';
 import { Order } from '../models/order.model';
 import { PujaBooking } from '../models/pujaBooking.model';
+import { ConsultationSession } from '../models/consultationChat.model';
 import { WalletTransaction } from '../models/walletTransaction.model';
+import Notification from '../models/notification.model';
+import sseService from '../services/sseService';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 
 export async function getAdminUsers(req: Request, res: Response): Promise<void> {
@@ -48,16 +51,20 @@ export async function getAdminUsers(req: Request, res: Response): Promise<void> 
           }
         } catch {}
 
-        // Mock additional spent/orders if newly created or zero
-        if (orderCount === 0 && pujaCount === 0) {
-          orderCount = (idx % 3) + 1;
-          pujaCount = (idx % 2);
-          totalSpent = (orderCount * 799) + (pujaCount * 1199);
-        }
+        let consultationCount = 0;
+        try {
+          const consultations = await ConsultationSession.find({ userId: uId }).lean();
+          consultationCount = consultations.length;
+          totalSpent += consultations.reduce((sum, c: any) => sum + (Number(c.totalBilled) || 0), 0);
+          if (consultations.length > 0 && (consultations[0] as any).updatedAt) {
+            const cDate = new Date((consultations[0] as any).updatedAt);
+            if (cDate > lastActivityDate) lastActivityDate = cDate;
+          }
+        } catch {}
 
         const now = Date.now();
-        const diffMs = now - new Date(lastActivityDate).getTime();
-        const isOnline = diffMs < 15 * 60 * 1000 || idx === 0 || idx === 3;
+        const diffMs = Math.max(0, now - new Date(lastActivityDate).getTime());
+        const isOnline = diffMs < 15 * 60 * 1000;
         const lastOnlineLabel = isOnline
           ? 'Online now'
           : diffMs < 3600000
@@ -84,6 +91,7 @@ export async function getAdminUsers(req: Request, res: Response): Promise<void> 
           avatarUrl: u.avatarUrl || '',
           orderCount,
           pujaCount,
+          consultationCount,
           totalSpent,
           isOnline,
           lastOnlineLabel,
@@ -188,28 +196,57 @@ export async function adjustUserWallet(req: Request, res: Response): Promise<voi
       return;
     }
 
-    const delta = type === 'debit' ? -numAmount : numAmount;
+    const userFilter = {
+      $or: [{ userId: id }, { _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }],
+    };
 
-    const user = await UserProfile.findOneAndUpdate(
-      { $or: [{ userId: id }, { _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }] },
-      { $inc: { walletBalance: delta }, $set: { updatedAt: new Date() } },
-      { new: true }
-    );
+    const existing = await UserProfile.findOne(userFilter);
+    if (!existing) {
+      sendError(res, 404, 'Devotee profile not found');
+      return;
+    }
 
-    try {
-      await WalletTransaction.create({
-        userId: id,
-        type: type === 'debit' ? 'debit' : 'credit',
-        amount: numAmount,
-        title: note || `Admin ${type === 'debit' ? 'debit' : 'credit'} adjustment`,
-        description: `Balance adjusted by Super Admin: ${note || 'Manual audit'}`,
-        status: 'Completed',
-        createdAt: new Date(),
-      });
-    } catch {}
+    const isDebit = type === 'debit';
+    const currentBal = Math.max(0, Number(existing.walletBalance || 0));
+    const effectiveAmount = isDebit ? Math.min(currentBal, numAmount) : numAmount;
+    const newBalance = isDebit ? Math.max(0, currentBal - effectiveAmount) : currentBal + effectiveAmount;
+
+    existing.walletBalance = newBalance;
+    await existing.save();
+
+    const canonicalUserId = existing.userId || id;
+    const txnId = `TXN_ADMIN_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
+
+    await WalletTransaction.create({
+      transactionId: txnId,
+      userId: canonicalUserId,
+      type: isDebit ? 'debit' : 'credit',
+      amount: effectiveAmount,
+      balanceAfter: newBalance,
+      title: note || `Admin ${isDebit ? 'debit' : 'credit'} adjustment`,
+      description: `Balance adjusted by Admin: ${note || 'Manual audit'}`,
+      category: 'adjustment',
+      paymentMethod: 'admin_adjustment',
+      status: 'completed',
+    }).catch(() => {});
+
+    await Notification.create({
+      notificationId: `NOTIF_ADJ_${Date.now()}`,
+      userId: canonicalUserId,
+      title: isDebit ? 'Wallet Balance Adjusted' : 'Wallet Credited! ✨',
+      message: `${isDebit ? 'Debited' : 'Credited'} ₹${effectiveAmount} (${note || 'Admin adjustment'}). New balance: ₹${newBalance}.`,
+      type: 'wallet',
+      isRead: false,
+      actionRoute: 'recharge',
+    }).catch(() => {});
+
+    await sseService.notifyUser(canonicalUserId, {
+      type: 'balance_updated',
+      walletBalance: newBalance,
+    }).catch(() => {});
 
     sendSuccess(res, 200, 'Wallet balance successfully adjusted', {
-      newBalance: user?.walletBalance || 0,
+      newBalance,
     });
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to adjust user wallet');
@@ -219,19 +256,24 @@ export async function adjustUserWallet(req: Request, res: Response): Promise<voi
 export async function getUserActivity(req: Request, res: Response): Promise<void> {
   try {
     const id = String(req.params.id);
+    const userObj = await UserProfile.findOne({
+      $or: [{ userId: id }, { _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }],
+    }).lean();
+    const lookupIds = Array.from(new Set([id, userObj?.userId].filter(Boolean) as string[]));
 
-    const [user, orders, pujas, txns] = await Promise.all([
-      UserProfile.findOne({ $or: [{ userId: id }, { _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }] }).lean(),
-      Order.find({ userId: id }).sort({ createdAt: -1 }).limit(10).lean(),
-      PujaBooking.find({ userId: id }).sort({ createdAt: -1 }).limit(10).lean(),
-      WalletTransaction.find({ userId: id }).sort({ createdAt: -1 }).limit(15).lean(),
+    const [orders, pujas, txns, consultations] = await Promise.all([
+      Order.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(15).lean(),
+      PujaBooking.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(15).lean(),
+      WalletTransaction.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(25).lean(),
+      ConsultationSession.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(20).lean(),
     ]);
 
     sendSuccess(res, 200, 'User activity history retrieved', {
-      user,
+      user: userObj,
       orders,
       pujas,
       transactions: txns,
+      consultations,
     });
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to fetch user activity');

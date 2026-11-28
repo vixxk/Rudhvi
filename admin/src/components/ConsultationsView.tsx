@@ -280,6 +280,20 @@ export const ConsultationsView: React.FC = () => {
         </span>
       );
     }
+    if (s === 'rejected' || s === 'cancelled') {
+      return (
+        <span
+          className="status-pill"
+          style={{
+            backgroundColor: '#FEE2E2',
+            color: '#B91C1C',
+            fontWeight: 600,
+          }}
+        >
+          {s === 'rejected' ? 'Rejected' : 'Cancelled'}
+        </span>
+      );
+    }
     return (
       <span
         className="status-pill"
@@ -648,28 +662,26 @@ export const ConsultationsView: React.FC = () => {
 
                     {/* Action */}
                     <td style={{ textAlign: 'right' }}>
-                      {item.channel === 'chat' ? (
-                        <button
-                          type="button"
-                          className="secondary-outline-btn"
-                          style={{
-                            fontSize: '0.75rem',
-                            padding: '0.35rem 0.75rem',
-                            borderRadius: '6px',
-                            cursor: 'pointer',
-                          }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openTranscriptModal(item);
-                          }}
-                        >
-                          Inspect Chat 💬
-                        </button>
-                      ) : (
-                        <span style={{ fontSize: '0.8rem', color: '#94A3B8', paddingRight: '0.75rem' }}>
-                          —
-                        </span>
-                      )}
+                      <button
+                        type="button"
+                        className="secondary-outline-btn"
+                        style={{
+                          fontSize: '0.75rem',
+                          padding: '0.35rem 0.75rem',
+                          borderRadius: '6px',
+                          cursor: 'pointer',
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openTranscriptModal(item);
+                        }}
+                      >
+                        {item.channel === 'chat'
+                          ? 'Inspect Chat 💬'
+                          : item.channel === 'video'
+                          ? 'Call Details 📹'
+                          : 'Call Details 📞'}
+                      </button>
                     </td>
                   </tr>
                 ))

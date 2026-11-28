@@ -22,6 +22,7 @@ interface DevoteeUser {
   avatarUrl: string;
   orderCount: number;
   pujaCount: number;
+  consultationCount?: number;
   totalSpent: number;
   isOnline: boolean;
   lastOnlineLabel: string;
@@ -583,7 +584,7 @@ export const UserManagementView: React.FC = () => {
                     </td>
                     <td>
                       <div className="text-dark font-medium" style={{ fontSize: '0.82rem' }}>
-                        {user.pujaCount} pujas • {user.orderCount} orders
+                        {user.pujaCount} pujas • {user.orderCount} orders • {user.consultationCount || 0} calls/chats
                       </div>
                       <div className="text-muted" style={{ fontSize: '0.72rem' }}>
                         Spent: ₹{user.totalSpent.toLocaleString('en-IN')}
@@ -825,6 +826,30 @@ export const UserManagementView: React.FC = () => {
                   </div>
                 ) : (
                   <div style={{ fontSize: '0.8rem', color: '#94A3B8', marginBottom: '1rem' }}>No physical orders recorded yet.</div>
+                )}
+
+                {/* Consultations History */}
+                <h4 style={{ margin: '0.75rem 0 0.5rem 0', color: '#1E293B', fontSize: '0.92rem' }}>
+                  Recent Vedic Consultations (Audio / Video / Chat)
+                </h4>
+                {activityData.consultations && activityData.consultations.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1rem' }}>
+                    {activityData.consultations.map((c: any) => (
+                      <div key={c._id || c.consultationId} style={{ padding: '0.65rem', border: '1px solid #E2E8F0', borderRadius: '6px', fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between' }}>
+                        <div>
+                          <strong>{c.astrologerName || 'Astrologer'}</strong> ({String(c.channel || 'chat').toUpperCase()})
+                          <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
+                            Duration: {c.totalMinutes || 0} min • Status: {c.status}
+                          </div>
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                          <span style={{ fontWeight: 700, color: '#0F172A' }}>₹{Number(c.totalBilled || 0)}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '0.8rem', color: '#94A3B8', marginBottom: '1rem' }}>No consultations recorded yet.</div>
                 )}
               </div>
             ) : (

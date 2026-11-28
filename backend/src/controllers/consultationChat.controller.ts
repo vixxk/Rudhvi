@@ -867,7 +867,9 @@ export async function respondToConsultation(req: Request, res: Response): Promis
 
     if (decision === 'accepted') {
       session.status = 'active';
-      session.startedAt = now;
+      session.isAccepted = true;
+      session.startedAt = session.startedAt || now;
+      session.connectedAt = session.connectedAt || now;
 
       const welcomeMsg = {
         id: 'msg_' + Date.now(),
@@ -1178,20 +1180,59 @@ export async function getUserConsultations(req: Request, res: Response): Promise
 export async function getAstrologerConsultations(req: Request, res: Response): Promise<void> {
   try {
     const astrologerName = Array.isArray(req.params.astrologerName) ? req.params.astrologerName[0] : (req.params.astrologerName || '');
-    const cleanName = decodeURIComponent(astrologerName || '');
+    const cleanName = decodeURIComponent(astrologerName || '').trim();
     let list: any[] = [];
+
+    const nameTerms = new Set<string>();
+    const idTerms = new Set<string>();
+    if (cleanName) {
+      nameTerms.add(cleanName);
+      idTerms.add(cleanName);
+    }
 
     if (mongoose.connection.readyState === 1) {
       try {
-        list = await ConsultationSession.find({
-          astrologerName: new RegExp(cleanName, 'i'),
-        }).sort({ updatedAt: -1 }).lean();
+        const escaped = cleanName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const isObjId = /^[0-9a-fA-F]{24}$/.test(cleanName);
+        const acc = await AstrologerAccount.findOne({
+          $or: [
+            ...(isObjId ? [{ _id: cleanName }] : []),
+            { email: cleanName },
+            { name: new RegExp(`^${escaped}$`, 'i') },
+            { displayName: new RegExp(`^${escaped}$`, 'i') },
+          ],
+        }).lean();
+
+        if (acc) {
+          idTerms.add(String(acc._id));
+          if (acc.email) idTerms.add(acc.email);
+          if (acc.name) nameTerms.add(acc.name);
+          if (acc.displayName) nameTerms.add(acc.displayName);
+        }
+
+        const orClauses: any[] = [];
+        for (const idT of idTerms) {
+          orClauses.push({ astrologerId: idT });
+        }
+        for (const nT of nameTerms) {
+          const esc = nT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          orClauses.push({ astrologerName: new RegExp(esc, 'i') });
+        }
+
+        list = await ConsultationSession.find(
+          orClauses.length ? { $or: orClauses } : {}
+        ).sort({ updatedAt: -1 }).lean();
       } catch {}
     }
 
+    const lowerNames = Array.from(nameTerms).map((s) => s.toLowerCase());
+    const lowerIds = Array.from(idTerms).map((s) => s.toLowerCase());
     for (const val of inMemoryConsultations.values()) {
+      const matchesMem =
+        lowerIds.includes(String(val.astrologerId || '').toLowerCase()) ||
+        lowerNames.some((n) => String(val.astrologerName || '').toLowerCase().includes(n));
       if (
-        val.astrologerName.toLowerCase().includes(cleanName.toLowerCase()) &&
+        matchesMem &&
         !list.some((it) => it.consultationId === val.consultationId)
       ) {
         list.push(val);

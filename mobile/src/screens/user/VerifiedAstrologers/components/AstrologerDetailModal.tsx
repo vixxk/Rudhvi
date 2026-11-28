@@ -399,7 +399,7 @@ export default function AstrologerDetailModal({
                 >
                   <Ionicons name="call" size={scaleFont(15)} color="#FFFFFF" style={{ marginRight: 6 }} />
                   <Text style={[styles.callBtnText, { fontSize: scaleFont(13) }]}>
-                    {strings.call || 'Call'} • ₹{astrologer.pricePerMin}{strings.perMin || '/min'}
+                    {strings.call || 'Call'} • ₹{astrologer.pricing?.callRate || astrologer.pricePerMin}{strings.perMin || '/min'}
                   </Text>
                 </TouchableOpacity>
               </View>

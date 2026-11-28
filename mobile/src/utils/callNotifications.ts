@@ -21,6 +21,7 @@ const isExpoGo =
 let OneSignal: any = null;
 let LogLevel: any = null;
 let isClickListenerRegistered = false;
+let isForegroundListenerRegistered = false;
 let isOneSignalInitialized = false;
 
 const hasOneSignalNativeModule =
@@ -119,6 +120,42 @@ export async function initializeOneSignal(
     OneSignal.login(String(userId));
     OneSignal.User.addTag('role', role.toUpperCase());
 
+    if (!isForegroundListenerRegistered) {
+      OneSignal.Notifications.addEventListener('foregroundWillDisplay', (event: any) => {
+        try {
+          const data = event?.notification?.additionalData || {};
+          if (data?.type === 'incoming_call' && callbacks?.onIncomingCallAction) {
+            event?.preventDefault?.();
+            callbacks.onIncomingCallAction({
+              action: 'show',
+              callId: String(data.callId || data.sessionId || ''),
+              sessionId: String(data.sessionId || data.callId || ''),
+              callerId: data.callerId ? String(data.callerId) : undefined,
+              callerName: data.callerName ? String(data.callerName) : undefined,
+              callerPhoto: data.callerPhoto ? String(data.callerPhoto) : undefined,
+              callType: data.callType === 'video' ? 'video' : 'audio',
+              ratePerMin: data.ratePerMin ? Number(data.ratePerMin) : undefined,
+              agoraAppId: data.agoraAppId ? String(data.agoraAppId) : undefined,
+              agoraChannel: data.agoraChannel ? String(data.agoraChannel) : undefined,
+              agoraToken: data.agoraToken ? String(data.agoraToken) : undefined,
+              agoraUid: data.agoraUid ? Number(data.agoraUid) : undefined,
+            });
+          } else if (
+            (data?.type === 'call_cancelled' || data?.type === 'call_ended') &&
+            callbacks?.onIncomingCallAction
+          ) {
+            event?.preventDefault?.();
+            callbacks.onIncomingCallAction({
+              action: 'cancel',
+              callId: String(data.callId || data.sessionId || ''),
+              sessionId: String(data.sessionId || data.callId || ''),
+            });
+          }
+        } catch {}
+      });
+      isForegroundListenerRegistered = true;
+    }
+
     if (!isClickListenerRegistered) {
       OneSignal.Notifications.addEventListener('click', (event: any) => {
         try {
@@ -141,6 +178,7 @@ export async function initializeOneSignal(
               agoraAppId: data.agoraAppId ? String(data.agoraAppId) : undefined,
               agoraChannel: data.agoraChannel ? String(data.agoraChannel) : undefined,
               agoraToken: data.agoraToken ? String(data.agoraToken) : undefined,
+              agoraUid: data.agoraUid ? Number(data.agoraUid) : undefined,
             });
           } else if (callbacks?.onNavigateNotification) {
             callbacks.onNavigateNotification(data);
@@ -213,7 +251,7 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
 export async function syncNativeCallCredentials(authToken?: string | null) {
   try {
     const token = authToken || (await AsyncStorage.getItem('userToken')) || '';
-    const baseRoot = API_BASE_URL.replace(/\/api\/?$/, '');
+    const baseRoot = API_BASE_URL.replace(/\/+$/, '');
     incomingCallNative.saveCredentials(baseRoot, token);
   } catch {}
 }
@@ -245,11 +283,12 @@ export async function checkPendingNativeCallAction(): Promise<PendingCallAction 
 }
 
 export async function checkActiveIncomingCallForAstrologer(
-  astrologerId: string
+  astrologerId: string,
+  astrologerName?: string
 ): Promise<IncomingCallPayload | null> {
-  if (!astrologerId) return null;
+  if (!astrologerId && !astrologerName) return null;
   try {
-    const res = await getActiveIncomingCallApi(astrologerId);
+    const res = await getActiveIncomingCallApi(astrologerId, astrologerName);
     if (res?.success && res?.data?.call) {
       return res.data.call;
     }

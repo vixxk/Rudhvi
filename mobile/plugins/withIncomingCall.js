@@ -8,8 +8,8 @@ const fs = require('fs');
 const path = require('path');
 
 const SERVICE_CLASS = 'com.rudhvi.app.notification.IncomingCallNotificationService';
-const ACTIVITY_CLASS = '.IncomingCallActivity';
-const FG_SERVICE_CLASS = '.CallForegroundService';
+const ACTIVITY_CLASS = 'com.rudhvi.app.IncomingCallActivity';
+const FG_SERVICE_CLASS = 'com.rudhvi.app.CallForegroundService';
 const MODULE_MARKER = 'add(com.rudhvi.app.IncomingCallPackage())';
 
 const KOTLIN_SOURCE_DIR = path.join(__dirname, 'incoming-call', 'android');
@@ -19,6 +19,10 @@ const REQUIRED_PERMISSIONS = [
   'android.permission.POST_NOTIFICATIONS',
   'android.permission.USE_FULL_SCREEN_INTENT',
   'android.permission.WAKE_LOCK',
+  'android.permission.FOREGROUND_SERVICE',
+  'android.permission.FOREGROUND_SERVICE_MICROPHONE',
+  'android.permission.FOREGROUND_SERVICE_CAMERA',
+  'android.permission.SYSTEM_ALERT_WINDOW',
 ];
 
 const KOTLIN_FILES = [
@@ -77,13 +81,15 @@ const withIncomingCallManifest = (config) =>
     }
 
     if (!Array.isArray(app.service)) app.service = [];
-    const existingServices = app.service.map((s) => s.$ && s.$['android:name']);
-    if (!existingServices.includes(FG_SERVICE_CLASS)) {
+    const existingFgService = app.service.find((s) => s.$ && s.$['android:name'] === FG_SERVICE_CLASS);
+    if (existingFgService) {
+      existingFgService.$['android:foregroundServiceType'] = 'microphone|camera';
+    } else {
       app.service.push({
         $: {
           'android:name': FG_SERVICE_CLASS,
           'android:exported': 'false',
-          'android:foregroundServiceType': 'microphone',
+          'android:foregroundServiceType': 'microphone|camera',
         },
       });
     }
@@ -141,10 +147,16 @@ const withIncomingCallSources = (config) =>
     fs.mkdirSync(notifDir, { recursive: true });
     fs.mkdirSync(rawDir, { recursive: true });
 
+    const androidPackage = config.android?.package || 'com.rudhvi.app';
+
     for (const file of KOTLIN_FILES) {
       const src = path.join(KOTLIN_SOURCE_DIR, file);
       if (fs.existsSync(src)) {
-        fs.copyFileSync(src, path.join(javaDir, file));
+        let content = fs.readFileSync(src, 'utf8');
+        if (androidPackage !== 'com.rudhvi.app' && /\bR\./.test(content) && !content.includes(`import ${androidPackage}.R`)) {
+          content = content.replace('package com.rudhvi.app', `package com.rudhvi.app\n\nimport ${androidPackage}.R`);
+        }
+        fs.writeFileSync(path.join(javaDir, file), content, 'utf8');
       }
     }
     const serviceSrc = path.join(KOTLIN_SOURCE_DIR, 'notification', 'IncomingCallNotificationService.kt');

@@ -8,10 +8,13 @@ import android.app.Service
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 
 /**
  * Foreground service that keeps the app's process alive while a call is in
@@ -30,15 +33,19 @@ class CallForegroundService : Service() {
         const val NOTIFICATION_ID = 9902
         const val ACTION_START = "com.rudhvi.app.action.START_CALL_SERVICE"
         const val ACTION_STOP = "com.rudhvi.app.action.STOP_CALL_SERVICE"
+        const val EXTRA_CALLER_NAME = "callerName"
+        const val EXTRA_CALL_TYPE = "callType"
 
         @Volatile
         var isRunning = false
             private set
 
-        fun start(context: Context) {
+        fun start(context: Context, callerName: String? = null, callType: String? = null) {
             if (isRunning) return
             val intent = Intent(context, CallForegroundService::class.java).apply {
                 action = ACTION_START
+                if (!callerName.isNullOrBlank()) putExtra(EXTRA_CALLER_NAME, callerName)
+                if (!callType.isNullOrBlank()) putExtra(EXTRA_CALL_TYPE, callType)
             }
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -76,6 +83,10 @@ class CallForegroundService : Service() {
             }
         }
 
+        val callerName = intent?.getStringExtra(EXTRA_CALLER_NAME)
+        val callType = intent?.getStringExtra(EXTRA_CALL_TYPE) ?: "audio"
+        val isVideo = callType == "video"
+
         ensureChannel()
 
         val pendingIntent = PendingIntent.getActivity(
@@ -89,23 +100,41 @@ class CallForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val title = if (isVideo) "Video Consultation Active" else "Audio Consultation Active"
+        val body = if (!callerName.isNullOrBlank()) {
+            "In call with $callerName • Tap to return"
+        } else {
+            "Tap to return to your call"
+        }
+
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Call in progress")
-            .setContentText("Tap to return to your call")
+            .setContentTitle(title)
+            .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setOngoing(true)
             .setShowWhen(false)
-            .setColor(0xFFA855F7.toInt())
+            .setColor(0xFF800000.toInt())
             .setContentIntent(pendingIntent)
             .build()
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                // Android 14+ requires specifying foreground service type
-                startForeground(NOTIFICATION_ID, notification,
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                val hasMic = ContextCompat.checkSelfPermission(
+                    this, android.Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                val hasCam = ContextCompat.checkSelfPermission(
+                    this, android.Manifest.permission.CAMERA
+                ) == PackageManager.PERMISSION_GRANTED
+                var fgsType = 0
+                if (hasMic) fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                if (isVideo && hasCam) fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                if (fgsType != 0) {
+                    startForeground(NOTIFICATION_ID, notification, fgsType)
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
@@ -122,7 +151,7 @@ class CallForegroundService : Service() {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = pm.newWakeLock(
                 PowerManager.PARTIAL_WAKE_LOCK,
-                "tuktuk:call_foreground"
+                "rudhvi:call_foreground"
             ).apply {
                 acquire(4 * 60 * 60 * 1000L) // Max 4 hours
             }

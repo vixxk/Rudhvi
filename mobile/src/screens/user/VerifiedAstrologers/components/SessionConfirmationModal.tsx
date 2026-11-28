@@ -170,12 +170,15 @@ export default function SessionConfirmationModal({
 
   if (!astrologer) return null;
 
-  const ratePerMin = astrologer.pricePerMin || 21;
+  const isChat = mode === 'chat';
+  const baseChatRate = Number(astrologer.pricing?.chatRate || astrologer.pricePerMin || 25);
+  const callRate = Number(astrologer.pricing?.callRate || Math.max(baseChatRate, 35));
+  const videoRate = Number(astrologer.pricing?.videoRate || Math.max(callRate, 50));
+  const ratePerMin = isChat ? baseChatRate : selectedCallType === 'video' ? videoRate : callRate;
   const isBalanceSufficient = userBalance >= ratePerMin;
   const availableMinutes = ratePerMin > 0 ? Math.floor(userBalance / ratePerMin) : 0;
-  const avatarSource = resolveAstrologerAvatar(astrologer.avatarUrl, astrologer.name);
+  const avatarSource = resolveAstrologerAvatar(astrologer.rawAvatarUrl || astrologer.avatarUrl, astrologer.name);
 
-  const isChat = mode === 'chat';
   const modeTitle = isChat
     ? `${strings.chat || 'Chat'} Consultation`
     : `${strings.call || 'Call'} Consultation`;
@@ -214,7 +217,7 @@ export default function SessionConfirmationModal({
         userAvatar: user?.avatarUrl,
         astrologerId: String(astrologer.id),
         astrologerName: astrologer.name,
-        astrologerAvatar: astrologer.avatarUrl,
+        astrologerAvatar: astrologer.rawAvatarUrl || (typeof astrologer.avatarUrl === 'string' ? astrologer.avatarUrl : ''),
         channel: isChat ? 'chat' : selectedCallType,
         ratePerMin,
         topic: purpose.trim(),

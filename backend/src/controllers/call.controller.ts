@@ -6,7 +6,8 @@ import { sendSuccess, sendError } from '../utils/apiResponse';
 export async function startCall(req: Request, res: Response): Promise<void> {
   try {
     const { userId, astrologerId, callType = 'audio', topic, userName, userAvatar } = req.body;
-    const protocol = req.protocol || 'http';
+    const forwardedProto = req.get('x-forwarded-proto');
+    const protocol = (forwardedProto ? forwardedProto.split(',')[0].trim() : req.protocol) || 'https';
     const host = req.get('host');
     const apiBaseUrl = host ? `${protocol}://${host}` : '';
 
@@ -81,7 +82,14 @@ export async function getCallSession(req: Request, res: Response): Promise<void>
       sendError(res, 404, 'Call session not found');
       return;
     }
-    sendSuccess(res, 200, 'Call session fetched', { session });
+    const userWalletBalance = await CallService.getUserWalletBalance(session.userId);
+    const plain = typeof (session as any).toObject === 'function' ? (session as any).toObject() : session;
+    sendSuccess(res, 200, 'Call session fetched', {
+      session: {
+        ...plain,
+        userWalletBalance,
+      },
+    });
   } catch (err: any) {
     sendError(res, err.statusCode || 500, err.message || 'Failed to fetch call session');
   }
@@ -104,11 +112,12 @@ export async function getActiveCallSession(req: Request, res: Response): Promise
 export async function getActiveIncomingCall(req: Request, res: Response): Promise<void> {
   try {
     const astrologerId = String(req.query.astrologerId || req.params.astrologerId || '');
-    if (!astrologerId) {
-      sendError(res, 400, 'astrologerId is required');
+    const astrologerName = String(req.query.astrologerName || '');
+    if (!astrologerId && !astrologerName) {
+      sendError(res, 400, 'astrologerId or astrologerName is required');
       return;
     }
-    const incoming = await CallService.getActiveIncomingCall(astrologerId);
+    const incoming = await CallService.getActiveIncomingCall(astrologerId, astrologerName || undefined);
     sendSuccess(res, 200, 'Active incoming call checked', { call: incoming });
   } catch (err: any) {
     sendError(res, err.statusCode || 500, err.message || 'Failed to check active incoming call');

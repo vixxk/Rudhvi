@@ -54,12 +54,13 @@ import {
 } from './src/screens/astrologer';
 
 import ConsultationChatScreen from './src/screens/common/ConsultationChatScreen';
+import AnimatedSplashScreen from './src/screens/common/AnimatedSplashScreen';
 import { TransactionHistoryScreen } from './src/screens/common/TransactionHistoryScreen';
 import { OngoingConsultationOverlay } from './src/screens/common/OngoingConsultationOverlay';
 import SavedKundlisScreen from './src/screens/user/Kundli/SavedKundlisScreen';
 
 import { AuthProvider, useAuth } from './src/context/AuthContext';
-import { WalletProvider } from './src/context/WalletContext';
+import { WalletProvider, useWallet } from './src/context/WalletContext';
 import { NotificationProvider } from './src/context/NotificationContext';
 import { ConsultationProvider } from './src/context/ConsultationContext';
 import { colors } from './src/theme/colors';
@@ -78,6 +79,7 @@ import {
 import {
   acceptCallApi,
   rejectCallApi,
+  getCallSessionApi,
   IncomingCallPayload,
 } from './src/api/apiClient';
 import IncomingCallOverlay from './src/screens/common/IncomingCallOverlay';
@@ -142,14 +144,28 @@ function AppContent(): React.JSX.Element {
   const [incomingCall, setIncomingCall] = useState<IncomingCallPayload | null>(null);
   const [liveAstrologerCall, setLiveAstrologerCall] = useState<AstrologerLiveCallData | null>(null);
 
+  const { refreshBalance } = useWallet();
   const activeRecipientId = isAstrologerAuthenticated
     ? String(astrologer?._id || astrologer?.email || '')
     : String(user?.userId || '');
+  const astrologerDisplayName = astrologer?.displayName || astrologer?.name || '';
   const { latestMessage } = useSSE(activeRecipientId);
 
   const handlePendingNativeAction = useCallback(
     async (action: PendingCallAction | null) => {
-      if (!action || !action.callId) return;
+      if (!action) return;
+      if (action.action === 'cancel') {
+        dismissNativeIncomingCall();
+        setIncomingCall((prev) => {
+          if (!prev) return null;
+          if (!action.callId || prev.callId === action.callId || prev.sessionId === action.sessionId) {
+            return null;
+          }
+          return prev;
+        });
+        return;
+      }
+      if (!action.callId) return;
       if (action.action === 'accept') {
         dismissNativeIncomingCall();
         try {
@@ -172,6 +188,7 @@ function AppContent(): React.JSX.Element {
               agoraAppId: res.data.agoraAppId,
               agoraChannel: res.data.agoraChannel,
               agoraToken: res.data.agoraToken,
+              agoraUid: Number(res.data.agoraUid || action.agoraUid || 102),
             });
           }
         } catch {}
@@ -182,7 +199,7 @@ function AppContent(): React.JSX.Element {
           sessionId: action.sessionId || action.callId,
           reason: 'Declined by astrologer',
         }).catch(() => {});
-      } else if (action.action === 'open') {
+      } else if (action.action === 'open' || action.action === 'show') {
         setIncomingCall({
           callId: action.callId,
           sessionId: action.sessionId || action.callId,
@@ -194,13 +211,14 @@ function AppContent(): React.JSX.Element {
           agoraAppId: action.agoraAppId || '',
           agoraChannel: action.agoraChannel || action.callId,
           agoraToken: action.agoraToken || '',
+          agoraUid: action.agoraUid,
         });
       }
     },
     [activeRecipientId]
   );
 
-  // Sync native credentials, push token, OneSignal, cold-start pending call, and AppState resume check (Mingo pattern)
+  // Sync native credentials, push token, OneSignal, cold-start pending call, and global foreground polling
   useEffect(() => {
     configureForegroundNotificationHandler();
     if (!activeRecipientId) return;
@@ -219,14 +237,29 @@ function AppContent(): React.JSX.Element {
         return;
       }
       if (isAstrologerAuthenticated && !liveAstrologerCall) {
-        const activeCall = await checkActiveIncomingCallForAstrologer(activeRecipientId);
+        const activeCall = await checkActiveIncomingCallForAstrologer(
+          activeRecipientId,
+          astrologerDisplayName
+        );
         if (activeCall) {
-          setIncomingCall(activeCall);
+          setIncomingCall((prev) =>
+            prev?.sessionId === activeCall.sessionId ? prev : activeCall
+          );
         }
       }
     };
 
     checkIncomingState();
+
+    // Foreground safety net so floating incoming call overlay appears on ANY screen even if SSE hiccups
+    const foregroundPoller =
+      isAstrologerAuthenticated && !liveAstrologerCall
+        ? setInterval(() => {
+            if (AppState.currentState === 'active') {
+              checkIncomingState();
+            }
+          }, 2500)
+        : null;
 
     const unsubscribeNative = incomingCallNative.onIncomingCallAction(handlePendingNativeAction);
     const appStateSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
@@ -236,26 +269,60 @@ function AppContent(): React.JSX.Element {
     });
 
     return () => {
+      if (foregroundPoller) clearInterval(foregroundPoller);
       unsubscribeNative();
       appStateSub.remove();
     };
-  }, [activeRecipientId, isAstrologerAuthenticated, liveAstrologerCall, handlePendingNativeAction]);
+  }, [
+    activeRecipientId,
+    astrologerDisplayName,
+    isAstrologerAuthenticated,
+    liveAstrologerCall,
+    handlePendingNativeAction,
+  ]);
 
-  // Handle real-time SSE incoming_call / call_ended / call_rejected for astrologer
+  // Handle real-time SSE events (incoming calls for astrologer, wallet updates for devotee)
   useEffect(() => {
-    if (!latestMessage || !isAstrologerAuthenticated) return;
-    if (latestMessage.type === 'incoming_call' && latestMessage.sessionId) {
-      setIncomingCall(latestMessage as IncomingCallPayload);
+    if (!latestMessage) return;
+
+    if (!isAstrologerAuthenticated && isAuthenticated) {
+      if (
+        latestMessage.type === 'balance_updated' ||
+        latestMessage.type === 'call_ended' ||
+        latestMessage.type === 'call_auto_ended'
+      ) {
+        refreshBalance().catch(() => {});
+      }
+      return;
+    }
+
+    if (!isAstrologerAuthenticated) return;
+    const msgCallId = latestMessage.sessionId || latestMessage.callId;
+    if (latestMessage.type === 'incoming_call' && msgCallId && !liveAstrologerCall) {
+      setIncomingCall({
+        ...(latestMessage as IncomingCallPayload),
+        callId: String(latestMessage.callId || msgCallId),
+        sessionId: String(msgCallId),
+      });
     } else if (
       (latestMessage.type === 'call_ended' ||
         latestMessage.type === 'call_rejected' ||
-        latestMessage.type === 'call_auto_ended') &&
-      incomingCall?.sessionId === latestMessage.sessionId
+        latestMessage.type === 'call_auto_ended' ||
+        latestMessage.type === 'call_cancelled') &&
+      incomingCall &&
+      (!msgCallId || incomingCall.sessionId === msgCallId || incomingCall.callId === msgCallId)
     ) {
       dismissNativeIncomingCall();
       setIncomingCall(null);
     }
-  }, [latestMessage, isAstrologerAuthenticated, incomingCall?.sessionId]);
+  }, [
+    latestMessage,
+    isAstrologerAuthenticated,
+    isAuthenticated,
+    liveAstrologerCall,
+    incomingCall?.sessionId,
+    refreshBalance,
+  ]);
 
   const screenName = currentRoute.name;
   const screenParams = currentRoute.params || {};
@@ -328,6 +395,7 @@ function AppContent(): React.JSX.Element {
       {/* ================= USER ROLE SCREENS ================= */}
       {screenName === 'user_login' && (
         <UserLoginScreen
+          initialPhone={screenParams.prefillPhone}
           onLoginSuccess={async (userData) => {
             await login(userData);
             if (screenParams.redirectPujaId) {
@@ -337,7 +405,9 @@ function AppContent(): React.JSX.Element {
             }
           }}
           onNavigateSignUp={() => navigate('user_signup')}
-          onNavigateAstrologerLogin={() => navigate('astrologer_login')}
+          onNavigateAstrologerLogin={(prefillPhone) =>
+            navigate('astrologer_login', prefillPhone ? { prefillPhone } : undefined)
+          }
           currentLanguage={selectedLanguage}
           onLanguageChange={setSelectedLanguage}
         />
@@ -582,9 +652,12 @@ function AppContent(): React.JSX.Element {
 
       {screenName === 'astrologer_login' && (
         <AstrologerLoginScreen
+          initialPhone={screenParams.prefillPhone}
           onBackPress={() => goBack()}
           onNavigateApply={() => navigate('astrologer_landing')}
-          onNavigateDevoteeLogin={() => reset('user_login')}
+          onNavigateDevoteeLogin={(prefillPhone) =>
+            reset('user_login', prefillPhone ? { prefillPhone } : undefined)
+          }
           onLoginSuccess={async (astroData) => {
             const isRejected =
               astroData?.status === 'rejected' ||
@@ -675,6 +748,41 @@ function AppContent(): React.JSX.Element {
               targetAstrologerId: astrologer?._id || 'astro_partner_default',
               initialStatus: status,
             });
+          }}
+          onJoinLiveCall={async (session) => {
+            const sid = session?.consultationId || session?.sessionId || session?.id;
+            if (!sid) return;
+            try {
+              let data: any = null;
+              if (session.status === 'pending' || !session.isAccepted) {
+                const accRes = await acceptCallApi({
+                  sessionId: sid,
+                  astrologerId: activeRecipientId,
+                });
+                if (accRes?.success && accRes?.data) {
+                  data = accRes.data;
+                }
+              } else {
+                const sessRes = await getCallSessionApi(sid);
+                if (sessRes?.success && sessRes?.data?.session) {
+                  data = sessRes.data.session;
+                }
+              }
+              const callMeta = data || session;
+              dismissNativeIncomingCall();
+              setIncomingCall(null);
+              setLiveAstrologerCall({
+                sessionId: callMeta.sessionId || callMeta.consultationId || sid,
+                callType: (callMeta.callType || session.channel) === 'video' ? 'video' : 'audio',
+                ratePerMin: Number(callMeta.ratePerMin || session.ratePerMin || 35),
+                userName: callMeta.userName || session.userName || 'Devotee',
+                userAvatar: callMeta.userAvatar || session.userAvatar || session.callerPhoto || '',
+                agoraAppId: callMeta.agoraAppId || session.agoraAppId,
+                agoraChannel: callMeta.agoraChannel || session.agoraChannel || sid,
+                agoraToken: callMeta.agoraToken || session.agoraToken,
+                agoraUid: Number(callMeta.agoraUid || session.agoraUid || 102),
+              });
+            } catch {}
           }}
           onNavigateAudioCall={(session) => {
             navigate('astrologer_audio_call', {
@@ -869,6 +977,7 @@ function AppContent(): React.JSX.Element {
             agoraAppId: acceptedData.agoraAppId,
             agoraChannel: acceptedData.agoraChannel,
             agoraToken: acceptedData.agoraToken,
+            agoraUid: Number(acceptedData.agoraUid || originalCall.agoraUid || 102),
           });
         }}
         onDismissed={() => setIncomingCall(null)}
@@ -884,16 +993,16 @@ function AppContent(): React.JSX.Element {
   );
 }
 
-function NavigationRoot(): React.JSX.Element {
+function NavigationRoot({
+  fontsLoaded,
+  splashDone,
+  onSplashFinish,
+}: {
+  fontsLoaded: boolean;
+  splashDone: boolean;
+  onSplashFinish: () => void;
+}): React.JSX.Element {
   const { isAuthenticated, isAstrologerAuthenticated, isLoading } = useAuth();
-
-  if (isLoading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={colors.primary} />
-      </View>
-    );
-  }
 
   // Determine initial route:
   // If devotee is logged in -> dashboard
@@ -907,13 +1016,26 @@ function NavigationRoot(): React.JSX.Element {
   }
 
   return (
-    <NavigationProvider initialRoute={initialRoute}>
-      <AppContent />
-    </NavigationProvider>
+    <View style={{ flex: 1 }}>
+      {fontsLoaded && !isLoading ? (
+        <NavigationProvider initialRoute={initialRoute}>
+          <AppContent />
+        </NavigationProvider>
+      ) : null}
+
+      {!splashDone && (
+        <AnimatedSplashScreen
+          isReady={fontsLoaded && !isLoading}
+          fontsLoaded={fontsLoaded}
+          onFinish={onSplashFinish}
+        />
+      )}
+    </View>
   );
 }
 
 export default function App(): React.JSX.Element {
+  const [splashDone, setSplashDone] = useState(false);
   const [fontsLoaded] = useFonts({
     PlayfairDisplay_400Regular,
     PlayfairDisplay_600SemiBold,
@@ -924,21 +1046,17 @@ export default function App(): React.JSX.Element {
     PlusJakartaSans_700Bold,
   });
 
-  if (!fontsLoaded) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={colors.primary} />
-      </View>
-    );
-  }
-
   return (
     <SafeAreaProvider>
       <AuthProvider>
         <WalletProvider>
           <NotificationProvider>
             <ConsultationProvider>
-              <NavigationRoot />
+              <NavigationRoot
+                fontsLoaded={fontsLoaded}
+                splashDone={splashDone}
+                onSplashFinish={() => setSplashDone(true)}
+              />
             </ConsultationProvider>
           </NotificationProvider>
         </WalletProvider>

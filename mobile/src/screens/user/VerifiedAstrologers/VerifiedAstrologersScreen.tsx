@@ -230,7 +230,13 @@ export default function VerifiedAstrologersScreen({
           return {
             ...item,
             id: item._id || item.id || String(idx),
+            rawAvatarUrl: typeof rawAvatar === 'string' ? rawAvatar : '',
             avatarUrl: resolveAstrologerAvatar(rawAvatar, item.name),
+            pricing: item.pricing || {
+              chatRate: Number(item.pricePerMin) || 25,
+              callRate: 35,
+              videoRate: 50,
+            },
           };
         });
 
@@ -259,10 +265,17 @@ export default function VerifiedAstrologersScreen({
                 ...parsed,
                 id: parsed._id || 'local_approved_astro',
                 name: realName,
+                rawAvatarUrl:
+                  localAvatar && typeof localAvatar === 'string' ? localAvatar : '',
                 avatarUrl:
                   localAvatar && typeof localAvatar === 'string'
                     ? localAvatar
                     : require('../../../../assets/astrologers/verified_acharya.jpg'),
+                pricing: parsed.pricing || {
+                  chatRate: Number(parsed.pricing?.chatRate) || 25,
+                  callRate: Number(parsed.pricing?.callRate) || 35,
+                  videoRate: Number(parsed.pricing?.videoRate) || 50,
+                },
                 isVerified: true,
                 isOnline: parsed.isOnline !== false,
                 skills: parsed.specializations?.length ? parsed.specializations : ['Vedic Astrology'],
@@ -448,7 +461,7 @@ export default function VerifiedAstrologersScreen({
       await requestConsultationApi({
         astrologerId: String(astro.id),
         astrologerName: astro.name,
-        astrologerAvatar: typeof astro.avatarUrl === 'string' ? astro.avatarUrl : '',
+        astrologerAvatar: astro.rawAvatarUrl || (typeof astro.avatarUrl === 'string' ? astro.avatarUrl : ''),
         channel: 'chat',
         ratePerMin: astro.pricePerMin,
         topic: 'Priority Offline Janam Kundli Guidance',

@@ -29,7 +29,8 @@ import VedicPopupModal from '../../common/VedicPopupModal';
 interface UserLoginScreenProps {
   onLoginSuccess?: (user: any) => void;
   onNavigateSignUp?: () => void;
-  onNavigateAstrologerLogin?: () => void;
+  onNavigateAstrologerLogin?: (prefillPhone?: string) => void;
+  initialPhone?: string;
   currentLanguage?: string;
   onLanguageChange?: (lang: string) => void;
 }
@@ -38,6 +39,7 @@ export default function UserLoginScreen({
   onLoginSuccess,
   onNavigateSignUp,
   onNavigateAstrologerLogin,
+  initialPhone,
   currentLanguage = 'English',
   onLanguageChange,
 }: UserLoginScreenProps): React.JSX.Element {
@@ -45,7 +47,7 @@ export default function UserLoginScreen({
   const { width, scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
 
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
-  const [mobileNumber, setMobileNumber] = useState('');
+  const [mobileNumber, setMobileNumber] = useState(initialPhone || '');
   const [otp, setOtp] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -59,6 +61,15 @@ export default function UserLoginScreen({
     () => getUserAuthTranslation(currentLanguage),
     [currentLanguage]
   );
+
+  useEffect(() => {
+    if (initialPhone) {
+      setMobileNumber(initialPhone.replace(/[^0-9]/g, '').slice(0, 10));
+      setStep('phone');
+      setOtp('');
+      setErrorMsg('');
+    }
+  }, [initialPhone]);
 
   // Hardware back button behavior
   useEffect(() => {
@@ -338,7 +349,7 @@ export default function UserLoginScreen({
             {onNavigateAstrologerLogin ? (
               <TouchableOpacity
                 activeOpacity={0.75}
-                onPress={onNavigateAstrologerLogin}
+                onPress={() => onNavigateAstrologerLogin()}
                 style={[
                   styles.astrologerPortalRow,
                   {
@@ -416,11 +427,13 @@ export default function UserLoginScreen({
         badgeText="Astrologer Partner Account"
         subBadgeText={`+91 ${mobileNumber}`}
         message="An account with this mobile number already exists as an Astrologer. Would you like to sign in as an Astrologer?"
-        confirmText="Sign in as Astrologer"
+        confirmText="Sign in Page"
         cancelText={strings.cancel || 'Cancel'}
         onConfirm={() => {
           setAstrologerAccountExistsVisible(false);
-          if (onNavigateAstrologerLogin) onNavigateAstrologerLogin();
+          if (onNavigateAstrologerLogin) {
+            onNavigateAstrologerLogin(mobileNumber.replace(/[^0-9]/g, ''));
+          }
         }}
         onCancel={() => setAstrologerAccountExistsVisible(false)}
       />

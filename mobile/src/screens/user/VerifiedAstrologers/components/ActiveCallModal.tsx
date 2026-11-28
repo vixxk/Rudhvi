@@ -23,9 +23,18 @@ import {
   rechargeWalletApi,
 } from '../../../../api/apiClient';
 import incomingCallNative from '../../../../utils/incomingCall';
+import {
+  AgoraVideoSurface,
+  AgoraSessionController,
+  openAppPermissionSettings,
+  requestCallPermissions,
+  startAgoraSession,
+} from '../../../../utils/agoraEngine';
 import { useWallet } from '../../../../context/WalletContext';
 import { useAuth } from '../../../../context/AuthContext';
 import { resolveAstrologerAvatar } from '../../../../utils/astrologerImageUtils';
+
+const FALLBACK_AGORA_APP_ID = '8834c7bd129d4aba90bc322fdba03b4b';
 
 export interface ActiveCallModalProps {
   visible: boolean;
@@ -59,9 +68,16 @@ export default function ActiveCallModal({
   const [statusReason, setStatusReason] = useState<string>('');
   const [secondsElapsed, setSecondsElapsed] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
-  const [isSpeakerOn, setIsSpeakerOn] = useState(true);
+  const [isSpeakerOn, setIsSpeakerOn] = useState(initialCallType === 'video');
   const [isVideoMuted, setIsVideoMuted] = useState(false);
   const [cameraFacing, setCameraFacing] = useState<'front' | 'back'>('front');
+  const [liveBalance, setLiveBalance] = useState<number>(effectiveBalance);
+  const [remoteUid, setRemoteUid] = useState<number | null>(null);
+  const [remoteVideoActive, setRemoteVideoActive] = useState<boolean>(false);
+  const [permissionPrompt, setPermissionPrompt] = useState<{
+    message: string;
+    canAskAgain: boolean;
+  } | null>(null);
 
   // Agora connection metadata
   const [agoraSession, setAgoraSession] = useState<{
@@ -83,6 +99,11 @@ export default function ActiveCallModal({
 
   const activeSessionIdRef = useRef<string>('');
   const wasConnectedRef = useRef<boolean>(false);
+  const agoraCtrlRef = useRef<AgoraSessionController | null>(null);
+
+  useEffect(() => {
+    setLiveBalance(effectiveBalance);
+  }, [effectiveBalance]);
 
   // Synchronize initial call type when modal becomes visible
   useEffect(() => {
@@ -92,19 +113,25 @@ export default function ActiveCallModal({
       setStatusReason('');
       setSecondsElapsed(0);
       setIsMuted(false);
-      setIsSpeakerOn(true);
+      setIsSpeakerOn((initialCallType || 'audio') === 'video');
       setIsVideoMuted(false);
+      setCameraFacing('front');
+      setRemoteUid(null);
+      setRemoteVideoActive(false);
+      setPermissionPrompt(null);
       setConcludedData(null);
       setCallOutcome(null);
       setAgoraSession(null);
       activeSessionIdRef.current = '';
       wasConnectedRef.current = false;
     } else {
+      agoraCtrlRef.current?.destroy();
+      agoraCtrlRef.current = null;
       incomingCallNative.stopCallService();
     }
   }, [visible, initialCallType]);
 
-  // Initiate Mingo-style call via /api/calls/start and wait for astrologer acceptance
+  // Request camera/mic permissions first, then initiate call & join Agora RTC channel
   useEffect(() => {
     if (!visible || !astrologer) return;
 
@@ -116,12 +143,27 @@ export default function ActiveCallModal({
 
     const initCall = async () => {
       try {
-        setCallState('securing_agora');
+        setCallState('connecting');
         setStatusReason('');
         setCallOutcome(null);
         setConcludedData(null);
+        setPermissionPrompt(null);
+        setRemoteUid(null);
+        setRemoteVideoActive(false);
         wasConnectedRef.current = false;
         activeSessionIdRef.current = '';
+
+        // 1. Ask for required microphone (+ camera for video) permissions BEFORE starting call
+        const perm = await requestCallPermissions(chosenCallType);
+        if (!isMounted) return;
+        if (!perm.granted) {
+          setPermissionPrompt({
+            message: perm.message || 'Microphone permission is required for calling.',
+            canAskAgain: perm.canAskAgain,
+          });
+          setCallState('ended');
+          return;
+        }
 
         const res = await startCallApi({
           userId: user?.userId || 'default_user',
@@ -143,18 +185,49 @@ export default function ActiveCallModal({
         const data = res.data;
         activeSessionId = data.sessionId;
         activeSessionIdRef.current = activeSessionId;
-        setAgoraSession({
-          appId: data.agoraAppId,
+        if (typeof data.userWalletBalance === 'number') {
+          setLiveBalance(data.userWalletBalance);
+        }
+
+        const sessionMeta = {
+          appId: data.agoraAppId || FALLBACK_AGORA_APP_ID,
           channelName: data.agoraChannel || data.sessionId,
-          token: data.agoraToken,
-          uid: data.agoraUid || 0,
-        });
+          token: data.agoraToken || '',
+          uid: Number(data.agoraUid || 101),
+        };
+        setAgoraSession(sessionMeta);
         setCallState('ringing');
 
-        // 45s unanswered ring timeout (Mingo pattern)
+        // Start real Agora RTC session & local media/preview while ringing
+        agoraCtrlRef.current?.destroy();
+        agoraCtrlRef.current = startAgoraSession({
+          appId: sessionMeta.appId,
+          channel: sessionMeta.channelName,
+          token: sessionMeta.token,
+          uid: sessionMeta.uid,
+          callType: chosenCallType,
+          onRemoteJoined: (rUid) => {
+            if (!isMounted) return;
+            setRemoteUid(rUid);
+          },
+          onRemoteLeft: () => {
+            if (!isMounted) return;
+            setRemoteUid(null);
+            setRemoteVideoActive(false);
+          },
+          onRemoteVideoChanged: (rUid, active) => {
+            if (!isMounted) return;
+            setRemoteUid(rUid);
+            setRemoteVideoActive(active);
+          },
+        });
+
+        // 45s unanswered ring timeout
         ringTimeout = setTimeout(async () => {
           if (!isMounted) return;
           if (pollTimer) clearInterval(pollTimer);
+          agoraCtrlRef.current?.destroy();
+          agoraCtrlRef.current = null;
           try {
             await endCallApi({ sessionId: activeSessionId, reason: 'missed_timeout' });
           } catch {}
@@ -165,13 +238,17 @@ export default function ActiveCallModal({
           }
         }, 45_000);
 
-        // Poll session status every 2s for accept / reject / auto-end
+        // Poll session status every 2s for accept / reject / auto-end / live balance
         pollTimer = setInterval(async () => {
           if (!isMounted || !activeSessionId) return;
           try {
             const sessRes = await getCallSessionApi(activeSessionId);
             const sess = sessRes?.data?.session;
             if (!sess || !isMounted) return;
+
+            if (typeof sess.userWalletBalance === 'number') {
+              setLiveBalance(sess.userWalletBalance);
+            }
 
             if (sess.status === 'active' && sess.isAccepted) {
               clearTimeout(ringTimeout);
@@ -186,6 +263,8 @@ export default function ActiveCallModal({
             } else if (sess.status === 'rejected') {
               clearTimeout(ringTimeout);
               clearInterval(pollTimer);
+              agoraCtrlRef.current?.destroy();
+              agoraCtrlRef.current = null;
               incomingCallNative.stopCallService();
               const isMissed =
                 sess.rejectionReason === 'missed_timeout' ||
@@ -200,6 +279,8 @@ export default function ActiveCallModal({
             } else if (sess.status === 'completed' || sess.status === 'cancelled') {
               clearTimeout(ringTimeout);
               clearInterval(pollTimer);
+              agoraCtrlRef.current?.destroy();
+              agoraCtrlRef.current = null;
               incomingCallNative.stopCallService();
               if (!wasConnectedRef.current && sess.status === 'cancelled') {
                 setStatusReason(
@@ -228,6 +309,8 @@ export default function ActiveCallModal({
         }, 2000);
       } catch (err: any) {
         if (!isMounted) return;
+        agoraCtrlRef.current?.destroy();
+        agoraCtrlRef.current = null;
         setStatusReason(err?.message || 'Unable to connect call. Please try again.');
         setCallState('ended');
         setCallOutcome('not_connected');
@@ -240,6 +323,8 @@ export default function ActiveCallModal({
       isMounted = false;
       if (pollTimer) clearInterval(pollTimer);
       if (ringTimeout) clearTimeout(ringTimeout);
+      agoraCtrlRef.current?.destroy();
+      agoraCtrlRef.current = null;
     };
   }, [visible, astrologer?.id, initialCallType, retryKey]);
 
@@ -281,9 +366,12 @@ export default function ActiveCallModal({
 
   if (!astrologer) return null;
 
-  const ratePerMin = astrologer.pricePerMin || 21;
-  const currentMinutes = Math.max(1, Math.ceil(secondsElapsed / 60));
-  const currentTotalBilled = secondsElapsed > 0 ? currentMinutes * ratePerMin : 0;
+  const baseChatRate = Number(astrologer.pricing?.chatRate || astrologer.pricePerMin || 25);
+  const ratePerMin =
+    callType === 'video'
+      ? Number(astrologer.pricing?.videoRate || Math.max(baseChatRate, 50))
+      : Number(astrologer.pricing?.callRate || Math.max(baseChatRate, 35));
+  const displayedBalance = liveBalance;
 
   const formatTimer = (totalSec: number) => {
     const mins = Math.floor(totalSec / 60);
@@ -295,6 +383,8 @@ export default function ActiveCallModal({
     const sid = activeSessionIdRef.current || agoraSession?.channelName;
     const wasConnected = wasConnectedRef.current;
 
+    agoraCtrlRef.current?.destroy();
+    agoraCtrlRef.current = null;
     incomingCallNative.stopCallService();
     setCallState('ended');
 
@@ -336,9 +426,10 @@ export default function ActiveCallModal({
     }
   };
 
-  const avatarSource = resolveAstrologerAvatar(astrologer.avatarUrl, astrologer.name);
+  const avatarSource = resolveAstrologerAvatar(astrologer.rawAvatarUrl || astrologer.avatarUrl, astrologer.name);
 
   const isVideo = callType === 'video';
+  const showRemoteVideo = Boolean(isVideo && remoteUid && remoteVideoActive);
 
   return (
     <Modal
@@ -354,15 +445,22 @@ export default function ActiveCallModal({
         {/* ================= VIDEO MODE BACKGROUND SURFACE ================= */}
         {isVideo && (
           <View style={StyleSheet.absoluteFill}>
-            {/* Simulated Live Remote Video Stream of Astrologer Sanctuary */}
-            <Image
-              source={avatarSource}
-              style={StyleSheet.absoluteFill}
-              resizeMode="cover"
-              blurRadius={Platform.OS === 'ios' ? 1 : 2}
-            />
-            {/* Sacred dark gradient overlay for crystal clear contrast */}
-            <View style={styles.videoDarkOverlay} />
+            {showRemoteVideo ? (
+              <AgoraVideoSurface
+                uid={remoteUid!}
+                style={StyleSheet.absoluteFill}
+              />
+            ) : (
+              <>
+                <Image
+                  source={avatarSource}
+                  style={StyleSheet.absoluteFill}
+                  resizeMode="cover"
+                  blurRadius={Platform.OS === 'ios' ? 4 : 6}
+                />
+                <View style={styles.videoDarkOverlay} />
+              </>
+            )}
 
             {/* Local Devotee Picture-in-Picture (PiP) Window */}
             {!isVideoMuted && (
@@ -370,23 +468,36 @@ export default function ActiveCallModal({
                 style={[
                   styles.localPipCard,
                   {
-                    top: scaleHeight(100),
+                    top: scaleHeight(104),
                     right: scaleWidth(18),
-                    width: scaleWidth(100),
-                    height: scaleHeight(140),
+                    width: scaleWidth(104),
+                    height: scaleHeight(144),
                     borderRadius: scaleWidth(14),
                   },
                 ]}
               >
                 <View style={styles.pipInnerVideo}>
-                  <Ionicons name="person" size={scaleFont(36)} color="#E2E8F0" />
-                  <Text style={[styles.pipLabel, { fontSize: scaleFont(9.5) }]}>You (Live)</Text>
+                  {agoraSession ? (
+                    <AgoraVideoSurface
+                      uid={0}
+                      zOrderMediaOverlay={true}
+                      style={StyleSheet.absoluteFill}
+                    />
+                  ) : (
+                    <>
+                      <Ionicons name="person" size={scaleFont(36)} color="#E2E8F0" />
+                      <Text style={[styles.pipLabel, { fontSize: scaleFont(9.5) }]}>You</Text>
+                    </>
+                  )}
                 </View>
                 {/* Flip camera shortcut */}
                 <TouchableOpacity
                   activeOpacity={0.8}
-                  onPress={() => setCameraFacing(cameraFacing === 'front' ? 'back' : 'front')}
-                  style={styles.pipFlipBtn}
+                  onPress={() => {
+                    setCameraFacing((prev) => (prev === 'front' ? 'back' : 'front'));
+                    agoraCtrlRef.current?.switchCamera();
+                  }}
+                  style={[styles.pipFlipBtn, { elevation: 12 }]}
                   accessibilityLabel="Flip camera"
                 >
                   <Ionicons name="camera-reverse" size={scaleFont(14)} color="#FFFFFF" />
@@ -413,40 +524,37 @@ export default function ActiveCallModal({
                 {isVideo ? 'RUDHVI VEDIC DARSHAN' : 'RUDHVI VEDIC VOICE'}
               </Text>
               <Text style={[styles.agoraBadge, { fontSize: scaleFont(9.5) }]}>
-                AGORA RTC HD ENCRYPTED
+                VEDIC CONSULTATION
               </Text>
             </View>
           </View>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            {/* Audio / Video Switcher Pill */}
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => setCallType(isVideo ? 'audio' : 'video')}
-              style={[styles.switchModePill, { paddingHorizontal: scaleWidth(10), paddingVertical: scaleHeight(5) }]}
-            >
+            {/* Call Type Indicator Pill */}
+            <View style={[styles.switchModePill, { paddingHorizontal: scaleWidth(10), paddingVertical: scaleHeight(5) }]}>
               <Ionicons
-                name={isVideo ? 'mic-outline' : 'videocam-outline'}
-                size={scaleFont(14)}
+                name={isVideo ? 'videocam' : 'mic'}
+                size={scaleFont(13)}
                 color="#FDE68A"
                 style={{ marginRight: 4 }}
               />
               <Text style={[styles.switchModeText, { fontSize: scaleFont(11) }]}>
-                {isVideo ? 'Audio' : 'Video'}
+                {isVideo ? 'Video' : 'Audio'}
               </Text>
-            </TouchableOpacity>
+            </View>
 
-            {/* Rate Badge */}
-            <View style={[styles.rateBadge, { paddingHorizontal: scaleWidth(10), paddingVertical: scaleHeight(5) }]}>
+            {/* Live Wallet Balance Badge (Top Right) */}
+            <View style={[styles.rateBadge, { paddingHorizontal: scaleWidth(10), paddingVertical: scaleHeight(5), flexDirection: 'row', alignItems: 'center', gap: 4 }]}>
+              <Ionicons name="wallet-outline" size={scaleFont(13)} color="#FDE68A" />
               <Text style={[styles.rateBadgeText, { fontSize: scaleFont(11.5) }]}>
-                ₹{ratePerMin}/min
+                ₹{displayedBalance}
               </Text>
             </View>
           </View>
         </View>
 
         {/* Low Balance In-Call Warning Banner with Recharge without ending call */}
-        {callState === 'connected' && effectiveBalance < ratePerMin * 2 && (
+        {callState === 'connected' && displayedBalance < ratePerMin * 2 && (
           <View
             style={{
               marginHorizontal: scaleWidth(16),
@@ -461,7 +569,7 @@ export default function ActiveCallModal({
             }}
           >
             <Text style={{ color: '#FFFFFF', fontSize: scaleFont(11.5), fontWeight: '600', flex: 1, marginRight: scaleWidth(8) }}>
-              Low Balance: ₹{effectiveBalance} (~1 min left at ₹{ratePerMin}/min)
+              Low wallet balance (₹{displayedBalance}) • Recharge to continue
             </Text>
             <TouchableOpacity
               onPress={() => setShowQuickRechargeModal(true)}
@@ -492,7 +600,7 @@ export default function ActiveCallModal({
                 Quick Call Top-up
               </Text>
               <Text style={{ fontSize: scaleFont(12), color: '#64748B', marginBottom: scaleHeight(14) }}>
-                Add credits without ending your call. Current balance: ₹{effectiveBalance}.
+                Add credits without ending your call. Current balance: ₹{displayedBalance}.
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: scaleWidth(8), marginBottom: scaleHeight(14) }}>
                 {[100, 250, 500, 1000].map((amt) => (
@@ -526,62 +634,55 @@ export default function ActiveCallModal({
           </View>
         </Modal>
 
-        {/* ================= CENTER ASTROLOGER HERO & STATUS ================= */}
+        {/* ================= CENTER ASTROLOGER HERO & SINGLE STATUS ================= */}
         <View style={styles.centerContainer}>
-          {!isVideo ? (
-            <View style={styles.avatarRingOuter}>
-              <View style={styles.avatarRingMiddle}>
-                <Image
-                  source={avatarSource}
-                  style={[
-                    styles.avatar,
-                    {
-                      width: scaleWidth(116),
-                      height: scaleWidth(116),
-                      borderRadius: scaleWidth(58),
-                    },
-                  ]}
-                  resizeMode="cover"
-                />
-              </View>
-            </View>
-          ) : (
-            <View style={styles.videoAstrologerBadge}>
-              <View style={styles.liveBeaconDot} />
-              <Text style={[styles.videoAstrologerBadgeText, { fontSize: scaleFont(12) }]}>
-                Live with {astrologer.name}
-              </Text>
-            </View>
-          )}
-
-          {!isVideo && (
+          {(!isVideo || !showRemoteVideo) && (
             <>
-              <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: scaleHeight(16) }}>
-                <Text style={[styles.astrologerName, { fontSize: scaleFont(22) }]}>
+              <View style={styles.avatarRingOuter}>
+                <View style={styles.avatarRingMiddle}>
+                  <Image
+                    source={avatarSource}
+                    style={[
+                      styles.avatar,
+                      {
+                        width: scaleWidth(isVideo ? 96 : 116),
+                        height: scaleWidth(isVideo ? 96 : 116),
+                        borderRadius: scaleWidth(isVideo ? 48 : 58),
+                      },
+                    ]}
+                    resizeMode="cover"
+                  />
+                </View>
+              </View>
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: scaleHeight(14) }}>
+                <Text style={[styles.astrologerName, { fontSize: scaleFont(isVideo ? 20 : 22) }]}>
                   {astrologer.name}
                 </Text>
                 {astrologer.isVerified && (
                   <MaterialCommunityIcons
                     name="check-decagram"
-                    size={scaleFont(20)}
+                    size={scaleFont(19)}
                     color="#38BDF8"
                     style={{ marginLeft: 6 }}
                   />
                 )}
               </View>
 
-              <Text style={[styles.experienceText, { fontSize: scaleFont(13), marginTop: scaleHeight(4) }]}>
-                {astrologer.experienceYears || 10}+ Years Experience • Vedic Astrologer
-              </Text>
+              {!isVideo && (
+                <Text style={[styles.experienceText, { fontSize: scaleFont(13), marginTop: scaleHeight(4) }]}>
+                  {astrologer.experienceYears || 10}+ Years Experience • Vedic Astrologer
+                </Text>
+              )}
             </>
           )}
 
-          {/* Connection State & Timer Box */}
+          {/* Single Connection State / Timer Pill */}
           <View
             style={[
               styles.statusBox,
               {
-                marginTop: isVideo ? scaleHeight(8) : scaleHeight(18),
+                marginTop: showRemoteVideo ? scaleHeight(10) : scaleHeight(16),
                 borderRadius: scaleWidth(20),
                 paddingHorizontal: scaleWidth(18),
                 paddingVertical: scaleHeight(7),
@@ -589,24 +690,18 @@ export default function ActiveCallModal({
               },
             ]}
           >
-            {callState === 'connecting' && (
+            {(callState === 'connecting' || callState === 'securing_agora') && (
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <ActivityIndicator size="small" color="#FCD34D" style={{ marginRight: 8 }} />
                 <Text style={[styles.statusText, { fontSize: scaleFont(13), color: '#FCD34D' }]}>
-                  Initializing Agora RTC Line...
+                  Connecting...
                 </Text>
               </View>
             )}
 
-            {callState === 'securing_agora' && (
-              <Text style={[styles.statusText, { fontSize: scaleFont(13), color: '#93C5FD' }]}>
-                Connecting 256-bit sacred channel...
-              </Text>
-            )}
-
             {callState === 'ringing' && (
               <Text style={[styles.statusText, { fontSize: scaleFont(13), color: '#93C5FD' }]}>
-                Ringing {astrologer.name}'s sanctum...
+                Ringing {astrologer.name}...
               </Text>
             )}
 
@@ -614,13 +709,9 @@ export default function ActiveCallModal({
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <View style={styles.greenPulse} />
                 <Text style={[styles.statusText, { fontSize: scaleFont(14), color: '#4ADE80', marginLeft: 8 }]}>
-                  Connected • {formatTimer(secondsElapsed)}
+                  {showRemoteVideo ? `${astrologer.name} • ` : 'Connected • '}
+                  {formatTimer(secondsElapsed)}
                 </Text>
-                {secondsElapsed > 0 && (
-                  <Text style={[styles.liveBillingText, { fontSize: scaleFont(12.5), marginLeft: 10 }]}>
-                    • ₹{currentTotalBilled}
-                  </Text>
-                )}
               </View>
             )}
           </View>
@@ -641,7 +732,11 @@ export default function ActiveCallModal({
             {/* Audio Mute Button */}
             <TouchableOpacity
               activeOpacity={0.8}
-              onPress={() => setIsMuted(!isMuted)}
+              onPress={() => {
+                const next = !isMuted;
+                setIsMuted(next);
+                agoraCtrlRef.current?.setMuted(next);
+              }}
               style={[
                 styles.roundActionBtn,
                 {
@@ -664,7 +759,11 @@ export default function ActiveCallModal({
             {isVideo && (
               <TouchableOpacity
                 activeOpacity={0.8}
-                onPress={() => setIsVideoMuted(!isVideoMuted)}
+                onPress={() => {
+                  const nextOff = !isVideoMuted;
+                  setIsVideoMuted(nextOff);
+                  agoraCtrlRef.current?.setCameraEnabled(!nextOff);
+                }}
                 style={[
                   styles.roundActionBtn,
                   {
@@ -709,7 +808,11 @@ export default function ActiveCallModal({
             {/* Speakerphone Toggle */}
             <TouchableOpacity
               activeOpacity={0.8}
-              onPress={() => setIsSpeakerOn(!isSpeakerOn)}
+              onPress={() => {
+                const next = !isSpeakerOn;
+                setIsSpeakerOn(next);
+                agoraCtrlRef.current?.setSpeakerphone(next);
+              }}
               style={[
                 styles.roundActionBtn,
                 {
@@ -728,11 +831,78 @@ export default function ActiveCallModal({
               />
             </TouchableOpacity>
           </View>
-
-          <Text style={[styles.endCallNotice, { fontSize: scaleFont(11.5), marginTop: scaleHeight(14) }]}>
-            Agora RTC channel active • Tap red button to conclude session
-          </Text>
         </View>
+
+        {/* ================= PERMISSION REQUIRED MODAL ================= */}
+        {permissionPrompt && (
+          <Modal visible transparent animationType="fade">
+            <View style={styles.concludedOverlay}>
+              <View
+                style={[
+                  styles.concludedCard,
+                  {
+                    width: Math.min(width - scaleWidth(36), 400),
+                    borderRadius: scaleWidth(20),
+                    padding: scaleWidth(24),
+                  },
+                ]}
+              >
+                <View style={[styles.concludedIconCircle, { backgroundColor: '#FEF3C7' }]}>
+                  <Ionicons name={isVideo ? 'videocam-outline' : 'mic-outline'} size={scaleFont(32)} color="#D97706" />
+                </View>
+
+                <Text style={[styles.concludedTitle, { fontSize: scaleFont(18) }]}>
+                  Permission Required
+                </Text>
+                <Text style={[styles.concludedSub, { fontSize: scaleFont(13), marginBottom: scaleHeight(18) }]}>
+                  {permissionPrompt.message}
+                </Text>
+
+                <View style={{ flexDirection: 'row', gap: scaleWidth(10), width: '100%' }}>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={onClose}
+                    style={{
+                      flex: 1,
+                      paddingVertical: scaleHeight(12),
+                      borderRadius: scaleWidth(12),
+                      backgroundColor: '#F1F5F9',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: scaleFont(14), fontWeight: '600', color: '#475569' }}>
+                      Cancel
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => {
+                      if (!permissionPrompt.canAskAgain) {
+                        openAppPermissionSettings();
+                      } else {
+                        setPermissionPrompt(null);
+                        setRetryKey((k) => k + 1);
+                      }
+                    }}
+                    style={[
+                      styles.doneBtn,
+                      {
+                        flex: 1,
+                        paddingVertical: scaleHeight(12),
+                        borderRadius: scaleWidth(12),
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.doneBtnText, { fontSize: scaleFont(14) }]}>
+                      {permissionPrompt.canAskAgain ? 'Grant Access' : 'Open Settings'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          </Modal>
+        )}
 
         {/* ================= CALL DECLINED / NOT CONNECTED MODAL ================= */}
         {(callOutcome === 'rejected' || callOutcome === 'not_connected') && (

@@ -60,11 +60,11 @@ class IncomingCallModule(private val reactContext: ReactApplicationContext) :
         }
     }
 
-    /** Saves token and API base URL into native SharedPreferences for background call requests. */
+    /** Saves API base URL and auth token into native SharedPreferences for background call requests. */
     @ReactMethod
-    fun saveCredentials(token: String?, baseUrl: String?) {
+    fun saveCredentials(apiUrl: String?, token: String?) {
         try {
-            IncomingCallNotifications.saveCredentials(reactContext, token, baseUrl)
+            IncomingCallNotifications.saveCredentials(reactContext, token, apiUrl)
         } catch (_: Exception) {}
     }
 
@@ -105,7 +105,7 @@ class IncomingCallModule(private val reactContext: ReactApplicationContext) :
      *  the native call card, or null. Cleared after being read so a remount
      *  does not re-process it. */
     @ReactMethod
-    fun getPendingCallAction(callback: Callback) {
+    fun getPendingCallAction(promise: Promise) {
         try {
             val intent = reactContext.currentActivity?.intent
             val action = intent?.getStringExtra(IncomingCallNotifications.EXTRA_ACTION)
@@ -113,12 +113,12 @@ class IncomingCallModule(private val reactContext: ReactApplicationContext) :
             if (action != null && payloadStr != null) {
                 intent.removeExtra(IncomingCallNotifications.EXTRA_ACTION)
                 intent.removeExtra(IncomingCallNotifications.EXTRA_PAYLOAD)
-                callback.invoke(action, payloadStr)
+                promise.resolve(buildActionMap(action, payloadStr))
             } else {
-                callback.invoke(null, null)
+                promise.resolve(null)
             }
         } catch (e: Exception) {
-            callback.invoke(null, null)
+            promise.resolve(null)
         }
     }
 
@@ -126,9 +126,9 @@ class IncomingCallModule(private val reactContext: ReactApplicationContext) :
      *  progress — prevents Android from killing Agora audio/video streams when
      *  the user switches to another app. */
     @ReactMethod
-    fun startCallForegroundService() {
+    fun startCallService(callerName: String?, callType: String?) {
         try {
-            CallForegroundService.start(reactContext)
+            CallForegroundService.start(reactContext, callerName, callType)
         } catch (e: Exception) {
             // Best-effort; on some OEMs this may fail silently.
         }
@@ -136,12 +136,22 @@ class IncomingCallModule(private val reactContext: ReactApplicationContext) :
 
     /** Stops the call foreground service when the call ends. */
     @ReactMethod
-    fun stopCallForegroundService() {
+    fun stopCallService() {
         try {
             CallForegroundService.stop(reactContext)
         } catch (e: Exception) {
             // ignore
         }
+    }
+
+    @ReactMethod
+    fun startCallForegroundService() {
+        startCallService(null, null)
+    }
+
+    @ReactMethod
+    fun stopCallForegroundService() {
+        stopCallService()
     }
     @ReactMethod
     fun hasOverlayPermission(promise: Promise) {
@@ -177,12 +187,37 @@ class IncomingCallModule(private val reactContext: ReactApplicationContext) :
 
     // ── Native -> JS ─────────────────────────────────────────────
 
-    private fun emitCallAction(action: String, payloadJson: String) {
-        if (!reactContext.hasActiveReactInstance()) return
-        val map: WritableMap = Arguments.createMap().apply {
+    private fun buildActionMap(action: String, payloadJson: String): WritableMap {
+        val json = try {
+            JSONObject(payloadJson)
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        val callId = json.optString("callId", json.optString("sessionId", ""))
+        val sessionId = json.optString("sessionId", callId)
+        val uidVal = json.optInt("agoraUid", 0)
+        val rateVal = json.optDouble("ratePerMin", 0.0)
+
+        return Arguments.createMap().apply {
             putString("action", action)
+            putString("callId", callId)
+            putString("sessionId", sessionId)
+            if (json.has("callerId")) putString("callerId", json.optString("callerId"))
+            if (json.has("callerName")) putString("callerName", json.optString("callerName"))
+            if (json.has("callerPhoto")) putString("callerPhoto", json.optString("callerPhoto"))
+            putString("callType", if (json.optString("callType") == "video") "video" else "audio")
+            if (!rateVal.isNaN() && rateVal > 0) putDouble("ratePerMin", rateVal)
+            if (json.has("agoraAppId")) putString("agoraAppId", json.optString("agoraAppId"))
+            if (json.has("agoraChannel")) putString("agoraChannel", json.optString("agoraChannel"))
+            if (json.has("agoraToken")) putString("agoraToken", json.optString("agoraToken"))
+            if (uidVal > 0) putInt("agoraUid", uidVal)
             putString("payload", payloadJson)
         }
+    }
+
+    private fun emitCallAction(action: String, payloadJson: String) {
+        if (!reactContext.hasActiveReactInstance()) return
+        val map = buildActionMap(action, payloadJson)
         reactContext
             .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
             .emit("IncomingCallAction", map)

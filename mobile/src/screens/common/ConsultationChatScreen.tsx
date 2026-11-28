@@ -379,7 +379,9 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
                 role,
                 partnerId: isUserRole ? targetAstrologerId : currentUserId,
                 partnerName: partnerTitle,
-                partnerAvatar: isUserRole ? undefined : (res.data.userAvatar || devoteeAvatar),
+                partnerAvatar: isUserRole
+                  ? (res.data.astrologerAvatar || (typeof partnerAvatar === 'string' ? partnerAvatar : undefined))
+                  : (res.data.userAvatar || res.data.devoteeDetails?.avatarUrl || devoteeAvatar),
                 ratePerMin,
                 channel: 'chat',
                 startedAt: new Date(res.data.startedAt || Date.now()).getTime(),
@@ -428,7 +430,9 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
                 role,
                 partnerId: isUserRole ? targetAstrologerId : currentUserId,
                 partnerName: partnerTitle,
-                partnerAvatar: isUserRole ? undefined : devoteeAvatar,
+                partnerAvatar: isUserRole
+                  ? (res.data.astrologerAvatar || (typeof partnerAvatar === 'string' ? partnerAvatar : undefined))
+                  : (res.data.userAvatar || res.data.devoteeDetails?.avatarUrl || devoteeAvatar),
                 ratePerMin,
                 channel: 'chat',
                 startedAt: Date.now(),
@@ -1152,7 +1156,13 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
             languages: ['Hindi', 'English'],
             experienceYears: 8,
             pricePerMin: effectiveRatePerMin,
+            rawAvatarUrl: typeof partnerAvatar === 'string' ? partnerAvatar : '',
             avatarUrl: partnerAvatar || '/assets/astrologers/mentor_hero.jpg',
+            pricing: {
+              chatRate: effectiveRatePerMin,
+              callRate: effectiveRatePerMin,
+              videoRate: effectiveRatePerMin,
+            },
             callEnabled: true,
             chatEnabled: true,
             isOnline: true,

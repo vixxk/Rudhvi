@@ -432,6 +432,7 @@ export default function ProfileScreen({
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.8,
+        base64: true,
       });
 
       if (!pickerResult.canceled && pickerResult.assets && pickerResult.assets.length > 0) {
@@ -441,8 +442,15 @@ export default function ProfileScreen({
         const originalName = asset.fileName || 'profile_avatar.jpg';
 
         setSaving(true);
-        const uploadRes = await uploadMediaFile(fileUri, mimeType, originalName, 'avatars');
-        const finalUrl = uploadRes?.url || fileUri;
+        const uploadRes = await uploadMediaFile(
+          fileUri,
+          mimeType,
+          originalName,
+          'avatars',
+          asset.base64 || undefined
+        );
+        const uploadedUrl = uploadRes?.data?.url || uploadRes?.url || '';
+        const finalUrl = uploadedUrl || fileUri;
 
         handleFieldChange('avatarUrl', finalUrl);
 

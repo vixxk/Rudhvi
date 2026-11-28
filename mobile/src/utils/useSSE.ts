@@ -84,11 +84,12 @@ export function useSSE(targetUserId?: string): SSEUnreadState {
                   const dataStr = trimmed.substring(5).trim();
                   try {
                     const parsed = JSON.parse(dataStr);
+                    const eventPayload = parsed?.type ? parsed : (parsed?.latestMessage || parsed);
                     setUnreadState({
                       unreadCount: typeof parsed.unreadCount === 'number' ? parsed.unreadCount : 0,
                       unreadPeopleCount: typeof parsed.unreadPeopleCount === 'number' ? parsed.unreadPeopleCount : 0,
                       hasIncoming: !!parsed.hasIncoming || (parsed.unreadCount || 0) > 0,
-                      latestMessage: parsed.latestMessage || parsed,
+                      latestMessage: eventPayload ? { ...eventPayload, _sseSeq: Date.now() + Math.random() } : eventPayload,
                     });
                   } catch {}
                 }

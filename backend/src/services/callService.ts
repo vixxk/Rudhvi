@@ -2,6 +2,7 @@ import { RtcTokenBuilder, RtcRole } from 'agora-token';
 import ConsultationSession, { IConsultationSession } from '../models/consultationChat.model';
 import UserProfile from '../models/userProfile.model';
 import AstrologerAccount from '../models/astrologerAccount.model';
+import Astrologer from '../models/astrologer.model';
 import WalletTransaction from '../models/walletTransaction.model';
 import sseService from './sseService';
 import PushService from './pushService';
@@ -9,7 +10,10 @@ import { env } from '../config/env';
 
 const CALL_BILLING_INTERVAL_MS = 60_000;
 const INCOMING_CALL_TTL_MS = 45_000;
+const ORPHANED_CALL_TTL_MS = 2 * 60 * 60 * 1000;
 const LOW_BALANCE_WARNING_MINUTES = 2;
+const CALLER_AGORA_UID = 101;
+const ASTROLOGER_AGORA_UID = 102;
 
 const callBillingTimers = new Map<string, NodeJS.Timeout>();
 
@@ -51,13 +55,52 @@ async function findAstrologerByIdOrName(astrologerId: string) {
   if (!astrologerId) return null;
   const trimmed = String(astrologerId).trim();
   const isObjectId = /^[0-9a-fA-F]{24}$/.test(trimmed);
-  return AstrologerAccount.findOne({
+  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const exactRegex = new RegExp(`^${escaped}$`, 'i');
+
+  const direct = await AstrologerAccount.findOne({
     $or: [
       ...(isObjectId ? [{ _id: trimmed }] : []),
       { email: trimmed },
-      { name: new RegExp(`^${trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+      { phone: trimmed },
+      { name: exactRegex },
+      { displayName: exactRegex },
     ],
   });
+  if (direct) return direct;
+
+  // Fallback: map directory Astrologer entry -> AstrologerAccount
+  const dirEntry = await Astrologer.findOne({
+    $or: [
+      ...(isObjectId ? [{ _id: trimmed }] : []),
+      { name: exactRegex },
+    ],
+  }).lean();
+
+  if (dirEntry?.name) {
+    const dirEsc = String(dirEntry.name).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const dirRegex = new RegExp(`^${dirEsc}$`, 'i');
+    return AstrologerAccount.findOne({
+      $or: [{ name: dirRegex }, { displayName: dirRegex }],
+    });
+  }
+  return null;
+}
+
+function getAstroTargetIds(astro: any, fallbackId?: string): string[] {
+  return Array.from(
+    new Set(
+      [
+        astro?._id ? astro._id.toString() : '',
+        fallbackId || '',
+        astro?.email || '',
+        astro?.name || '',
+        astro?.displayName || '',
+      ]
+        .map((s) => String(s || '').trim())
+        .filter(Boolean)
+    )
+  );
 }
 
 async function findSessionByAnyId(sessionId: string) {
@@ -287,10 +330,14 @@ export const CallService = {
       throw Object.assign(new Error('userId and astrologerId are required'), { statusCode: 400 });
     }
 
-    const user = await UserProfile.findOne({ userId });
+    const isUserObjId = /^[0-9a-fA-F]{24}$/.test(String(userId));
+    const user = await UserProfile.findOne({
+      $or: [{ userId }, ...(isUserObjId ? [{ _id: userId }] : [])],
+    });
     if (!user) {
       throw Object.assign(new Error('Devotee profile not found'), { statusCode: 404 });
     }
+    const resolvedUserId = user.userId || String(user._id);
 
     const astrologer = await findAstrologerByIdOrName(astrologerId);
     if (!astrologer) {
@@ -311,16 +358,32 @@ export const CallService = {
     }
 
     const astroIdStr = astrologer._id.toString();
+    const astroTargets = getAstroTargetIds(astrologer, astrologerId);
 
-    // Clean up stale unaccepted calls older than 45 seconds (Mingo pattern)
+    // Clean up stale unaccepted calls older than 45 seconds or orphaned active calls > 2h
     const staleCutoff = new Date(Date.now() - INCOMING_CALL_TTL_MS);
+    const orphanCutoff = new Date(Date.now() - ORPHANED_CALL_TTL_MS);
     await ConsultationSession.updateMany(
       {
-        astrologerId: { $in: [astroIdStr, astrologerId] },
+        astrologerId: { $in: astroTargets },
         channel: { $in: ['audio', 'video'] },
-        status: { $in: ['pending', 'active'] },
-        isAccepted: { $ne: true },
-        createdAt: { $lt: staleCutoff },
+        $or: [
+          {
+            status: { $in: ['pending', 'active'] },
+            isAccepted: { $ne: true },
+            createdAt: { $lt: staleCutoff },
+          },
+          {
+            status: 'active',
+            createdAt: { $lt: orphanCutoff },
+          },
+          {
+            // Cancel prior pending call from the same user if they retried quickly
+            userId: resolvedUserId,
+            status: 'pending',
+            isAccepted: { $ne: true },
+          },
+        ],
       },
       {
         $set: {
@@ -333,7 +396,7 @@ export const CallService = {
 
     // Check if astrologer is currently in an active accepted call or fresh ringing call
     const existingBusyCall = await ConsultationSession.findOne({
-      astrologerId: { $in: [astroIdStr, astrologerId] },
+      astrologerId: { $in: astroTargets },
       channel: { $in: ['audio', 'video'] },
       $or: [
         { status: 'active' },
@@ -347,20 +410,22 @@ export const CallService = {
 
     // Create new pending call session
     const consultationId = `CALL_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
-    const agoraCaller = buildAgoraCredentials(consultationId);
-    const agoraAstro = buildAgoraCredentials(consultationId);
+    const agoraCaller = buildAgoraCredentials(consultationId, CALLER_AGORA_UID);
+    const agoraAstro = buildAgoraCredentials(consultationId, ASTROLOGER_AGORA_UID);
 
     const resolvedUserName = userName || user.fullName || 'Devotee';
     const resolvedUserAvatar = userAvatar || user.avatarUrl || '';
+    const resolvedAstroAvatar =
+      astrologer.profilePhoto || astrologer.avatarUrl || '/assets/astrologers/mentor_hero.jpg';
 
     const session = await ConsultationSession.create({
       consultationId,
-      userId,
+      userId: resolvedUserId,
       userName: resolvedUserName,
       userAvatar: resolvedUserAvatar,
       astrologerId: astroIdStr,
       astrologerName: astrologer.displayName || astrologer.name,
-      astrologerAvatar: astrologer.avatarUrl || astrologer.profilePhoto || '/assets/astrologers/verified_acharya.jpg',
+      astrologerAvatar: resolvedAstroAvatar,
       channel: callType,
       status: 'pending',
       isAccepted: false,
@@ -377,14 +442,14 @@ export const CallService = {
     astrologer.busySince = new Date();
     await astrologer.save();
 
-    const rejectUrl = apiBaseUrl ? `${apiBaseUrl.replace(/\/$/, '')}/api/calls/reject` : '';
+    const rejectUrl = apiBaseUrl ? `${apiBaseUrl.replace(/\/$/, '')}/api/v1/calls/reject` : '';
 
     const incomingPayload = {
       type: 'incoming_call',
       callId: consultationId,
       sessionId: consultationId,
       roomId: consultationId,
-      callerId: userId,
+      callerId: resolvedUserId,
       callerName: resolvedUserName,
       callerPhoto: resolvedUserAvatar,
       astrologerId: astroIdStr,
@@ -399,12 +464,12 @@ export const CallService = {
     };
 
     // Real-time SSE notification (foreground / connected)
-    await sseService.notifyUser(astroIdStr, incomingPayload);
+    await sseService.notifyUser(astroIdStr, { ...incomingPayload, targetIds: astroTargets });
 
     // Push notification (background / killed state)
     PushService.sendPushNotification(astroIdStr, {
       title: `Incoming ${callType === 'video' ? 'Video' : 'Audio'} Call`,
-      body: `${resolvedUserName} is calling you (₹${ratePerMin}/min)`,
+      body: `${resolvedUserName} is calling you`,
       data: incomingPayload,
       priority: 'high',
       channelId: 'incoming_calls',
@@ -416,6 +481,7 @@ export const CallService = {
       callType,
       ratePerMin,
       status: session.status,
+      userWalletBalance: currentBalance,
       agoraAppId: agoraCaller.appId,
       agoraChannel: consultationId,
       agoraToken: agoraCaller.token,
@@ -451,7 +517,9 @@ export const CallService = {
       startCallBillingTimer(session.consultationId);
     }
 
-    const agoraAstro = buildAgoraCredentials(session.agoraChannel || session.consultationId);
+    const agoraAstro = buildAgoraCredentials(session.agoraChannel || session.consultationId, ASTROLOGER_AGORA_UID);
+    const astro = await findAstrologerByIdOrName(session.astrologerId || session.astrologerName);
+    const astroTargets = getAstroTargetIds(astro, session.astrologerId);
 
     const acceptedPayload = {
       type: 'call_accepted',
@@ -467,7 +535,7 @@ export const CallService = {
     };
 
     await sseService.notifyUser(session.userId, acceptedPayload);
-    await sseService.notifyUser(session.astrologerId, acceptedPayload);
+    await sseService.notifyUser(session.astrologerId, { ...acceptedPayload, targetIds: astroTargets });
 
     return {
       sessionId: session.consultationId,
@@ -740,14 +808,34 @@ export const CallService = {
       endedAt: endTime,
     };
 
+    const astroObj = await findAstrologerByIdOrName(session.astrologerId || session.astrologerName);
+    const astroTargets = getAstroTargetIds(astroObj, session.astrologerId);
+    const finalBalance = await CallService.getUserWalletBalance(session.userId);
+
     await sseService.notifyUser(session.userId, endPayload);
-    await sseService.notifyUser(session.astrologerId, endPayload);
+    await sseService.notifyUser(session.userId, {
+      type: 'balance_updated',
+      sessionId: session.consultationId,
+      walletBalance: finalBalance,
+      totalMinutes: connectedMins,
+      totalBilled: actualFinalBilled,
+    });
+    await sseService.notifyUser(session.astrologerId, { ...endPayload, targetIds: astroTargets });
 
     return endPayload;
   },
 
   getSession: async (sessionId: string): Promise<IConsultationSession | null> => {
     return findSessionByAnyId(sessionId);
+  },
+
+  getUserWalletBalance: async (userId: string): Promise<number> => {
+    if (!userId) return 0;
+    const isObjId = /^[0-9a-fA-F]{24}$/.test(String(userId));
+    const user = await UserProfile.findOne({
+      $or: [{ userId }, ...(isObjId ? [{ _id: userId }] : [])],
+    }).lean();
+    return Math.max(0, Number(user?.walletBalance || 0));
   },
 
   getActiveSession: async (userId: string) => {
@@ -758,16 +846,26 @@ export const CallService = {
     }).sort({ createdAt: -1 });
   },
 
-  getActiveIncomingCall: async (astrologerId: string) => {
+  getActiveIncomingCall: async (astrologerId: string, astrologerName?: string) => {
     const cutoff = new Date(Date.now() - INCOMING_CALL_TTL_MS);
-    const astro = await findAstrologerByIdOrName(astrologerId);
-    const ids = [astrologerId];
-    if (astro) {
-      ids.push(astro._id.toString());
-    }
+    const astro =
+      (await findAstrologerByIdOrName(astrologerId)) ||
+      (astrologerName ? await findAstrologerByIdOrName(astrologerName) : null);
+
+    const ids = Array.from(
+      new Set([astrologerId, ...(astro ? getAstroTargetIds(astro) : [])].filter(Boolean))
+    );
+    const nameClauses = [astrologerName, astro?.name, astro?.displayName]
+      .filter(Boolean)
+      .map((n) => ({
+        astrologerName: new RegExp(`^${String(n).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+      }));
 
     const session = await ConsultationSession.findOne({
-      astrologerId: { $in: ids },
+      $or: [
+        ...(ids.length ? [{ astrologerId: { $in: ids } }] : []),
+        ...nameClauses,
+      ],
       channel: { $in: ['audio', 'video'] },
       status: 'pending',
       isAccepted: { $ne: true },
@@ -776,7 +874,7 @@ export const CallService = {
 
     if (!session) return null;
 
-    const agoraAstro = buildAgoraCredentials(session.agoraChannel || session.consultationId);
+    const agoraAstro = buildAgoraCredentials(session.agoraChannel || session.consultationId, ASTROLOGER_AGORA_UID);
 
     return {
       callId: session.consultationId,

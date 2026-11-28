@@ -14,7 +14,6 @@ import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -67,12 +66,18 @@ class IncomingCallActivity : Activity() {
         }
 
         // Wake + show over the lock screen / any app (like a real phone call).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
         window.addFlags(
             WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
                 WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
                 WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
                 WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
         )
+        window.statusBarColor = Color.TRANSPARENT
+        window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
         setContentView(buildUi(payload))
         startRinging(payload)
@@ -253,26 +258,52 @@ class IncomingCallActivity : Activity() {
     // ── UI ───────────────────────────────────────────────────────
 
     private fun buildUi(payload: JSONObject): View {
-        val callerName = payload.optString("callerName", "Rudhvi User")
+        val callerName = payload.optString("callerName", "Devotee")
         val callType = payload.optString("callType", "audio")
         val isVideo = callType == "video"
         val dp = resources.displayMetrics.density
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
 
-        // Full screen root layout with dark gradient background
+        val keyguardManager = getSystemService(KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        val isLocked = keyguardManager?.isKeyguardLocked == true
+
         val root = FrameLayout(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xFF0A0A0F.toInt(), 0xFF141028.toInt(), 0xFF09090E.toInt())
-            )
+            setBackgroundColor(if (isLocked) 0xEB120406.toInt() else Color.TRANSPARENT)
         }
 
-        // 1. Top Bar Header - Rudhvi Logo Image (Top Left)
+        // Top floating overlay card styled with Rudhvi deep maroon + gold
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val padH = (16 * dp).toInt()
+            val padV = (16 * dp).toInt()
+            setPadding(padH, padV, padH, padV)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xFA2B070C.toInt(), 0xFA1B0508.toInt())
+            ).apply {
+                cornerRadius = 22 * dp
+                setStroke((1.5f * dp).toInt(), 0xFFD99426.toInt())
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                elevation = 18 * dp
+            }
+        }
+
+        // Header strip inside floating card: logo + incoming call pill
+        val topStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val brandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val logoImage = android.widget.ImageView(this).apply {
-            scaleType = android.widget.ImageView.ScaleType.FIT_START
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             try {
-                var resId = resources.getIdentifier("tuktuk_logo", "drawable", packageName)
+                var resId = resources.getIdentifier("rudhvi_logo", "drawable", packageName)
                 if (resId == 0) {
                     resId = resources.getIdentifier("mingo_logo", "drawable", packageName)
                 }
@@ -281,109 +312,142 @@ class IncomingCallActivity : Activity() {
                 }
             } catch (_: Exception) {}
         }
-        val logoParams = FrameLayout.LayoutParams(
-            (screenWidth * 0.40f).toInt(),
-            (screenHeight * 0.06f).toInt()
-        ).apply {
-            topMargin = (screenHeight * 0.05f).toInt()
-            leftMargin = (screenWidth * 0.05f).toInt()
-            gravity = Gravity.TOP or Gravity.START
-        }
-        root.addView(logoImage, logoParams)
+        brandRow.addView(logoImage, LinearLayout.LayoutParams((20 * dp).toInt(), (20 * dp).toInt()))
 
-        // 2. Center Section (Avatar + Caller Name + Subtitle)
-        val centerCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+        val brandText = TextView(this).apply {
+            text = "RUDHVI"
+            setTextColor(0xFFF3C669.toInt())
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.08f
+            setPadding((6 * dp).toInt(), 0, 0, 0)
+        }
+        brandRow.addView(brandText)
+
+        topStrip.addView(
+            brandRow,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+
+        val typePill = TextView(this).apply {
+            text = if (isVideo) "● Video Call" else "● Audio Call"
+            setTextColor(0xFF4ADE80.toInt())
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding((10 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 12 * dp
+                setColor(0x2210B981)
+                setStroke((1 * dp).toInt(), 0x5510B981)
+            }
+        }
+        topStrip.addView(typePill)
+        card.addView(topStrip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // Caller info row: Avatar + Name + Subtitle
+        val infoRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, (14 * dp).toInt(), 0, (16 * dp).toInt())
         }
 
-        // Avatar size: 36% of screen width
-        val avatarSizePx = (screenWidth * 0.36f).toInt()
+        val avatarSizePx = (60 * dp).toInt()
         val avatarView = buildAvatar(callerName, avatarSizePx, dp, payload.optString("callerPhoto"))
-        centerCol.addView(avatarView, LinearLayout.LayoutParams(avatarSizePx, avatarSizePx))
+        infoRow.addView(avatarView, LinearLayout.LayoutParams(avatarSizePx, avatarSizePx))
 
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((14 * dp).toInt(), 0, 0, 0)
+        }
         val nameView = TextView(this).apply {
             text = callerName
             setTextColor(Color.WHITE)
-            textSize = 24f
+            textSize = 19f
             typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
             maxLines = 1
         }
-        val nameParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = (screenHeight * 0.03f).toInt()
-        }
-        centerCol.addView(nameView, nameParams)
-
         val subtitleView = TextView(this).apply {
-            text = if (isVideo) "Incoming Video Call..." else "Incoming Audio Call..."
-            setTextColor(0xFFC084FC.toInt()) // Light purple
-            textSize = 16f
-            typeface = Typeface.DEFAULT
+            text = if (isVideo) "Incoming video consultation..." else "Incoming audio consultation..."
+            setTextColor(0xFFD6C7C2.toInt())
+            textSize = 13f
+            maxLines = 1
+            setPadding(0, (3 * dp).toInt(), 0, 0)
+        }
+        textCol.addView(nameView)
+        textCol.addView(subtitleView)
+        infoRow.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(infoRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // Action row: Decline + Accept pill buttons
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        val subtitleParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = (screenHeight * 0.01f).toInt()
-        }
-        centerCol.addView(subtitleView, subtitleParams)
 
-        val centerParams = FrameLayout.LayoutParams(
+        val declineBtn = TextView(this).apply {
+            text = "✕  Decline"
+            setTextColor(Color.WHITE)
+            textSize = 14.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 14 * dp
+                setColor(0xFFDC2626.toInt())
+            }
+            setOnClickListener {
+                IncomingCallNotifications.handleCardAction(
+                    this@IncomingCallActivity,
+                    IncomingCallNotifications.ACTION_DECLINE,
+                    payload
+                )
+                finish()
+            }
+        }
+        val acceptBtn = TextView(this).apply {
+            text = if (isVideo) "📹  Accept" else "📞  Accept"
+            setTextColor(Color.WHITE)
+            textSize = 14.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 14 * dp
+                setColor(0xFF15803D.toInt())
+            }
+            setOnClickListener {
+                IncomingCallNotifications.handleCardAction(
+                    this@IncomingCallActivity,
+                    IncomingCallNotifications.ACTION_ACCEPT,
+                    payload
+                )
+                finish()
+            }
+        }
+
+        val btnHeight = (46 * dp).toInt()
+        val declineParams = LinearLayout.LayoutParams(0, btnHeight, 1f).apply {
+            marginEnd = (8 * dp).toInt()
+        }
+        val acceptParams = LinearLayout.LayoutParams(0, btnHeight, 1f).apply {
+            marginStart = (8 * dp).toInt()
+        }
+        btnRow.addView(declineBtn, declineParams)
+        btnRow.addView(acceptBtn, acceptParams)
+        card.addView(btnRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val cardMarginH = (screenWidth * 0.04f).toInt()
+        val cardParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.WRAP_CONTENT
         ).apply {
-            topMargin = (screenHeight * 0.26f).toInt()
+            leftMargin = cardMarginH
+            rightMargin = cardMarginH
+            topMargin = if (isLocked) (screenHeight * 0.14f).toInt() else (screenHeight * 0.055f).toInt()
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         }
-        root.addView(centerCol, centerParams)
-
-        // 3. Bottom Actions Section (Swipe Right to Answer & Swipe Left to Decline)
-        val actionsCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-
-        val acceptIcon = if (isVideo) "\uD83C\uDFA5" else "\uD83D\uDCDE" // 📹 or 📞
-
-        // Row 1: Swipe Right to Answer (Left to Right)
-        val swipeAnswerView = buildSwipeButton(
-            label = "Swipe right to answer",
-            iconText = acceptIcon,
-            color = 0xFF10B981.toInt(),
-            isLeftDirection = false
-        ) {
-            IncomingCallNotifications.handleCardAction(this, IncomingCallNotifications.ACTION_ACCEPT, payload)
-            finish()
-        }
-
-        // Row 2: Swipe Left to Decline (Right to Left)
-        val swipeDeclineView = buildSwipeButton(
-            label = "Swipe left to decline",
-            iconText = "\u2715", // ✕
-            color = 0xFFEF4444.toInt(),
-            isLeftDirection = true
-        ) {
-            IncomingCallNotifications.handleCardAction(this, IncomingCallNotifications.ACTION_DECLINE, payload)
-            finish()
-        }
-
-        val rowWidthPx = (screenWidth * 0.86f).toInt()
-        val rowHeightPx = (52 * dp).toInt()
-
-        actionsCol.addView(swipeAnswerView, LinearLayout.LayoutParams(rowWidthPx, rowHeightPx))
-
-        val declineParams = LinearLayout.LayoutParams(rowWidthPx, rowHeightPx).apply {
-            topMargin = (16 * dp).toInt()
-        }
-        actionsCol.addView(swipeDeclineView, declineParams)
-
-        val actionsParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            bottomMargin = (screenHeight * 0.05f).toInt()
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        }
-        root.addView(actionsCol, actionsParams)
+        root.addView(card, cardParams)
 
         return root
     }
@@ -392,21 +456,21 @@ class IncomingCallActivity : Activity() {
         val ring = FrameLayout(this)
         ring.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(0xFF1E1B2E.toInt())
-            setStroke((3 * dp).toInt(), 0xFFA855F7.toInt())
+            setColor(0xFF2B070C.toInt())
+            setStroke((2 * dp).toInt(), 0xFFD99426.toInt())
         }
         val innerSize = (sizePx * 0.90f).toInt()
 
         val circle = FrameLayout(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xFF2A2A2A.toInt())
+                setColor(0xFF4A0D12.toInt())
             }
         }
         val letter = TextView(this).apply {
             text = name.firstOrNull()?.uppercase() ?: "?"
-            setTextColor(Color.WHITE)
-            textSize = 36f
+            setTextColor(0xFFF3C669.toInt())
+            textSize = 22f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         }
@@ -427,162 +491,5 @@ class IncomingCallActivity : Activity() {
 
         ring.addView(circle, FrameLayout.LayoutParams(innerSize, innerSize, Gravity.CENTER))
         return ring
-    }
-
-    private fun buildSwipeButton(
-        label: String,
-        iconText: String,
-        color: Int,
-        isLeftDirection: Boolean,
-        onSwipeAction: () -> Unit
-    ): View {
-        val dp = resources.displayMetrics.density
-        val screenWidth = resources.displayMetrics.widthPixels
-        val trackWidthPx = (screenWidth * 0.86f).toInt()
-        val trackHeightPx = (52 * dp).toInt()
-        val knobSizePx = (44 * dp).toInt()
-        val marginPx = (4 * dp).toInt()
-        val maxSwipePx = trackWidthPx - knobSizePx - (marginPx * 2)
-
-        // Outer Track Container
-        val track = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = trackHeightPx / 2f
-                setColor(0xD90A0A0F.toInt())
-                setStroke((1.5f * dp).toInt(), color)
-            }
-        }
-
-        // Dynamic Fill Overlay
-        val fill = View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = trackHeightPx / 2f
-                setColor(color)
-            }
-            alpha = 0.08f
-        }
-        track.addView(fill, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-
-        // Text & Chevrons Row
-        val textRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-
-        val textView = TextView(this).apply {
-            text = label
-            setTextColor(0xFFE5E7EB.toInt())
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-        }
-
-        val chevronsView = TextView(this).apply {
-            text = if (isLeftDirection) "««« " else " »»»"
-            setTextColor(color)
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-        }
-
-        if (isLeftDirection) {
-            textRow.addView(chevronsView)
-            textRow.addView(textView)
-        } else {
-            textRow.addView(textView)
-            textRow.addView(chevronsView)
-        }
-
-        val textParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        ).apply {
-            gravity = Gravity.CENTER
-            if (isLeftDirection) {
-                leftMargin = (16 * dp).toInt()
-                rightMargin = (56 * dp).toInt()
-            } else {
-                leftMargin = (56 * dp).toInt()
-                rightMargin = (16 * dp).toInt()
-            }
-        }
-        track.addView(textRow, textParams)
-
-        // Knob Button View
-        val knob = TextView(this).apply {
-            text = iconText
-            textSize = 20f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(color)
-            }
-        }
-
-        val knobParams = FrameLayout.LayoutParams(knobSizePx, knobSizePx).apply {
-            gravity = Gravity.CENTER_VERTICAL or (if (isLeftDirection) Gravity.END else Gravity.START)
-            if (isLeftDirection) {
-                rightMargin = marginPx
-            } else {
-                leftMargin = marginPx
-            }
-        }
-        track.addView(knob, knobParams)
-
-        // Gesture Handler for Knob Dragging
-        var initialTouchX = 0f
-        var isSwiped = false
-
-        knob.setOnTouchListener { _, event ->
-            if (isSwiped) return@setOnTouchListener true
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    initialTouchX = event.rawX
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - initialTouchX
-                    if (isLeftDirection) {
-                        if (dx < 0) {
-                            val clampedDx = Math.max(dx, -maxSwipePx.toFloat())
-                            knob.translationX = clampedDx
-                            fill.alpha = 0.08f + (Math.abs(clampedDx) / maxSwipePx.toFloat()) * 0.25f
-                        }
-                    } else {
-                        if (dx > 0) {
-                            val clampedDx = Math.min(dx, maxSwipePx.toFloat())
-                            knob.translationX = clampedDx
-                            fill.alpha = 0.08f + (clampedDx / maxSwipePx.toFloat()) * 0.25f
-                        }
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val dx = event.rawX - initialTouchX
-                    val dragDist = if (isLeftDirection) -dx else dx
-                    if (dragDist >= maxSwipePx * 0.55f) {
-                        isSwiped = true
-                        knob.animate()
-                            .translationX(if (isLeftDirection) -maxSwipePx.toFloat() else maxSwipePx.toFloat())
-                            .setDuration(120)
-                            .withEndAction { onSwipeAction() }
-                            .start()
-                    } else {
-                        knob.animate()
-                            .translationX(0f)
-                            .setDuration(180)
-                            .withEndAction { fill.alpha = 0.08f }
-                            .start()
-                    }
-                    true
-                }
-                else -> false
-            }
-        }
-
-        return track
     }
 }

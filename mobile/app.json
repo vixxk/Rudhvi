@@ -6,23 +6,37 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FAF8F5"
+    },
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSMicrophoneUsageDescription": "Allow Rudhvi to access your microphone for voice search of pujas, samagri, and rashifal.",
+        "NSCameraUsageDescription": "Allow Rudhvi to access your camera for live video consultations with astrologers.",
+        "NSMicrophoneUsageDescription": "Allow Rudhvi to access your microphone for live audio and video consultations and voice search.",
         "NSSpeechRecognitionUsageDescription": "Allow Rudhvi to recognize your voice for spoken queries across all languages."
       }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#9E1B22",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "permissions": [
+        "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS"
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.ACCESS_WIFI_STATE",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+        "android.permission.FOREGROUND_SERVICE_CAMERA",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ],
       "package": "com.talkmingo.mobile"
     },
@@ -34,6 +48,27 @@
       "expo-video",
       "expo-sharing",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Rudhvi to access your camera for live video consultations.",
+          "microphonePermission": "Allow Rudhvi to access your microphone for live audio and video consultations.",
+          "recordAudioAndroid": true
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#800000",
+          "sounds": ["./assets/sounds/incoming-call.wav"]
+        }
+      ],
+      [
+        "onesignal-expo-plugin",
+        {
+          "mode": "production"
+        }
+      ],
+      [
         "expo-speech-recognition",
         {
           "microphonePermission": "Allow Rudhvi to access your microphone for voice search of pujas, samagri, and rashifal.",
@@ -44,8 +79,9 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "8b24eb09-4ebb-4ba7-88c5-a91dbabe4527"
+        "projectId": "3ca0b4f9-3a2c-455e-b360-aa3ff93d6886"
       }
-    }
+    },
+    "owner": "vixxk"
   }
 }

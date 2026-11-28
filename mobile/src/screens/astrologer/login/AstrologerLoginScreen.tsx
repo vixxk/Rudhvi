@@ -23,7 +23,8 @@ interface AstrologerLoginScreenProps {
   onBackPress?: () => void;
   onLoginSuccess?: (astrologer: any) => void;
   onNavigateApply?: () => void;
-  onNavigateDevoteeLogin?: () => void;
+  onNavigateDevoteeLogin?: (prefillPhone?: string) => void;
+  initialPhone?: string;
   currentLanguage?: string;
   onLanguageChange?: (lang: string) => void;
 }
@@ -33,6 +34,7 @@ export default function AstrologerLoginScreen({
   onLoginSuccess,
   onNavigateApply,
   onNavigateDevoteeLogin,
+  initialPhone,
   currentLanguage = 'English',
   onLanguageChange,
 }: AstrologerLoginScreenProps): React.JSX.Element {
@@ -45,9 +47,17 @@ export default function AstrologerLoginScreen({
   );
 
   // OTP Mode State
-  const [phone, setPhone] = useState('');
+  const [phone, setPhone] = useState(initialPhone || '');
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
+
+  useEffect(() => {
+    if (initialPhone) {
+      setPhone(initialPhone.replace(/[^0-9]/g, '').slice(0, 10));
+      setOtpSent(false);
+      setOtp('');
+    }
+  }, [initialPhone]);
 
   const [isLoading, setIsLoading] = useState(false);
   const [welcomeModalVisible, setWelcomeModalVisible] = useState(false);
@@ -132,21 +142,24 @@ export default function AstrologerLoginScreen({
           badgeText: 'Devotee Account',
           subBadgeText: `+91 ${phone}`,
           message: 'An account with this mobile number already exists as a Devotee. Would you like to sign in as a Devotee?',
-          confirmText: 'Sign in as Devotee',
+          confirmText: 'Sign in Page',
           cancelText: 'Cancel',
           onConfirm: () => {
             setNoticeModal((prev) => ({ ...prev, visible: false }));
-            if (onNavigateDevoteeLogin) onNavigateDevoteeLogin();
+            if (onNavigateDevoteeLogin) {
+              onNavigateDevoteeLogin(phone.replace(/[^0-9]/g, ''));
+            }
           },
         });
         return;
       }
+      const autoOtp = res?.data?.otp ? String(res.data.otp).slice(0, 4) : '1234';
       setOtpSent(true);
-      setOtp('');
+      setOtp(autoOtp);
     } catch {
       // Offline fallback
       setOtpSent(true);
-      setOtp('');
+      setOtp('1234');
     } finally {
       setIsLoading(false);
     }

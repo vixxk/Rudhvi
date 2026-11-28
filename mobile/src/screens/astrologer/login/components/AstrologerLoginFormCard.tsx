@@ -44,7 +44,7 @@ interface AstrologerLoginFormCardProps {
 
   // Common Props
   onApply: () => void;
-  onNavigateDevoteeLogin?: () => void;
+  onNavigateDevoteeLogin?: (prefillPhone?: string) => void;
   isLoading?: boolean;
 }
 
@@ -289,7 +289,7 @@ export const AstrologerLoginFormCard: React.FC<AstrologerLoginFormCardProps> = (
 
         {onNavigateDevoteeLogin && (
           <TouchableOpacity
-            onPress={onNavigateDevoteeLogin}
+            onPress={() => onNavigateDevoteeLogin()}
             activeOpacity={0.75}
             style={{
               marginTop: scaleHeight(14),

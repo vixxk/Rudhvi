@@ -179,7 +179,7 @@ object IncomingCallNotifications {
             .setAutoCancel(false)
             .setOngoing(true)
             .setShowWhen(true)
-            .setColor(0xFFA855F7.toInt())
+            .setColor(0xFF800000.toInt())
             .setVibrate(longArrayOf(0, 800, 800, 800, 800, 800))
             .setContentIntent(openPending)
             .setFullScreenIntent(fullScreenPending, true)
@@ -327,14 +327,16 @@ object IncomingCallNotifications {
                 if (apiUrl.isBlank()) {
                     val baseUrl = getStoredApiBaseUrl(context)
                     if (!baseUrl.isNullOrBlank()) {
-                        val cleanBase = if (baseUrl.endsWith("/")) baseUrl.dropLast(1) else baseUrl
-                        apiUrl = if (cleanBase.endsWith("/call/reject")) cleanBase
-                                 else if (cleanBase.endsWith("/api")) "$cleanBase/call/reject"
-                                 else "$cleanBase/api/call/reject"
-                    } else {
-                        apiUrl = "https://backend.tuktuk.app/api/call/reject"
+                        val cleanBase = baseUrl.trim().trimEnd('/')
+                        apiUrl = when {
+                            cleanBase.endsWith("/calls/reject") -> cleanBase
+                            cleanBase.endsWith("/api/v1") -> "$cleanBase/calls/reject"
+                            cleanBase.endsWith("/api") -> "$cleanBase/v1/calls/reject"
+                            else -> "$cleanBase/api/v1/calls/reject"
+                        }
                     }
                 }
+                if (apiUrl.isBlank()) return@Thread
                 val url = java.net.URL(apiUrl)
                 val conn = url.openConnection() as java.net.HttpURLConnection
                 conn.requestMethod = "POST"

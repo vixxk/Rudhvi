@@ -7,6 +7,7 @@ export interface Astrologer {
   prefix?: string;
   type: AstrologerType;
   avatarUrl?: any; // require(...) or string url
+  rawAvatarUrl?: string;
   isVerified: boolean;
   isTopRated: boolean;
   isOnline: boolean;
@@ -17,6 +18,11 @@ export interface Astrologer {
   rating: number;
   reviewCount: number;
   pricePerMin: number;
+  pricing?: {
+    chatRate?: number;
+    callRate?: number;
+    videoRate?: number;
+  };
   isFree: boolean;
   callEnabled: boolean;
   chatEnabled: boolean;

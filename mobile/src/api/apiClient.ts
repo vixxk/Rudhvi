@@ -760,12 +760,18 @@ export async function getCallSessionApi(sessionId: string): Promise<any> {
   return res.json();
 }
 
-export async function getActiveIncomingCallApi(astrologerId: string): Promise<{
+export async function getActiveIncomingCallApi(
+  astrologerId: string,
+  astrologerName?: string
+): Promise<{
   success: boolean;
   data?: { call: IncomingCallPayload | null };
 }> {
+  const params = new URLSearchParams();
+  if (astrologerId) params.set('astrologerId', astrologerId);
+  if (astrologerName) params.set('astrologerName', astrologerName);
   const res = await fetch(
-    `${API_BASE_URL}/calls/active-incoming?astrologerId=${encodeURIComponent(astrologerId)}`,
+    `${API_BASE_URL}/calls/active-incoming?${params.toString()}`,
     { headers: { Accept: 'application/json' } }
   );
   return res.json();
