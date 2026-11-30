@@ -13,12 +13,13 @@ const FG_SERVICE_CLASS = 'com.rudhvi.app.CallForegroundService';
 const MODULE_MARKER = 'add(com.rudhvi.app.IncomingCallPackage())';
 
 const KOTLIN_SOURCE_DIR = path.join(__dirname, 'incoming-call', 'android');
-const RINGTONE_SOURCE = path.join(__dirname, '..', 'assets', 'sounds', 'incoming-call.wav');
+const RINGTONE_SOURCE = path.join(__dirname, '..', 'assets', 'sounds', 'incoming_ringtone.wav');
 
 const REQUIRED_PERMISSIONS = [
   'android.permission.POST_NOTIFICATIONS',
   'android.permission.USE_FULL_SCREEN_INTENT',
   'android.permission.WAKE_LOCK',
+  'android.permission.VIBRATE',
   'android.permission.FOREGROUND_SERVICE',
   'android.permission.FOREGROUND_SERVICE_MICROPHONE',
   'android.permission.FOREGROUND_SERVICE_CAMERA',

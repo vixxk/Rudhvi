@@ -19,6 +19,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import SunLogo from '../UserDashboard/components/SunLogo';
+import VedicPopupModal from '../../common/VedicPopupModal';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { useResponsive } from '../../../theme/useResponsive';
@@ -289,25 +290,17 @@ export default function SettingsScreen({
         userName: user?.fullName || 'Devotee Customer',
         userPhone: user?.mobileNumber || '',
         userEmail: (user as any)?.email || '',
+        userRole: 'devotee',
         type: feedbackType,
         category: feedbackCategory,
         rating: feedbackRating,
         message: feedbackText.trim(),
       });
+      setFeedbackText('');
+      setActiveModal('none');
       setFeedbackSubmittedSuccess(true);
-      setTimeout(() => {
-        setFeedbackSubmittedSuccess(false);
-        setFeedbackText('');
-        setActiveModal('none');
-      }, 2200);
     } catch (err: any) {
-      console.warn('Feedback submit fallback:', err);
-      setFeedbackSubmittedSuccess(true);
-      setTimeout(() => {
-        setFeedbackSubmittedSuccess(false);
-        setFeedbackText('');
-        setActiveModal('none');
-      }, 2200);
+      setFeedbackErrorMessage(err?.message || 'Unable to submit feedback right now. Please try again.');
     } finally {
       setFeedbackSubmitting(false);
     }
@@ -902,57 +895,7 @@ export default function SettingsScreen({
               </TouchableOpacity>
             </View>
 
-            {feedbackSubmittedSuccess ? (
-              <View
-                style={{
-                  paddingVertical: scaleHeight(36),
-                  paddingHorizontal: scaleWidth(16),
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <View
-                  style={{
-                    width: scaleWidth(64),
-                    height: scaleWidth(64),
-                    borderRadius: scaleWidth(32),
-                    backgroundColor: '#FEF3C7',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    marginBottom: scaleHeight(16),
-                    borderWidth: 2,
-                    borderColor: '#D4AF37',
-                  }}
-                >
-                  <Ionicons name="checkmark-circle" size={scaleFont(36)} color="#800000" />
-                </View>
-                <Text
-                  style={{
-                    fontFamily: typography.serifBold,
-                    fontSize: scaleFont(19),
-                    color: '#800000',
-                    fontWeight: '700',
-                    textAlign: 'center',
-                    marginBottom: scaleHeight(8),
-                  }}
-                >
-                  Dhanyawad!
-                </Text>
-                <Text
-                  style={{
-                    fontFamily: typography.sansRegular,
-                    fontSize: scaleFont(13),
-                    color: '#4B5563',
-                    textAlign: 'center',
-                    lineHeight: scaleHeight(20),
-                    paddingHorizontal: scaleWidth(12),
-                  }}
-                >
-                  Your {feedbackType === 'suggestion' ? 'suggestion' : 'feedback'} has been submitted to the Rudhvi team. May divine blessings be upon you.
-                </Text>
-              </View>
-            ) : (
-              <ScrollView showsVerticalScrollIndicator={false} style={{ marginTop: scaleHeight(12) }}>
+            <ScrollView showsVerticalScrollIndicator={false} style={{ marginTop: scaleHeight(12) }}>
                 {/* Type Selection: Suggestion vs Feedback */}
                 <Text style={[styles.inputLabel, { fontSize: scaleFont(12), marginBottom: scaleHeight(6) }]}>
                   What would you like to share?
@@ -987,7 +930,7 @@ export default function SettingsScreen({
                         color: feedbackType === 'suggestion' ? colors.primary : '#4B5563',
                       }}
                     >
-                      💡 Suggestion
+                      Suggestion
                     </Text>
                   </TouchableOpacity>
 
@@ -1020,7 +963,7 @@ export default function SettingsScreen({
                         color: feedbackType === 'feedback' ? colors.primary : '#4B5563',
                       }}
                     >
-                      📝 Feedback
+                      Feedback
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -1151,7 +1094,6 @@ export default function SettingsScreen({
                   </Text>
                 </TouchableOpacity>
               </ScrollView>
-            )}
           </View>
         </View>
       </Modal>
@@ -1748,6 +1690,16 @@ export default function SettingsScreen({
           </KeyboardAvoidingView>
         </View>
       </Modal>
+
+      <VedicPopupModal
+        visible={feedbackSubmittedSuccess}
+        type="success"
+        badgeText="DHANYAWAD 🙏"
+        title={feedbackType === 'suggestion' ? 'Suggestion Submitted!' : 'Feedback Submitted!'}
+        message={`Your ${feedbackType === 'suggestion' ? 'suggestion' : 'feedback'} has been submitted to the Rudhvi team and is now visible to the admin. May divine blessings be upon you.`}
+        confirmText="Done"
+        onConfirm={() => setFeedbackSubmittedSuccess(false)}
+      />
     </View>
   );
 }

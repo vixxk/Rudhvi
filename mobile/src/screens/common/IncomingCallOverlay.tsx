@@ -21,7 +21,7 @@ import {
   rejectCallApi,
 } from '../../api/apiClient';
 import { dismissNativeIncomingCall } from '../../utils/callNotifications';
-import { resolveAstrologerAvatar } from '../../utils/astrologerImageUtils';
+import { resolveRemoteAvatarUrl } from '../../utils/astrologerImageUtils';
 import incomingCallNative from '../../utils/incomingCall';
 import SunLogo from '../user/UserDashboard/components/SunLogo';
 
@@ -154,12 +154,17 @@ export default function IncomingCallOverlay({
 }: IncomingCallOverlayProps): React.JSX.Element | null {
   const { scaleFont, scaleWidth, scaleHeight } = useResponsive();
   const [isBusyAction, setIsBusyAction] = useState(false);
+  const [imgError, setImgError] = useState(false);
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const strings = LABELS[currentLanguage] || LABELS.English;
 
   useEffect(() => {
     if (!visible || !call) return;
     setIsBusyAction(false);
+    setImgError(false);
+
+    // Play loud looping ringtone + vibration for both incoming audio & video calls
+    incomingCallNative.startRingtone((call as any).customRingtoneUrl);
 
     const pulse = Animated.loop(
       Animated.sequence([
@@ -177,6 +182,7 @@ export default function IncomingCallOverlay({
         const res = await getCallSessionApi(sessionId);
         const sess = res?.data?.session;
         if (sess && (sess.status === 'cancelled' || sess.status === 'rejected' || sess.status === 'completed')) {
+          incomingCallNative.stopRingtone();
           dismissNativeIncomingCall();
           onDismissed();
         }
@@ -186,6 +192,7 @@ export default function IncomingCallOverlay({
     // 45-second auto-timeout (Mingo pattern)
     const timeout = setTimeout(async () => {
       try {
+        incomingCallNative.stopRingtone();
         dismissNativeIncomingCall();
         await rejectCallApi({ sessionId: call.sessionId || call.callId, reason: 'missed_timeout' });
       } catch {}
@@ -194,6 +201,7 @@ export default function IncomingCallOverlay({
 
     return () => {
       pulse.stop();
+      incomingCallNative.stopRingtone();
       clearInterval(pollCancel);
       clearTimeout(timeout);
     };
@@ -207,6 +215,7 @@ export default function IncomingCallOverlay({
     if (isBusyAction) return;
     setIsBusyAction(true);
     try {
+      incomingCallNative.stopRingtone();
       dismissNativeIncomingCall();
       await rejectCallApi({
         sessionId: call.sessionId || call.callId,
@@ -221,6 +230,7 @@ export default function IncomingCallOverlay({
     if (isBusyAction) return;
     setIsBusyAction(true);
     try {
+      incomingCallNative.stopRingtone();
       dismissNativeIncomingCall();
       const res = await acceptCallApi({
         sessionId: call.sessionId || call.callId,
@@ -239,10 +249,9 @@ export default function IncomingCallOverlay({
     }
   };
 
-  const resolvedPhoto =
-    call.callerPhoto && !call.callerPhoto.includes('verified_acharya') && !call.callerPhoto.includes('mentor_hero')
-      ? resolveAstrologerAvatar(call.callerPhoto, call.callerName || 'Devotee')
-      : null;
+  const resolvedPhoto = !imgError
+    ? resolveRemoteAvatarUrl(call.callerPhoto)
+    : null;
 
   return (
     <Modal visible={visible} transparent animationType="slide" statusBarTranslucent>
@@ -299,7 +308,12 @@ export default function IncomingCallOverlay({
                 ]}
               >
                 {resolvedPhoto ? (
-                  <Image source={resolvedPhoto} style={styles.avatarImage} resizeMode="cover" />
+                  <Image
+                    source={resolvedPhoto}
+                    onError={() => setImgError(true)}
+                    style={styles.avatarImage}
+                    resizeMode="cover"
+                  />
                 ) : (
                   <Text style={[styles.avatarFallbackText, { fontSize: scaleFont(22) }]}>
                     {(call.callerName || 'D').trim().charAt(0).toUpperCase()}

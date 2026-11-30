@@ -2,10 +2,23 @@ import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { AstrologerAccount } from '../models/astrologerAccount.model';
 import { Astrologer } from '../models/astrologer.model';
+import { ConsultationSession } from '../models/consultationChat.model';
 import UserProfile from '../models/userProfile.model';
 import { inMemoryDevotees } from './userAuth.controller';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 import { uploadBufferToS3 } from '../utils/s3';
+import { sanitizeCrossDeviceAvatar } from '../utils/mediaUrl';
+
+function sanitizeAstrologerAccount(acc: any) {
+  if (!acc) return acc;
+  const cleanAvatar =
+    sanitizeCrossDeviceAvatar(acc.profilePhoto) || sanitizeCrossDeviceAvatar(acc.avatarUrl);
+  return {
+    ...acc,
+    avatarUrl: cleanAvatar,
+    profilePhoto: cleanAvatar,
+  };
+}
 
 export const inMemoryAstrologerAccounts = new Map<string, any>();
 
@@ -66,7 +79,7 @@ export async function loginAstrologer(req: Request, res: Response): Promise<void
 
     sendSuccess(res, 200, 'Login successful. Welcome to Astrologer Partner Portal.', {
       token,
-      astrologer: account,
+      astrologer: sanitizeAstrologerAccount(account),
       rememberMe: Boolean(rememberMe),
     });
   } catch (error: any) {
@@ -191,7 +204,7 @@ export async function loginAstrologerOtp(req: Request, res: Response): Promise<v
 
     sendSuccess(res, 200, 'Astrologer login verified successfully.', {
       token,
-      astrologer: account,
+      astrologer: sanitizeAstrologerAccount(account),
     });
   } catch (error: any) {
     sendError(res, 500, error.message || 'OTP verification failed');
@@ -201,22 +214,49 @@ export async function loginAstrologerOtp(req: Request, res: Response): Promise<v
 export async function getAstrologerMe(req: Request, res: Response): Promise<void> {
   try {
     const authHeader = req.headers.authorization;
-    let email = '';
-    if (authHeader && authHeader.startsWith('Bearer rudhvi_astro_token_')) {
+    let identifier = String(req.query.identifier || '').trim();
+    if (!identifier && authHeader && authHeader.startsWith('Bearer rudhvi_astro_token_')) {
       const b64 = authHeader.replace('Bearer rudhvi_astro_token_', '');
-      email = Buffer.from(b64, 'base64').toString('ascii');
+      identifier = Buffer.from(b64, 'base64').toString('ascii').trim();
     }
 
+    const cleanDigits = identifier.replace(/[^0-9]/g, '');
+    const last10 = cleanDigits.length >= 10 ? cleanDigits.slice(-10) : '';
+    const isObjId = /^[0-9a-fA-F]{24}$/.test(identifier);
+
     let account: any = null;
-    if (email) {
+    if (identifier && mongoose.connection.readyState === 1) {
       try {
+        const esc = identifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         account = await AstrologerAccount.findOne({
-          $or: [{ email: email.toLowerCase() }, { phone: { $regex: email.slice(-10) } }],
+          $or: [
+            ...(isObjId ? [{ _id: identifier }] : []),
+            { email: identifier.toLowerCase() },
+            ...(last10 ? [{ phone: { $regex: last10 } }] : []),
+            { name: new RegExp(`^${esc}$`, 'i') },
+            { displayName: new RegExp(`^${esc}$`, 'i') },
+          ],
         }).lean();
       } catch {}
     }
 
-    if (!account) {
+    if (!account && identifier) {
+      for (const val of inMemoryAstrologerAccounts.values()) {
+        const valPhone = String(val?.phone || '').replace(/[^0-9]/g, '');
+        if (
+          (isObjId && String(val._id) === identifier) ||
+          (val.email && val.email.toLowerCase() === identifier.toLowerCase()) ||
+          (last10 && valPhone.endsWith(last10)) ||
+          (val.name && val.name.toLowerCase() === identifier.toLowerCase()) ||
+          (val.displayName && val.displayName.toLowerCase() === identifier.toLowerCase())
+        ) {
+          account = val;
+          break;
+        }
+      }
+    }
+
+    if (!account && mongoose.connection.readyState === 1) {
       try {
         account = await AstrologerAccount.findOne().sort({ createdAt: -1 }).lean();
       } catch {}
@@ -241,8 +281,66 @@ export async function getAstrologerMe(req: Request, res: Response): Promise<void
       };
     }
 
+    // Aggregate overall consultation metrics across all time & channels
+    let totalRequests = 0;
+    let completedFromSessions = 0;
+    let earningsFromSessions = 0;
+    let audioEarnings = 0;
+    let videoEarnings = 0;
+    let chatEarnings = 0;
+
+    if (mongoose.connection.readyState === 1) {
+      try {
+        const idTerms = [account._id ? String(account._id) : '', account.email || ''].filter(Boolean);
+        const nameClauses = [account.name, account.displayName]
+          .filter(Boolean)
+          .map((n) => ({
+            astrologerName: new RegExp(`^${String(n).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+          }));
+
+        const allSessions = await ConsultationSession.find(
+          {
+            $or: [
+              ...(idTerms.length ? [{ astrologerId: { $in: idTerms } }] : []),
+              ...nameClauses,
+            ],
+          },
+          'status channel totalBilled'
+        ).lean();
+
+        totalRequests = allSessions.length;
+        for (const s of allSessions) {
+          if (s.status === 'completed') completedFromSessions += 1;
+          const billed = Number(s.totalBilled) || 0;
+          earningsFromSessions += billed;
+          if (s.channel === 'audio') audioEarnings += billed;
+          else if (s.channel === 'video') videoEarnings += billed;
+          else if (s.channel === 'chat') chatEarnings += billed;
+        }
+      } catch {}
+    }
+
+    const overallCompleted = Math.max(
+      completedFromSessions,
+      Number(account.completedConsultations || 0)
+    );
+    const overallEarnings = Math.max(
+      earningsFromSessions,
+      Number(account.totalEarnings || 0),
+      Number(account.walletBalance || 0)
+    );
+
     sendSuccess(res, 200, 'Astrologer session verified', {
-      astrologer: account,
+      astrologer: sanitizeAstrologerAccount(account),
+      overview: {
+        totalRequests,
+        completedConsultations: overallCompleted,
+        totalEarnings: overallEarnings,
+        walletBalance: Number(account.walletBalance ?? overallEarnings),
+        audioEarnings,
+        videoEarnings,
+        chatEarnings,
+      },
     });
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to fetch astrologer profile');
@@ -346,6 +444,7 @@ export async function updateAstrologerProfile(req: Request, res: Response): Prom
         console.warn('S3 avatar upload in updateAstrologerProfile fallback:', uploadErr);
       }
     }
+    finalPhoto = sanitizeCrossDeviceAvatar(finalPhoto);
 
     const matchConditions: any[] = [];
     if (astrologerId && /^[0-9a-fA-F]{24}$/.test(String(astrologerId))) {
@@ -464,7 +563,7 @@ export async function updateAstrologerProfile(req: Request, res: Response): Prom
     }
 
     sendSuccess(res, 200, 'Astrologer partner profile updated successfully', {
-      astrologer: updatedAccount,
+      astrologer: sanitizeAstrologerAccount(updatedAccount),
     });
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to update partner profile');
@@ -534,6 +633,7 @@ export async function applyAstrologer(req: Request, res: Response): Promise<void
         console.warn('S3 avatar upload in applyAstrologer fallback:', uploadErr);
       }
     }
+    avatarUrl = sanitizeCrossDeviceAvatar(avatarUrl);
 
     if (certificateUrl && certificateUrl.startsWith('data:')) {
       try {

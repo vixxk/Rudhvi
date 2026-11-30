@@ -32,6 +32,7 @@ const MODE_SWITCHER_TRANSLATIONS: Record<string, {
   doneLabel?: string;
   audioCallLabel?: string;
   videoCallLabel?: string;
+  offlineNotice?: string;
 }> = {
   English: {
     liveTitle: 'Start Live Now',
@@ -44,36 +45,42 @@ const MODE_SWITCHER_TRANSLATIONS: Record<string, {
     doneLabel: 'Done',
     audioCallLabel: 'Audio Call',
     videoCallLabel: 'Video Call',
+    offlineNotice: 'Currently offline — schedule a consultation slot for later',
   },
   'हिन्दी (Hindi)': {
     liveTitle: 'अभी लाइव शुरू करें',
     liveSub: 'तुरंत जुड़ें',
     scheduleTitle: 'बाद के लिए समय तय करें',
     scheduleSub: 'स्लॉट बुक करें',
+    offlineNotice: 'अभी ऑफ़लाइन हैं — बाद के लिए परामर्श स्लॉट शेड्यूल करें',
   },
   'বাংলা (Bengali)': {
     liveTitle: 'এখনই লাইভ শুরু করুন',
     liveSub: 'তাত্ক্ষণিক সংযোগ',
     scheduleTitle: 'পরের জন্য সময় নির্ধারণ করুন',
     scheduleSub: 'স্লট বুক করুন',
+    offlineNotice: 'বর্তমানে অফলাইন — পরের জন্য পরামর্শ স্লট বুক করুন',
   },
   'తెలుగు (Telugu)': {
     liveTitle: 'ఇప్పుడే లైవ్ ప్రారంభించండి',
     liveSub: 'తక్షణ కనెక్ట్',
     scheduleTitle: 'తర్వాత కోసం షెడ్యూల్ చేయండి',
     scheduleSub: 'స్లాట్ బుక్ చేయండి',
+    offlineNotice: 'ప్రస్తుతం ఆఫ్‌లైన్‌లో ఉన్నారు — తర్వాత కోసం స్లాట్ షెడ్యూల్ చేయండి',
   },
   'मराठी (Marathi)': {
     liveTitle: 'आता थेट सुरू करा',
     liveSub: 'त्वरित जोडा',
     scheduleTitle: 'नंतरसाठी शेड्यूल करा',
     scheduleSub: 'स्लॉट बुक करा',
+    offlineNotice: 'सध्या ऑफलाइन आहेत — नंतरसाठी सल्लामसलत स्लॉट बुक करा',
   },
   'தமிழ் (Tamil)': {
     liveTitle: 'இப்போது நேரலையைத் தொடங்குங்கள்',
     liveSub: 'உடனடி இணைப்பு',
     scheduleTitle: 'பின்னர் திட்டமிடுங்கள்',
     scheduleSub: 'ஸ்லாட்டை பதிவு செய்யுங்கள்',
+    offlineNotice: 'தற்போது ஆஃப்லைனில் உள்ளார் — பின்னரான நேரத்தை முன்பதிவு செய்யுங்கள்',
   },
   'ગુજરાતી (Gujarati)': {
     liveTitle: 'હવે લાઇવ શરૂ કરો',
@@ -83,6 +90,7 @@ const MODE_SWITCHER_TRANSLATIONS: Record<string, {
     purposeLabel: '3. હેતુ / વિષય (વૈકલ્પિક)',
     purposePlaceholder: 'દા.ત.: કારકિર્દી માર્ગદર્શન, કુંડળી મિલન, આરોગ્ય...',
     purposeSummaryPrefix: 'હેતુ',
+    offlineNotice: 'હાલમાં ઓફલાઇન છે — પછી માટે પરામર્શ સ્લોટ શેડ્યૂલ કરો',
   },
   'ಕನ್ನಡ (Kannada)': {
     liveTitle: 'ಈಗಲೇ ಲೈವ್ ಪ್ರಾರಂಭಿಸಿ',
@@ -92,6 +100,7 @@ const MODE_SWITCHER_TRANSLATIONS: Record<string, {
     purposeLabel: '3. ಉದ್ದೇಶ / ವಿಷಯ (ಐಚ್ಛಿಕ)',
     purposePlaceholder: 'ಉದಾ: ವೃತ್ತಿ ಮಾರ್ಗದರ್ಶನ, ಕುಂಡಲಿ ಹೊಂದಾಣಿಕೆ, ಆರೋಗ್ಯ...',
     purposeSummaryPrefix: 'ಉದ್ದೇಶ',
+    offlineNotice: 'ಪ್ರಸ್ತುತ ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿದ್ದಾರೆ — ನಂತರಕ್ಕಾಗಿ ಸ್ಲಾಟ್ ನಿಗದಿಪಡಿಸಿ',
   },
   'മലയാളം (Malayalam)': {
     liveTitle: 'ഇപ്പോൾ ലൈവ് ആരംഭിക്കുക',
@@ -101,6 +110,7 @@ const MODE_SWITCHER_TRANSLATIONS: Record<string, {
     purposeLabel: '3. ഉദ്ദേശ്യം / വിഷയം (ഓപ്ഷണൽ)',
     purposePlaceholder: 'ഉദാ: കരിയർ മാർഗ്ഗനിർദ്ദേശം, ജാതക പൊരുത്തം, ആരോഗ്യം...',
     purposeSummaryPrefix: 'ഉദ്ദേശ്യം',
+    offlineNotice: 'ഇപ്പോൾ ഓഫ്‌ലൈനാണ് — പിന്നീടത്തേക്കുള്ള സ്ലോട്ട് ഷെഡ്യൂൾ ചെയ്യുക',
   },
   'ਪੰਜਾਬੀ (Punjabi)': {
     liveTitle: 'ਹੁਣੇ ਲਾਈਵ ਸ਼ੁਰੂ ਕਰੋ',
@@ -110,6 +120,7 @@ const MODE_SWITCHER_TRANSLATIONS: Record<string, {
     purposeLabel: '3. ਉਦੇਸ਼ / ਵਿਸ਼ਾ (ਵਿਕਲਪਿਕ)',
     purposePlaceholder: 'ਜਿਵੇਂ: ਕਰੀਅਰ ਮਾਰਗਦਰਸ਼ਨ, ਕੁੰਡਲੀ ਮਿਲਾਨ, ਸਿਹਤ...',
     purposeSummaryPrefix: 'ਉਦੇਸ਼',
+    offlineNotice: 'ਇਸ ਵੇਲੇ ਔਫਲਾਈਨ ਹਨ — ਬਾਅਦ ਲਈ ਸਲਾਟ ਬੁੱਕ ਕਰੋ',
   },
   'ଓଡ଼ିଆ (Odia)': {
     liveTitle: 'ବର୍ତ୍ତମାନ ଲାଇଭ୍ ଆରମ୍ଭ କରନ୍ତୁ',
@@ -119,6 +130,7 @@ const MODE_SWITCHER_TRANSLATIONS: Record<string, {
     purposeLabel: '3. ଉଦ୍ଦେଶ୍ୟ / ବିଷୟ (ବୈକଳ୍ପିକ)',
     purposePlaceholder: 'ଯଥା: କ୍ୟାରିଅର୍ ପରାମର୍ଶ, କୁଣ୍ଡଳୀ ମିଳନ, ସ୍ୱାସ୍ଥ୍ୟ...',
     purposeSummaryPrefix: 'ଉଦ୍ଦେଶ୍ୟ',
+    offlineNotice: 'ବର୍ତ୍ତମାନ ଅଫଲାଇନ୍ ଅଛନ୍ତି — ପରେ ପାଇଁ ସ୍ଲଟ୍ ବୁକ୍ କରନ୍ତୁ',
   },
 };
 
@@ -140,7 +152,7 @@ export interface SessionConfirmationModalProps {
   userBalance: number;
   onConfirm: (callType?: 'audio' | 'video') => void;
   onRechargePress?: () => void;
-  onNavigateProfile?: () => void;
+  onNavigateProfile?: (initialTab?: 'personal' | 'birth') => void;
   currentLanguage?: string;
 }
 
@@ -167,8 +179,18 @@ export default function SessionConfirmationModal({
   const [isScheduling, setIsScheduling] = useState<boolean>(false);
   const [scheduleSuccess, setScheduleSuccess] = useState<boolean>(false);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [missingProfileTab, setMissingProfileTab] = useState<'personal' | 'birth'>('birth');
+  const [avatarError, setAvatarError] = useState<boolean>(false);
+
+  React.useEffect(() => {
+    setAvatarError(false);
+    setIsScheduleMode(Boolean(astrologer && !astrologer.isOnline));
+  }, [astrologer?.id, astrologer?.isOnline, visible]);
 
   if (!astrologer) return null;
+
+  const isOffline = !astrologer.isOnline;
+  const effectiveScheduleMode = isOffline || isScheduleMode;
 
   const isChat = mode === 'chat';
   const baseChatRate = Number(astrologer.pricing?.chatRate || astrologer.pricePerMin || 25);
@@ -177,7 +199,9 @@ export default function SessionConfirmationModal({
   const ratePerMin = isChat ? baseChatRate : selectedCallType === 'video' ? videoRate : callRate;
   const isBalanceSufficient = userBalance >= ratePerMin;
   const availableMinutes = ratePerMin > 0 ? Math.floor(userBalance / ratePerMin) : 0;
-  const avatarSource = resolveAstrologerAvatar(astrologer.rawAvatarUrl || astrologer.avatarUrl, astrologer.name);
+  const avatarSource = avatarError
+    ? resolveAstrologerAvatar(undefined, astrologer.name)
+    : resolveAstrologerAvatar(astrologer.rawAvatarUrl || astrologer.avatarUrl, astrologer.name);
 
   const modeTitle = isChat
     ? `${strings.chat || 'Chat'} Consultation`
@@ -228,7 +252,16 @@ export default function SessionConfirmationModal({
 
       setScheduleSuccess(true);
     } catch (err: any) {
-      if (err?.status === 422 || err?.message?.includes('complete your profile') || err?.code === 'PROFILE_INCOMPLETE') {
+      if (
+        err?.status === 422 ||
+        err?.message?.includes('complete your profile') ||
+        err?.code === 'PROFILE_INCOMPLETE' ||
+        err?.data?.code === 'PROFILE_INCOMPLETE'
+      ) {
+        const missing = err?.data?.missing;
+        const targetTab: 'personal' | 'birth' =
+          missing?.fullName || missing?.gender ? 'personal' : 'birth';
+        setMissingProfileTab(targetTab);
         setProfileError(err?.message || 'Please complete your devotee profile first (Full Name, Gender, Birth Date, Time & City) before scheduling.');
       } else {
         setProfileError(err?.message || 'Unable to schedule consultation at this moment.');
@@ -281,7 +314,7 @@ export default function SessionConfirmationModal({
             <View style={styles.kickerRow}>
               <SunLogo size={scaleFont(16)} color={colors.gold} />
               <Text style={[styles.kickerText, { fontSize: scaleFont(11), marginLeft: scaleWidth(6) }]}>
-                {isScheduleMode
+                {effectiveScheduleMode
                   ? 'SCHEDULE FUTURE CONSULTATION'
                   : `CONFIRM ${isChat ? 'CHAT' : selectedCallType === 'video' ? 'VIDEO CALL' : 'AUDIO CALL'} SESSION`}
               </Text>
@@ -304,9 +337,43 @@ export default function SessionConfirmationModal({
             </TouchableOpacity>
           </View>
 
-          {/* Prominently Highlighted Mode Switcher Toggle: Start Live vs Schedule Later */}
+          {/* Prominently Highlighted Mode Switcher Toggle (or Offline Schedule Notice) */}
           {!scheduleSuccess && (() => {
             const ms = getModeSwitcherStrings(currentLanguage);
+            if (isOffline) {
+              return (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: '#FFFBEB',
+                    borderWidth: 1,
+                    borderColor: '#FDE68A',
+                    borderRadius: scaleWidth(12),
+                    paddingHorizontal: scaleWidth(12),
+                    paddingVertical: scaleHeight(9),
+                    marginVertical: scaleHeight(8),
+                  }}
+                >
+                  <Ionicons
+                    name="calendar"
+                    size={scaleFont(16)}
+                    color="#B45309"
+                    style={{ marginRight: scaleWidth(8) }}
+                  />
+                  <Text
+                    style={{
+                      flex: 1,
+                      fontSize: scaleFont(12),
+                      fontWeight: '600',
+                      color: '#92400E',
+                    }}
+                  >
+                    {ms.offlineNotice}
+                  </Text>
+                </View>
+              );
+            }
             return (
               <View
                 style={{
@@ -502,13 +569,14 @@ export default function SessionConfirmationModal({
                   The astrologer will review your Janam Kundli and notify you when the session begins.
                 </Text>
               </View>
-            ) : isScheduleMode ? (
+            ) : effectiveScheduleMode ? (
               <View>
                 {/* Astrologer Hero Badge */}
                 <View style={[styles.astrologerHero, { padding: scaleWidth(10), borderRadius: scaleWidth(14), marginBottom: scaleHeight(12) }]}>
                   <View style={styles.avatarWrapper}>
                     <Image
                       source={avatarSource}
+                      onError={() => setAvatarError(true)}
                       style={[styles.avatar, { width: scaleWidth(48), height: scaleWidth(48), borderRadius: scaleWidth(24) }]}
                       resizeMode="cover"
                     />
@@ -539,7 +607,7 @@ export default function SessionConfirmationModal({
                         activeOpacity={0.85}
                         onPress={() => {
                           handleModalClose();
-                          onNavigateProfile();
+                          onNavigateProfile(missingProfileTab);
                         }}
                         style={{
                           marginTop: scaleHeight(10),
@@ -655,6 +723,7 @@ export default function SessionConfirmationModal({
                   <View style={styles.avatarWrapper}>
                     <Image
                       source={avatarSource}
+                      onError={() => setAvatarError(true)}
                       style={[
                         styles.avatar,
                         {
@@ -840,7 +909,7 @@ export default function SessionConfirmationModal({
                   </Text>
                 </TouchableOpacity>
 
-                {isScheduleMode ? (
+                {effectiveScheduleMode ? (
                   <TouchableOpacity
                     activeOpacity={0.85}
                     onPress={handleScheduleSubmit}

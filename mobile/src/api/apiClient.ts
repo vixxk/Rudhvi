@@ -1,6 +1,5 @@
 import { Platform } from 'react-native';
-import * as FileSystem from 'expo-file-system';
-import { FileSystemUploadType } from 'expo-file-system/legacy';
+import * as FileSystem from 'expo-file-system/legacy';
 import { API_BASE_URL } from '../config/env';
 
 let currentSessionToken: string | null = null;
@@ -193,8 +192,9 @@ export async function loginAstrologerOtpApi(mobileNumber: string, otp: string): 
   });
 }
 
-export async function fetchAstrologerMeApi(): Promise<any> {
-  return apiRequest('/astrologer-auth/me');
+export async function fetchAstrologerMeApi(identifier?: string): Promise<any> {
+  const qs = identifier ? `?identifier=${encodeURIComponent(identifier)}` : '';
+  return apiRequest(`/astrologer-auth/me${qs}`);
 }
 
 export async function forgotPasswordAstrologerApi(email: string): Promise<any> {
@@ -377,8 +377,22 @@ export async function respondToConsultationApi(
   });
 }
 
-export async function fetchConsultationApi(sessionId: string): Promise<any> {
-  return apiRequest(`/consultations/${encodeURIComponent(sessionId)}`);
+export async function fetchConsultationApi(
+  sessionId: string,
+  viewerRole?: 'user' | 'astrologer'
+): Promise<any> {
+  const qs = viewerRole ? `?viewerRole=${encodeURIComponent(viewerRole)}` : '';
+  return apiRequest(`/consultations/${encodeURIComponent(sessionId)}${qs}`);
+}
+
+export async function updateChatPresenceApi(
+  sessionId: string,
+  payload: { role: 'user' | 'astrologer'; active: boolean }
+): Promise<any> {
+  return apiRequest(`/consultations/${encodeURIComponent(sessionId)}/presence`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function sendConsultationMessageApi(
@@ -630,7 +644,7 @@ export async function uploadMediaFile(
   try {
     const uploadResult = await FileSystem.uploadAsync(`${API_BASE_URL}/media/upload`, fileUri, {
       httpMethod: 'POST',
-      uploadType: FileSystemUploadType.MULTIPART,
+      uploadType: FileSystem.FileSystemUploadType.MULTIPART,
       fieldName: 'file',
       parameters: {
         folder: folder || 'avatars',
@@ -667,6 +681,7 @@ export interface FeedbackPayload {
   userName?: string;
   userPhone?: string;
   userEmail?: string;
+  userRole?: 'devotee' | 'astrologer';
   type?: 'feedback' | 'suggestion';
   category?: string;
   rating?: number;
@@ -682,7 +697,11 @@ export async function submitFeedbackApi(payload: FeedbackPayload): Promise<any> 
     },
     body: JSON.stringify(payload),
   });
-  return res.json();
+  const data = await res.json().catch(() => null);
+  if (!res.ok || data?.success === false) {
+    throw new Error(data?.message || `HTTP error! status: ${res.status}`);
+  }
+  return data;
 }
 
 export interface IncomingCallPayload {
@@ -694,6 +713,7 @@ export interface IncomingCallPayload {
   callerPhoto?: string;
   callType: 'audio' | 'video';
   ratePerMin: number;
+  topic?: string;
   agoraAppId: string;
   agoraChannel: string;
   agoraToken: string;

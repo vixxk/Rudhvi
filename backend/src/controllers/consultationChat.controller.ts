@@ -10,6 +10,119 @@ import { sendSuccess, sendError } from '../utils/apiResponse';
 import sseService from '../services/sseService';
 import PushService from '../services/pushService';
 
+const ACTIVE_CHAT_VIEWER_TTL_MS = 12_000;
+const activeChatViewers = new Map<string, { userLastActiveAt?: number; astroLastActiveAt?: number }>();
+
+function setChatViewerPresence(sessionId: string, viewerRole: 'user' | 'astrologer', active: boolean) {
+  const key = String(sessionId || '').trim();
+  if (!key) return;
+  const entry = activeChatViewers.get(key) || {};
+  const ts = active ? Date.now() : 0;
+  if (viewerRole === 'astrologer') {
+    entry.astroLastActiveAt = ts;
+  } else {
+    entry.userLastActiveAt = ts;
+  }
+  activeChatViewers.set(key, entry);
+}
+
+function isRecipientCurrentlyViewingChat(sessionId: string, recipientRole: 'user' | 'astrologer'): boolean {
+  const key = String(sessionId || '').trim();
+  if (!key) return false;
+  const entry = activeChatViewers.get(key);
+  if (!entry) return false;
+  const lastActive = recipientRole === 'astrologer' ? entry.astroLastActiveAt : entry.userLastActiveAt;
+  return Boolean(lastActive && Date.now() - lastActive <= ACTIVE_CHAT_VIEWER_TTL_MS);
+}
+
+async function markSessionMessagesRead(
+  sessionId: string,
+  viewerRole: 'user' | 'astrologer'
+): Promise<boolean> {
+  const key = String(sessionId || '').trim();
+  if (!key) return false;
+  const oppositeRole: 'user' | 'astrologer' = viewerRole === 'astrologer' ? 'user' : 'astrologer';
+  let modified = false;
+  let sessionRef: any = null;
+
+  if (mongoose.connection.readyState === 1) {
+    try {
+      const isObjId = /^[0-9a-fA-F]{24}$/.test(key);
+      const query = {
+        $or: [{ consultationId: key }, ...(isObjId ? [{ _id: key }] : [])],
+      };
+      const updateRes = await ConsultationSession.updateOne(
+        query,
+        { $set: { 'messages.$[m].isRead': true } },
+        { arrayFilters: [{ 'm.senderRole': oppositeRole, 'm.isRead': { $ne: true } }] }
+      );
+      if ((updateRes as any)?.modifiedCount > 0) {
+        modified = true;
+      }
+      sessionRef = await ConsultationSession.findOne(query)
+        .select('consultationId userId astrologerId astrologerName')
+        .lean();
+    } catch {}
+  }
+
+  // Also update in-memory session store if present
+  const memTarget = inMemoryConsultations.get(key) ||
+    Array.from(inMemoryConsultations.values()).find((v) => v.consultationId === key || v._id === key);
+  if (memTarget && Array.isArray(memTarget.messages)) {
+    memTarget.messages.forEach((m: any) => {
+      if (m.senderRole === oppositeRole && m.isRead !== true) {
+        m.isRead = true;
+        modified = true;
+      }
+    });
+    if (!sessionRef) sessionRef = memTarget;
+  }
+
+  if (modified && sessionRef) {
+    const resolvedId = sessionRef.consultationId || key;
+    if (viewerRole === 'astrologer') {
+      if (sessionRef.astrologerId) {
+        sseService.notifyUser(sessionRef.astrologerId, { type: 'messages_read', sessionId: resolvedId }).catch(() => null);
+      }
+      if (sessionRef.astrologerName && sessionRef.astrologerName !== sessionRef.astrologerId) {
+        sseService.notifyUser(sessionRef.astrologerName, { type: 'messages_read', sessionId: resolvedId }).catch(() => null);
+      }
+    } else if (sessionRef.userId) {
+      sseService.notifyUser(sessionRef.userId, { type: 'messages_read', sessionId: resolvedId }).catch(() => null);
+    }
+  }
+
+  return modified;
+}
+
+export async function updateChatPresence(req: Request, res: Response): Promise<void> {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : (req.params.id || '');
+    const { role, active } = req.body || {};
+    const viewerRole: 'user' | 'astrologer' = role === 'astrologer' ? 'astrologer' : 'user';
+    const isActive = Boolean(active);
+    setChatViewerPresence(id, viewerRole, isActive);
+    if (isActive) {
+      await markSessionMessagesRead(id, viewerRole);
+    }
+    sendSuccess(res, 200, 'Chat presence updated', { sessionId: id, role: viewerRole, active: isActive });
+  } catch (error: any) {
+    sendError(res, 500, error.message || 'Failed to update chat presence');
+  }
+}
+
+export async function markConsultationRead(req: Request, res: Response): Promise<void> {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : (req.params.id || '');
+    const { role } = req.body || {};
+    const viewerRole: 'user' | 'astrologer' = role === 'astrologer' ? 'astrologer' : 'user';
+    const marked = await markSessionMessagesRead(id, viewerRole);
+    sendSuccess(res, 200, 'Consultation messages marked as read', { sessionId: id, role: viewerRole, marked });
+  } catch (error: any) {
+    sendError(res, 500, error.message || 'Failed to mark consultation as read');
+  }
+}
+
 /**
  * Parses a YYYY-MM-DD date and a time slot string (e.g. "10:00 AM - 10:30 AM")
  * into a UTC Date representing the slot's start time. Defaults to IST (+05:30)
@@ -985,6 +1098,18 @@ export async function getConsultationById(req: Request, res: Response): Promise<
     }
 
     session = { ...session };
+    const viewerRoleQuery = String(req.query.viewerRole || '').trim();
+    if (viewerRoleQuery === 'user' || viewerRoleQuery === 'astrologer') {
+      const targetId = session.consultationId || id;
+      setChatViewerPresence(targetId, viewerRoleQuery, true);
+      await markSessionMessagesRead(targetId, viewerRoleQuery);
+      const oppositeRole = viewerRoleQuery === 'astrologer' ? 'user' : 'astrologer';
+      if (Array.isArray(session.messages)) {
+        session.messages = session.messages.map((m: any) =>
+          m.senderRole === oppositeRole ? { ...m, isRead: true } : m
+        );
+      }
+    }
     if (session.userId) {
       try {
         if (mongoose.connection.readyState === 1) {
@@ -1131,7 +1256,11 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
 
     // On-device push notification to the opposite party for new chat messages
     const recipientId = newMsg.senderRole === 'user' ? session.astrologerId : session.userId;
-    if (recipientId) {
+    const recipientRole: 'user' | 'astrologer' = newMsg.senderRole === 'user' ? 'astrologer' : 'user';
+    const isViewingThisChat =
+      isRecipientCurrentlyViewingChat(session.consultationId, recipientRole) ||
+      isRecipientCurrentlyViewingChat(id, recipientRole);
+    if (recipientId && !isViewingThisChat) {
       const preview = newMsg.text ? newMsg.text.slice(0, 100) : 'Sent an image';
       PushService.sendPushNotification(recipientId, {
         title: `New message from ${newMsg.senderName}`,
@@ -1140,6 +1269,7 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
         data: {
           type: 'new_message',
           sessionId: session.consultationId,
+          senderId: newMsg.senderId,
           senderRole: newMsg.senderRole,
         },
       }).catch(() => null);

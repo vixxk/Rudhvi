@@ -9,79 +9,38 @@ import {
   Alert,
   Share,
   TextInput,
-  Switch,
   Platform,
   Linking,
   BackHandler,
+  ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import SunLogo from '../../user/UserDashboard/components/SunLogo';
+import VedicPopupModal from '../../common/VedicPopupModal';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { useResponsive } from '../../../theme/useResponsive';
 import { getTranslation, TranslationDictionary } from '../../../i18n/translations';
+import { submitFeedbackApi } from '../../../api/apiClient';
 
 export interface AstrologerSettingsScreenProps {
   onBackPress?: () => void;
   currentLanguage?: string;
   astrologerData?: any;
   onOpenEditProfile?: () => void;
+  onOpenPartnerProfile?: () => void;
   onSignOut?: () => void;
   onNavigateTransactions?: () => void;
 }
-
-interface PartnerTransaction {
-  id: string;
-  title: string;
-  amount: string;
-  date: string;
-  status: 'settled' | 'pending';
-  type: 'chat' | 'call' | 'video' | 'payout';
-}
-
-const PARTNER_TRANSACTIONS: PartnerTransaction[] = [
-  {
-    id: 'tx-ast-01',
-    title: 'Vedic Kundli Consultation (Chat • 22 min)',
-    amount: '+ ₹ 550',
-    date: 'Today, 03:40 PM',
-    status: 'settled',
-    type: 'chat',
-  },
-  {
-    id: 'tx-ast-02',
-    title: 'Prashna Chart Audio Call (18 min)',
-    amount: '+ ₹ 486',
-    date: 'Yesterday, 11:20 AM',
-    status: 'settled',
-    type: 'call',
-  },
-  {
-    id: 'tx-ast-03',
-    title: 'Weekly Dakshina Bank Settlement #7821',
-    amount: '₹ 8,450',
-    date: '18 Nov 2026',
-    status: 'settled',
-    type: 'payout',
-  },
-  {
-    id: 'tx-ast-04',
-    title: 'Muhurat & Matchmaking Video Consultation',
-    amount: '+ ₹ 690',
-    date: '16 Nov 2026',
-    status: 'settled',
-    type: 'video',
-  },
-];
 
 export default function AstrologerSettingsScreen({
   onBackPress,
   currentLanguage = 'English',
   astrologerData,
   onOpenEditProfile,
+  onOpenPartnerProfile,
   onSignOut,
-  onNavigateTransactions,
 }: AstrologerSettingsScreenProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth, scaleHeight } = useResponsive();
@@ -89,18 +48,17 @@ export default function AstrologerSettingsScreen({
 
   // Active sub-page: 'main' renders settings menu, other values render separate pages
   const [activeSubPage, setActiveSubPage] = useState<
-    'main' | 'feedback' | 'contact' | 'privacy' | 'terms' | 'payout_policy' | 'transactions'
+    'main' | 'feedback' | 'contact' | 'privacy' | 'terms' | 'payout_policy'
   >('main');
 
-  // App & Alert preferences
-  const [callAlertsEnabled, setCallAlertsEnabled] = useState(true);
-  const [scheduleAlertsEnabled, setScheduleAlertsEnabled] = useState(true);
-  const [templeSoundsEnabled, setTempleSoundsEnabled] = useState(false);
-
   // Feedback form state
+  const [feedbackType, setFeedbackType] = useState<'suggestion' | 'feedback'>('suggestion');
   const [feedbackRating, setFeedbackRating] = useState(5);
   const [feedbackCategory, setFeedbackCategory] = useState('Consultation Calling');
   const [feedbackText, setFeedbackText] = useState('');
+  const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [feedbackSuccessPopup, setFeedbackSuccessPopup] = useState(false);
 
   // Hardware Back button handling: sub-page -> settings page -> dashboard
   useEffect(() => {
@@ -133,24 +91,33 @@ export default function AstrologerSettingsScreen({
     }
   };
 
-  const handleSubmitFeedback = () => {
+  const handleSubmitFeedback = async () => {
     if (!feedbackText.trim()) {
-      Alert.alert('Please enter feedback', 'Kindly write your feedback or suggestion before submitting.');
+      setFeedbackError('Kindly write your feedback or suggestion before submitting.');
       return;
     }
-    Alert.alert(
-      strings.feedbackSubmitted || 'Feedback Received',
-      'Thank you for your valuable feedback, Acharya. The Rudhvi Astrologer Council has received your suggestions.',
-      [
-        {
-          text: 'OK',
-          onPress: () => {
-            setFeedbackText('');
-            setActiveSubPage('main');
-          },
-        },
-      ]
-    );
+    setFeedbackError(null);
+    setFeedbackSubmitting(true);
+    try {
+      await submitFeedbackApi({
+        userId: String(astrologerData?._id || astrologerData?.id || astrologerData?.email || astrologerData?.phone || 'astrologer_partner'),
+        userName: resolvedName,
+        userPhone: astrologerData?.phone || '',
+        userEmail: astrologerData?.email || '',
+        userRole: 'astrologer',
+        type: feedbackType,
+        category: feedbackCategory,
+        rating: feedbackRating,
+        message: feedbackText.trim(),
+      });
+      setFeedbackText('');
+      setActiveSubPage('main');
+      setFeedbackSuccessPopup(true);
+    } catch (err: any) {
+      setFeedbackError(err?.message || 'Unable to submit right now. Please try again.');
+    } finally {
+      setFeedbackSubmitting(false);
+    }
   };
 
   const handleDeleteAccount = () => {
@@ -176,86 +143,12 @@ export default function AstrologerSettingsScreen({
   };
 
   const resolvedName = astrologerData?.displayName || astrologerData?.name || 'Acharya';
-  const chatRate = astrologerData?.chatPrice || astrologerData?.pricePerMin || 21;
-  const callRate = astrologerData?.callPrice || 22;
-  const videoRate = astrologerData?.videoPrice || 25;
-  const payoutUpi = astrologerData?.payoutUpi || 'Not configured';
+  const chatRate = astrologerData?.pricing?.chatRate || astrologerData?.chatPrice || astrologerData?.pricePerMin || 21;
+  const callRate = astrologerData?.pricing?.callRate || astrologerData?.callPrice || 22;
+  const videoRate = astrologerData?.pricing?.videoRate || astrologerData?.videoPrice || 25;
 
   // Header helper for all pages: ensures ZERO gap on Android and iOS
   const topInset = Platform.OS === 'android' ? Math.max(insets.top, 8) : insets.top;
-
-  // -------------------------------------------------------------
-  // SUB-PAGE: DAKSHINA & EARNINGS TRANSACTIONS
-  // -------------------------------------------------------------
-  if (activeSubPage === 'transactions') {
-    return (
-      <View style={[styles.root, { paddingTop: topInset }]}>
-        <StatusBar barStyle="dark-content" />
-        <View style={[styles.header, { paddingHorizontal: scaleWidth(16), height: scaleHeight(52) }]}>
-          <TouchableOpacity
-            onPress={() => setActiveSubPage('main')}
-            style={[styles.backBtn, { width: scaleWidth(40), height: scaleWidth(40) }]}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Ionicons name="chevron-back" size={scaleFont(24)} color={colors.primary} />
-          </TouchableOpacity>
-          <View style={styles.headerTitleBox}>
-            <Text style={[styles.headerTitle, { fontSize: scaleFont(17) }]}>Dakshina History</Text>
-            <Text style={[styles.headerSubtitle, { fontSize: scaleFont(11) }]}>Recent consultation settlements</Text>
-          </View>
-          <View style={styles.headerRightBox}>
-            <SunLogo size={scaleFont(22)} color={colors.gold} />
-          </View>
-        </View>
-
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingHorizontal: scaleWidth(16), paddingBottom: Math.max(insets.bottom, 24) + scaleHeight(20) },
-          ]}
-        >
-          <View style={[styles.payoutSummaryCard, { padding: scaleWidth(14), marginTop: scaleHeight(12), borderRadius: scaleWidth(12) }]}>
-            <Text style={[styles.payoutSummaryLabel, { fontSize: scaleFont(12) }]}>Registered Payout UPI ID</Text>
-            <Text style={[styles.payoutSummaryValue, { fontSize: scaleFont(15) }]}>{payoutUpi}</Text>
-            <Text style={[styles.payoutNote, { fontSize: scaleFont(11), marginTop: 4 }]}>
-              Dakshina is automatically settled every Monday directly into this account.
-            </Text>
-          </View>
-
-          <Text style={[styles.groupTitle, { fontSize: scaleFont(12), marginTop: scaleHeight(16), marginBottom: scaleHeight(8) }]}>
-            RECENT CONSULTATION SETTLEMENTS
-          </Text>
-
-          {PARTNER_TRANSACTIONS.map((tx) => (
-            <View
-              key={tx.id}
-              style={[
-                styles.transactionCard,
-                { padding: scaleWidth(12), borderRadius: scaleWidth(10), marginBottom: scaleHeight(8) },
-              ]}
-            >
-              <View style={styles.txIconCircle}>
-                <Ionicons
-                  name={tx.type === 'video' ? 'videocam' : tx.type === 'call' ? 'call' : tx.type === 'chat' ? 'chatbubbles' : 'wallet'}
-                  size={scaleFont(18)}
-                  color={colors.primary}
-                />
-              </View>
-              <View style={[styles.txInfo, { marginLeft: scaleWidth(10) }]}>
-                <Text style={[styles.txTitle, { fontSize: scaleFont(13.5) }]} numberOfLines={1}>{tx.title}</Text>
-                <Text style={[styles.txDate, { fontSize: scaleFont(11) }]}>{tx.date}</Text>
-              </View>
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text style={[styles.txAmount, { fontSize: scaleFont(14) }]}>{tx.amount}</Text>
-                <Text style={[styles.txStatus, { fontSize: scaleFont(10.5) }]}>Settled</Text>
-              </View>
-            </View>
-          ))}
-        </ScrollView>
-      </View>
-    );
-  }
 
   // -------------------------------------------------------------
   // SUB-PAGE: ISSUES & FEEDBACK
@@ -273,7 +166,7 @@ export default function AstrologerSettingsScreen({
             <Ionicons name="chevron-back" size={scaleFont(24)} color={colors.primary} />
           </TouchableOpacity>
           <View style={styles.headerTitleBox}>
-            <Text style={[styles.headerTitle, { fontSize: scaleFont(17) }]}>Partner Feedback</Text>
+            <Text style={[styles.headerTitle, { fontSize: scaleFont(17) }]}>Feedback & Suggestions</Text>
             <Text style={[styles.headerSubtitle, { fontSize: scaleFont(11) }]}>Help us improve your workspace</Text>
           </View>
           <View style={styles.headerRightBox}>
@@ -288,7 +181,79 @@ export default function AstrologerSettingsScreen({
             { paddingHorizontal: scaleWidth(16), paddingBottom: Math.max(insets.bottom, 24) + scaleHeight(20) },
           ]}
         >
+          {/* Type Selection: Suggestion vs Feedback */}
           <Text style={[styles.inputLabel, { fontSize: scaleFont(12.5), marginTop: scaleHeight(14), marginBottom: scaleHeight(8) }]}>
+            What would you like to share?
+          </Text>
+          <View style={{ flexDirection: 'row', gap: scaleWidth(8), marginBottom: scaleHeight(14) }}>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => setFeedbackType('suggestion')}
+              style={{
+                flex: 1,
+                paddingVertical: scaleHeight(8),
+                paddingHorizontal: scaleWidth(10),
+                borderRadius: scaleWidth(10),
+                borderWidth: 1.5,
+                borderColor: feedbackType === 'suggestion' ? colors.primary : '#E5E7EB',
+                backgroundColor: feedbackType === 'suggestion' ? 'rgba(158, 27, 34, 0.06)' : '#FAFAFA',
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: scaleWidth(6),
+              }}
+            >
+              <Ionicons
+                name="bulb-outline"
+                size={scaleFont(16)}
+                color={feedbackType === 'suggestion' ? colors.primary : '#6B7280'}
+              />
+              <Text
+                style={{
+                  fontSize: scaleFont(12.5),
+                  fontWeight: feedbackType === 'suggestion' ? '700' : '500',
+                  color: feedbackType === 'suggestion' ? colors.primary : '#4B5563',
+                }}
+              >
+                Suggestion
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => setFeedbackType('feedback')}
+              style={{
+                flex: 1,
+                paddingVertical: scaleHeight(8),
+                paddingHorizontal: scaleWidth(10),
+                borderRadius: scaleWidth(10),
+                borderWidth: 1.5,
+                borderColor: feedbackType === 'feedback' ? colors.primary : '#E5E7EB',
+                backgroundColor: feedbackType === 'feedback' ? 'rgba(158, 27, 34, 0.06)' : '#FAFAFA',
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: scaleWidth(6),
+              }}
+            >
+              <Ionicons
+                name="chatbox-ellipses-outline"
+                size={scaleFont(16)}
+                color={feedbackType === 'feedback' ? colors.primary : '#6B7280'}
+              />
+              <Text
+                style={{
+                  fontSize: scaleFont(12.5),
+                  fontWeight: feedbackType === 'feedback' ? '700' : '500',
+                  color: feedbackType === 'feedback' ? colors.primary : '#4B5563',
+                }}
+              >
+                Feedback
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <Text style={[styles.inputLabel, { fontSize: scaleFont(12.5), marginBottom: scaleHeight(8) }]}>
             Rate your partner portal experience
           </Text>
           <View style={[styles.starsRow, { marginBottom: scaleHeight(14) }]}>
@@ -309,7 +274,7 @@ export default function AstrologerSettingsScreen({
           </View>
 
           <Text style={[styles.inputLabel, { fontSize: scaleFont(12.5), marginBottom: scaleHeight(8) }]}>
-            Topic of Feedback
+            Topic of {feedbackType === 'suggestion' ? 'Suggestion' : 'Feedback'}
           </Text>
           <View style={[styles.categoryChipsRow, { marginBottom: scaleHeight(14) }]}>
             {[
@@ -343,7 +308,7 @@ export default function AstrologerSettingsScreen({
           </View>
 
           <Text style={[styles.inputLabel, { fontSize: scaleFont(12.5), marginBottom: scaleHeight(8) }]}>
-            Your detailed notes or suggestions
+            {feedbackType === 'suggestion' ? 'Describe your idea or suggestion' : 'Your detailed notes or feedback'}
           </Text>
           <TextInput
             style={[
@@ -358,14 +323,28 @@ export default function AstrologerSettingsScreen({
             multiline
             numberOfLines={5}
             textAlignVertical="top"
-            placeholder="Write your feedback, observations, or issue details here..."
+            placeholder={
+              feedbackType === 'suggestion'
+                ? 'Share a feature idea or improvement for the partner portal...'
+                : 'Write your feedback, observations, or issue details here...'
+            }
             placeholderTextColor="#A0AAB8"
             value={feedbackText}
-            onChangeText={setFeedbackText}
+            onChangeText={(txt) => {
+              setFeedbackText(txt);
+              if (feedbackError) setFeedbackError(null);
+            }}
           />
+
+          {feedbackError && (
+            <Text style={{ color: '#DC2626', fontSize: scaleFont(12), marginTop: scaleHeight(8) }}>
+              {feedbackError}
+            </Text>
+          )}
 
           <TouchableOpacity
             activeOpacity={0.85}
+            disabled={feedbackSubmitting}
             onPress={handleSubmitFeedback}
             style={[
               styles.modalSubmitBtn,
@@ -373,11 +352,17 @@ export default function AstrologerSettingsScreen({
                 height: scaleHeight(48),
                 borderRadius: scaleWidth(12),
                 marginTop: scaleHeight(20),
+                flexDirection: 'row',
+                gap: scaleWidth(8),
+                opacity: feedbackSubmitting ? 0.75 : 1,
               },
             ]}
           >
+            {feedbackSubmitting && <ActivityIndicator size="small" color="#FFFFFF" />}
             <Text style={[styles.modalSubmitBtnText, { fontSize: scaleFont(14.5) }]}>
-              Submit Feedback
+              {feedbackSubmitting
+                ? 'Submitting to Rudhvi...'
+                : `Submit ${feedbackType === 'suggestion' ? 'Suggestion' : 'Feedback'}`}
             </Text>
           </TouchableOpacity>
         </ScrollView>
@@ -631,24 +616,19 @@ export default function AstrologerSettingsScreen({
         ]}
       >
         {/* ==========================================
-            SECTION 1: PARTNER PREFERENCES & DAKSHINA
+            SECTION 1: PARTNER PROFILE CARD
             ========================================== */}
-        <Text
-          style={[
-            styles.groupTitle,
-            {
-              fontSize: scaleFont(11.5),
-              marginTop: scaleHeight(16),
-              marginBottom: scaleHeight(8),
-            },
-          ]}
-        >
-          PARTNER CONSULTATION & DAKSHINA
-        </Text>
-
-        <View style={styles.groupCard}>
-          {/* Astrologer Rates Badge */}
-          <View style={styles.settingsRow}>
+        <View style={[styles.groupCard, { marginTop: scaleHeight(16) }]}>
+          {/* Partner Profile & Rates Link */}
+          <TouchableOpacity
+            style={styles.settingsRow}
+            activeOpacity={0.7}
+            onPress={() => {
+              if (onOpenPartnerProfile) onOpenPartnerProfile();
+              else if (onOpenEditProfile) onOpenEditProfile();
+              else if (onBackPress) onBackPress();
+            }}
+          >
             <View style={styles.rowIconCircle}>
               <MaterialCommunityIcons name="star-shooting" size={scaleFont(20)} color={colors.gold} />
             </View>
@@ -660,118 +640,12 @@ export default function AstrologerSettingsScreen({
                 Chat: ₹{chatRate}/m • Call: ₹{callRate}/m • Video: ₹{videoRate}/m
               </Text>
             </View>
-          </View>
-
-          <View style={styles.divider} />
-
-          {/* Earnings & Transactions Sub-Page */}
-          <TouchableOpacity
-            style={styles.settingsRow}
-            activeOpacity={0.7}
-            onPress={() => setActiveSubPage('transactions')}
-          >
-            <View style={styles.rowIconCircle}>
-              <Ionicons name="wallet-outline" size={scaleFont(20)} color={colors.primary} />
-            </View>
-            <View style={styles.rowContent}>
-              <Text style={[styles.rowTitle, { fontSize: scaleFont(14.5) }]}>
-                Dakshina & Settlements
-              </Text>
-              <Text style={[styles.rowSubtitle, { fontSize: scaleFont(12) }]}>
-                View consultation earnings and payout ledger
-              </Text>
-            </View>
             <Ionicons name="chevron-forward" size={scaleFont(18)} color="#A0AAB8" />
           </TouchableOpacity>
         </View>
 
         {/* ==========================================
-            SECTION 2: ALERTS & AUDIO PREFERENCES
-            ========================================== */}
-        <Text
-          style={[
-            styles.groupTitle,
-            {
-              fontSize: scaleFont(11.5),
-              marginTop: scaleHeight(20),
-              marginBottom: scaleHeight(8),
-            },
-          ]}
-        >
-          ALERTS & NOTIFICATION PREFERENCES
-        </Text>
-
-        <View style={styles.groupCard}>
-          {/* Incoming Call Ringing */}
-          <View style={styles.settingsRow}>
-            <View style={styles.rowIconCircle}>
-              <Ionicons name="call-outline" size={scaleFont(20)} color={colors.primary} />
-            </View>
-            <View style={styles.rowContent}>
-              <Text style={[styles.rowTitle, { fontSize: scaleFont(14.5) }]}>
-                Incoming Consultation Ringtone
-              </Text>
-              <Text style={[styles.rowSubtitle, { fontSize: scaleFont(12) }]}>
-                Loud ring for urgent devotee call requests
-              </Text>
-            </View>
-            <Switch
-              value={callAlertsEnabled}
-              onValueChange={setCallAlertsEnabled}
-              trackColor={{ false: '#E5E7EB', true: colors.gold }}
-              thumbColor={Platform.OS === 'android' ? (callAlertsEnabled ? colors.primary : '#FFFFFF') : ''}
-            />
-          </View>
-
-          <View style={styles.divider} />
-
-          {/* Schedule / Booking Reminders */}
-          <View style={styles.settingsRow}>
-            <View style={styles.rowIconCircle}>
-              <Ionicons name="calendar-outline" size={scaleFont(20)} color={colors.primary} />
-            </View>
-            <View style={styles.rowContent}>
-              <Text style={[styles.rowTitle, { fontSize: scaleFont(14.5) }]}>
-                Consultation Schedule Reminders
-              </Text>
-              <Text style={[styles.rowSubtitle, { fontSize: scaleFont(12) }]}>
-                Alert 15 mins before upcoming booked session
-              </Text>
-            </View>
-            <Switch
-              value={scheduleAlertsEnabled}
-              onValueChange={setScheduleAlertsEnabled}
-              trackColor={{ false: '#E5E7EB', true: colors.gold }}
-              thumbColor={Platform.OS === 'android' ? (scheduleAlertsEnabled ? colors.primary : '#FFFFFF') : ''}
-            />
-          </View>
-
-          <View style={styles.divider} />
-
-          {/* Sacred Temple Bell Audio */}
-          <View style={styles.settingsRow}>
-            <View style={styles.rowIconCircle}>
-              <MaterialCommunityIcons name="bell-ring-outline" size={scaleFont(20)} color={colors.primary} />
-            </View>
-            <View style={styles.rowContent}>
-              <Text style={[styles.rowTitle, { fontSize: scaleFont(14.5) }]}>
-                Vedic Ghanta Sound Effects
-              </Text>
-              <Text style={[styles.rowSubtitle, { fontSize: scaleFont(12) }]}>
-                Auspicious bell chime on consultation start
-              </Text>
-            </View>
-            <Switch
-              value={templeSoundsEnabled}
-              onValueChange={setTempleSoundsEnabled}
-              trackColor={{ false: '#E5E7EB', true: colors.gold }}
-              thumbColor={Platform.OS === 'android' ? (templeSoundsEnabled ? colors.primary : '#FFFFFF') : ''}
-            />
-          </View>
-        </View>
-
-        {/* ==========================================
-            SECTION 3: SCHOLAR SUPPORT & ENGAGEMENT
+            SECTION 2: SCHOLAR SUPPORT & ENGAGEMENT
             ========================================== */}
         <Text
           style={[
@@ -1004,6 +878,16 @@ export default function AstrologerSettingsScreen({
           </Text>
         </View>
       </ScrollView>
+
+      <VedicPopupModal
+        visible={feedbackSuccessPopup}
+        type="success"
+        badgeText="DHANYAWAD 🙏"
+        title={feedbackType === 'suggestion' ? 'Suggestion Submitted!' : 'Feedback Submitted!'}
+        message={`Thank you, ${resolvedName}. Your ${feedbackType === 'suggestion' ? 'suggestion' : 'feedback'} has been submitted to the Rudhvi Council and is now visible to the admin team.`}
+        confirmText="Done"
+        onConfirm={() => setFeedbackSuccessPopup(false)}
+      />
     </View>
   );
 }

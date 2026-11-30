@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import Feedback, { IFeedback } from '../models/feedback.model';
 import UserProfile from '../models/userProfile.model';
+import AstrologerAccount from '../models/astrologerAccount.model';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 
 export const inMemoryFeedbacks: Map<string, any> = new Map([
@@ -89,28 +90,48 @@ export const inMemoryFeedbacks: Map<string, any> = new Map([
  */
 export async function submitFeedback(req: Request, res: Response): Promise<void> {
   try {
-    const { userId, userName, userPhone, userEmail, type, category, rating, message } = req.body;
+    const { userId, userName, userPhone, userEmail, userRole, type, category, rating, message } = req.body;
 
     if (!message || !message.trim()) {
       sendError(res, 400, 'Please write your feedback or suggestion before submitting');
       return;
     }
 
-    let resolvedName = userName || 'Devotee Customer';
+    const resolvedRole: 'devotee' | 'astrologer' = userRole === 'astrologer' ? 'astrologer' : 'devotee';
+    let resolvedName = userName || (resolvedRole === 'astrologer' ? 'Astrologer Partner' : 'Devotee Customer');
     let resolvedPhone = userPhone || '';
     let resolvedEmail = userEmail || '';
 
-    // Auto-resolve user profile if logged in
-    if (userId && (!userPhone || !userName || userName === 'Devotee Customer')) {
+    // Auto-resolve sender profile if logged in
+    if (userId) {
       try {
-        const profile = await UserProfile.findOne({
-          $or: [{ userId }, ...(userPhone ? [{ mobileNumber: userPhone }] : [])],
-        }).lean();
-        if (profile) {
-          const p = profile as any;
-          if (p.fullName && resolvedName === 'Devotee Customer') resolvedName = p.fullName;
-          if (p.mobileNumber && !resolvedPhone) resolvedPhone = p.mobileNumber;
-          if (p.email && !resolvedEmail) resolvedEmail = p.email;
+        if (resolvedRole === 'astrologer' && (!resolvedPhone || !resolvedEmail || resolvedName === 'Astrologer Partner')) {
+          const isObjId = /^[0-9a-fA-F]{24}$/.test(String(userId));
+          const astro = await AstrologerAccount.findOne({
+            $or: [
+              ...(isObjId ? [{ _id: userId }] : []),
+              { email: String(userId).toLowerCase() },
+              ...(resolvedPhone ? [{ phone: resolvedPhone }] : []),
+            ],
+          }).lean();
+          if (astro) {
+            const a = astro as any;
+            if ((a.displayName || a.name) && resolvedName === 'Astrologer Partner') {
+              resolvedName = a.displayName || a.name;
+            }
+            if (a.phone && !resolvedPhone) resolvedPhone = a.phone;
+            if (a.email && !resolvedEmail) resolvedEmail = a.email;
+          }
+        } else if (resolvedRole === 'devotee' && (!resolvedPhone || !userName || userName === 'Devotee Customer')) {
+          const profile = await UserProfile.findOne({
+            $or: [{ userId }, ...(resolvedPhone ? [{ mobileNumber: resolvedPhone }] : [])],
+          }).lean();
+          if (profile) {
+            const p = profile as any;
+            if (p.fullName && resolvedName === 'Devotee Customer') resolvedName = p.fullName;
+            if (p.mobileNumber && !resolvedPhone) resolvedPhone = p.mobileNumber;
+            if (p.email && !resolvedEmail) resolvedEmail = p.email;
+          }
         }
       } catch {}
     }
@@ -120,6 +141,7 @@ export async function submitFeedback(req: Request, res: Response): Promise<void>
       userName: resolvedName,
       userPhone: resolvedPhone,
       userEmail: resolvedEmail,
+      userRole: resolvedRole,
       type: type === 'feedback' ? 'feedback' : 'suggestion',
       category: category || 'General Suggestion',
       rating: Number(rating) || 5,
@@ -163,7 +185,7 @@ export async function submitFeedback(req: Request, res: Response): Promise<void>
  */
 export async function getAdminFeedbacks(req: Request, res: Response): Promise<void> {
   try {
-    const { type, status, category, search } = req.query;
+    const { type, status, category, role, search } = req.query;
     let list: any[] = [];
 
     if (mongoose.connection.readyState === 1) {
@@ -187,7 +209,16 @@ export async function getAdminFeedbacks(req: Request, res: Response): Promise<vo
       }
     }
 
+    // Normalize userRole on legacy records
+    list = list.map((it) => ({
+      ...it,
+      userRole: it.userRole === 'astrologer' ? 'astrologer' : 'devotee',
+    }));
+
     // Apply query filters on merged list
+    if (role && role !== 'All') {
+      list = list.filter((it) => String(it.userRole).toLowerCase() === String(role).toLowerCase());
+    }
     if (type && type !== 'All') {
       list = list.filter((it) => String(it.type).toLowerCase() === String(type).toLowerCase());
     }
@@ -203,6 +234,7 @@ export async function getAdminFeedbacks(req: Request, res: Response): Promise<vo
         (it) =>
           (it.userName && it.userName.toLowerCase().includes(q)) ||
           (it.userPhone && it.userPhone.toLowerCase().includes(q)) ||
+          (it.userEmail && it.userEmail.toLowerCase().includes(q)) ||
           (it.message && it.message.toLowerCase().includes(q)) ||
           (it.category && it.category.toLowerCase().includes(q))
       );
@@ -233,7 +265,7 @@ export async function getAdminFeedbacks(req: Request, res: Response): Promise<vo
       averageRating: avgRating,
     };
 
-    sendSuccess(res, 200, 'Devotee feedback & suggestions retrieved successfully', {
+    sendSuccess(res, 200, 'Feedback & suggestions retrieved successfully', {
       metrics,
       feedbacks: list,
     });

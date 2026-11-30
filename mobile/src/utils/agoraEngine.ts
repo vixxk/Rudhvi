@@ -323,27 +323,47 @@ export function startAgoraSession(config: AgoraSessionConfig): AgoraSessionContr
   };
 }
 
-export function AgoraVideoSurface({
-  uid,
-  style,
-  zOrderMediaOverlay = false,
-  zOrderOnTop = false,
-}: {
-  uid: number;
-  style?: StyleProp<ViewStyle>;
-  zOrderMediaOverlay?: boolean;
-  zOrderOnTop?: boolean;
-}) {
-  const sdk = loadAgoraSdk();
-  const RtcSurfaceView = sdk?.RtcSurfaceView;
-  if (!RtcSurfaceView) {
-    return React.createElement(View, { style });
-  }
-  const renderMode = sdk?.RenderModeType?.RenderModeHidden ?? 1;
-  return React.createElement(RtcSurfaceView, {
-    canvas: { uid, renderMode },
-    zOrderMediaOverlay,
-    zOrderOnTop,
+export const AgoraVideoSurface = React.memo(
+  function AgoraVideoSurface({
+    uid,
     style,
-  });
-}
+    zOrderMediaOverlay = false,
+    zOrderOnTop = false,
+    useTexture = false,
+  }: {
+    uid: number;
+    style?: StyleProp<ViewStyle>;
+    zOrderMediaOverlay?: boolean;
+    zOrderOnTop?: boolean;
+    useTexture?: boolean;
+  }) {
+    const sdk = loadAgoraSdk();
+    const renderMode = sdk?.RenderModeType?.RenderModeHidden ?? 1;
+
+    // On Android, RtcTextureView draws inside the React View layer above any background
+    // RtcSurfaceView hole-punch, preventing PiP self-camera views from vanishing when remote video appears.
+    if (Platform.OS === 'android' && useTexture && sdk?.RtcTextureView) {
+      return React.createElement(sdk.RtcTextureView, {
+        canvas: { uid, renderMode },
+        style,
+      });
+    }
+
+    const RtcSurfaceView = sdk?.RtcSurfaceView;
+    if (!RtcSurfaceView) {
+      return React.createElement(View, { style });
+    }
+    return React.createElement(RtcSurfaceView, {
+      canvas: { uid, renderMode },
+      zOrderMediaOverlay,
+      zOrderOnTop,
+      style,
+    });
+  },
+  (prev, next) =>
+    prev.uid === next.uid &&
+    prev.useTexture === next.useTexture &&
+    prev.zOrderMediaOverlay === next.zOrderMediaOverlay &&
+    prev.zOrderOnTop === next.zOrderOnTop &&
+    prev.style === next.style
+);

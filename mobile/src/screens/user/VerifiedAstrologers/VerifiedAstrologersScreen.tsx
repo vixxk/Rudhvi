@@ -38,7 +38,7 @@ import { useNotifications } from '../../../context/NotificationContext';
 import { fetchAstrologers, requestConsultationApi } from '../../../api/apiClient';
 import VedicPopupModal from '../../common/VedicPopupModal';
 import { AstrologerCardSkeleton } from '../common/Skeleton';
-import { resolveAstrologerAvatar } from '../../../utils/astrologerImageUtils';
+import { resolveAstrologerAvatar, isPortableImageUri } from '../../../utils/astrologerImageUtils';
 
 interface VerifiedAstrologersScreenProps {
   onBackPress?: () => void;
@@ -47,7 +47,7 @@ interface VerifiedAstrologersScreenProps {
   onNavigateChat?: (astrologer?: Astrologer) => void;
   onNavigatePuja?: () => void;
   onNavigateShop?: () => void;
-  onNavigateProfile?: () => void;
+  onNavigateProfile?: (initialTab?: 'personal' | 'birth') => void;
   onNavigateRecharge?: () => void;
   onNavigateNotifications?: () => void;
   currentLanguage?: string;
@@ -261,16 +261,20 @@ export default function VerifiedAstrologersScreen({
                 parsed.profilePhoto ||
                 parsed.avatarUrl ||
                 parsed.profilePhotoUri;
+              const portableLocalAvatar =
+                typeof localAvatar === 'string' && isPortableImageUri(localAvatar)
+                  ? localAvatar.trim()
+                  : '';
               const realAstro: any = {
                 ...parsed,
                 id: parsed._id || 'local_approved_astro',
                 name: realName,
-                rawAvatarUrl:
-                  localAvatar && typeof localAvatar === 'string' ? localAvatar : '',
-                avatarUrl:
-                  localAvatar && typeof localAvatar === 'string'
-                    ? localAvatar
-                    : require('../../../../assets/astrologers/verified_acharya.jpg'),
+                ...(portableLocalAvatar
+                  ? {
+                      rawAvatarUrl: portableLocalAvatar,
+                      avatarUrl: resolveAstrologerAvatar(portableLocalAvatar, realName),
+                    }
+                  : {}),
                 pricing: parsed.pricing || {
                   chatRate: Number(parsed.pricing?.chatRate) || 25,
                   callRate: Number(parsed.pricing?.callRate) || 35,
@@ -292,9 +296,29 @@ export default function VerifiedAstrologersScreen({
                 bio: parsed.bio || 'Verified Vedic Astrologer partner on Rudhvi council.',
               };
               if (existingIdx >= 0) {
-                merged[existingIdx] = { ...merged[existingIdx], ...realAstro };
+                const existing = merged[existingIdx];
+                merged[existingIdx] = {
+                  ...existing,
+                  ...realAstro,
+                  ...(portableLocalAvatar
+                    ? {}
+                    : {
+                        rawAvatarUrl: existing.rawAvatarUrl || '',
+                        avatarUrl:
+                          existing.avatarUrl ||
+                          resolveAstrologerAvatar(existing.rawAvatarUrl, realName),
+                      }),
+                };
               } else {
-                merged.unshift(realAstro);
+                merged.unshift({
+                  ...realAstro,
+                  ...(portableLocalAvatar
+                    ? {}
+                    : {
+                        rawAvatarUrl: '',
+                        avatarUrl: resolveAstrologerAvatar(undefined, realName),
+                      }),
+                });
               }
             }
           }
@@ -410,10 +434,6 @@ export default function VerifiedAstrologersScreen({
   ]);
 
   const handleChatPress = (item: Astrologer) => {
-    if (!item.isOnline) {
-      setOfflineModalAstrologer(item);
-      return;
-    }
     setSessionConfirmModal({
       visible: true,
       astrologer: item,
@@ -422,10 +442,6 @@ export default function VerifiedAstrologersScreen({
   };
 
   const handleCallPress = (item: Astrologer) => {
-    if (!item.isOnline) {
-      setOfflineModalAstrologer(item);
-      return;
-    }
     setSessionConfirmModal({
       visible: true,
       astrologer: item,
@@ -753,9 +769,9 @@ export default function VerifiedAstrologersScreen({
           setSessionConfirmModal({ visible: false, astrologer: null, mode: 'chat' });
           if (onNavigateRecharge) onNavigateRecharge();
         }}
-        onNavigateProfile={() => {
+        onNavigateProfile={(targetTab) => {
           setSessionConfirmModal({ visible: false, astrologer: null, mode: 'chat' });
-          if (onNavigateProfile) onNavigateProfile();
+          if (onNavigateProfile) onNavigateProfile(targetTab);
         }}
         currentLanguage={currentLanguage}
       />

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, ActivityIndicator, StyleSheet, Linking, AppState, AppStateStatus } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
 import {
   PlayfairDisplay_400Regular,
@@ -183,8 +184,10 @@ function AppContent(): React.JSX.Element {
               sessionId: res.data.sessionId,
               callType: res.data.callType || action.callType || 'audio',
               ratePerMin: Number(res.data.ratePerMin || action.ratePerMin || 35),
+              userId: res.data.userId || action.callerId,
               userName: res.data.userName || action.callerName,
               userAvatar: res.data.userAvatar || action.callerPhoto,
+              topic: res.data.topic,
               agoraAppId: res.data.agoraAppId,
               agoraChannel: res.data.agoraChannel,
               agoraToken: res.data.agoraToken,
@@ -490,6 +493,7 @@ function AppContent(): React.JSX.Element {
           }}
           currentUser={user}
           onNavigateSettings={() => navigate('settings')}
+          initialTab={screenParams?.initialTab}
         />
       )}
 
@@ -517,7 +521,7 @@ function AppContent(): React.JSX.Element {
           }}
           onNavigatePuja={() => navigate('puja_booking')}
           onNavigateShop={() => navigate('shop')}
-          onNavigateProfile={() => navigate('profile')}
+          onNavigateProfile={(initialTab) => navigate('profile', initialTab ? { initialTab } : undefined)}
           onNavigateRecharge={() => navigate('recharge')}
           onNavigateNotifications={() => navigate('notifications')}
           currentLanguage={selectedLanguage}
@@ -736,6 +740,7 @@ function AppContent(): React.JSX.Element {
           onNavigateApplyNew={() => navigate('astrologer_registration')}
           astrologerName={astrologer?.name || astrologerPartner}
           astrologerData={astrologer || screenParams?.astrologerData}
+          initialTab={screenParams?.initialTab}
           onNavigateTransactions={() => navigate('transaction_history', { role: 'astrologer' })}
           onNavigateChatHistory={() => navigate('astrologer_chat_history')}
           onNavigateSettings={() => navigate('astrologer_settings')}
@@ -775,8 +780,10 @@ function AppContent(): React.JSX.Element {
                 sessionId: callMeta.sessionId || callMeta.consultationId || sid,
                 callType: (callMeta.callType || session.channel) === 'video' ? 'video' : 'audio',
                 ratePerMin: Number(callMeta.ratePerMin || session.ratePerMin || 35),
+                userId: callMeta.userId || session.userId,
                 userName: callMeta.userName || session.userName || 'Devotee',
                 userAvatar: callMeta.userAvatar || session.userAvatar || session.callerPhoto || '',
+                topic: callMeta.topic || session.topic,
                 agoraAppId: callMeta.agoraAppId || session.agoraAppId,
                 agoraChannel: callMeta.agoraChannel || session.agoraChannel || sid,
                 agoraToken: callMeta.agoraToken || session.agoraToken,
@@ -865,6 +872,7 @@ function AppContent(): React.JSX.Element {
           onBackPress={() => goBack()}
           currentLanguage={selectedLanguage}
           astrologerData={astrologer || screenParams?.astrologerData}
+          onOpenPartnerProfile={() => navigate('astrologer_dashboard', { initialTab: 'profile' })}
           onSignOut={async () => {
             await logoutAstrologer();
             reset('user_login');
@@ -895,7 +903,7 @@ function AppContent(): React.JSX.Element {
       {screenName === 'consultation_chat' && (
         <ConsultationChatScreen
           onBackPress={() => goBack()}
-          onNavigateProfile={() => navigate('profile')}
+          onNavigateProfile={(initialTab) => navigate('profile', initialTab ? { initialTab } : undefined)}
           role={screenParams.role || (isAstrologerAuthenticated ? 'astrologer' : 'user')}
           currentUserId={
             screenParams.role === 'astrologer'
@@ -972,8 +980,10 @@ function AppContent(): React.JSX.Element {
             sessionId: acceptedData.sessionId,
             callType: acceptedData.callType || originalCall.callType,
             ratePerMin: Number(acceptedData.ratePerMin || originalCall.ratePerMin || 35),
+            userId: acceptedData.userId || originalCall.callerId,
             userName: acceptedData.userName || originalCall.callerName,
             userAvatar: acceptedData.userAvatar || originalCall.callerPhoto,
+            topic: acceptedData.topic || originalCall.topic,
             agoraAppId: acceptedData.agoraAppId,
             agoraChannel: acceptedData.agoraChannel,
             agoraToken: acceptedData.agoraToken,
@@ -1015,9 +1025,18 @@ function NavigationRoot({
     initialRoute = 'astrologer_dashboard';
   }
 
+  const [forceBootReady, setForceBootReady] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setForceBootReady(true), 2500);
+    return () => clearTimeout(t);
+  }, []);
+
+  const appReady = (fontsLoaded && !isLoading) || forceBootReady;
+
   return (
     <View style={{ flex: 1 }}>
-      {fontsLoaded && !isLoading ? (
+      {appReady ? (
         <NavigationProvider initialRoute={initialRoute}>
           <AppContent />
         </NavigationProvider>
@@ -1025,7 +1044,7 @@ function NavigationRoot({
 
       {!splashDone && (
         <AnimatedSplashScreen
-          isReady={fontsLoaded && !isLoading}
+          isReady={appReady}
           fontsLoaded={fontsLoaded}
           onFinish={onSplashFinish}
         />
@@ -1036,7 +1055,7 @@ function NavigationRoot({
 
 export default function App(): React.JSX.Element {
   const [splashDone, setSplashDone] = useState(false);
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     PlayfairDisplay_400Regular,
     PlayfairDisplay_600SemiBold,
     PlayfairDisplay_700Bold,
@@ -1046,6 +1065,12 @@ export default function App(): React.JSX.Element {
     PlusJakartaSans_700Bold,
   });
 
+  useEffect(() => {
+    SplashScreen.hideAsync().catch(() => {});
+  }, []);
+
+  const fontsReady = fontsLoaded || Boolean(fontError);
+
   return (
     <SafeAreaProvider>
       <AuthProvider>
@@ -1053,7 +1078,7 @@ export default function App(): React.JSX.Element {
           <NotificationProvider>
             <ConsultationProvider>
               <NavigationRoot
-                fontsLoaded={fontsLoaded}
+                fontsLoaded={fontsReady}
                 splashDone={splashDone}
                 onSplashFinish={() => setSplashDone(true)}
               />

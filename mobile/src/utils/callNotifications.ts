@@ -24,6 +24,39 @@ let isClickListenerRegistered = false;
 let isForegroundListenerRegistered = false;
 let isOneSignalInitialized = false;
 
+export interface ActiveChatSessionInfo {
+  sessionId: string;
+  partnerId?: string;
+  role?: 'user' | 'astrologer';
+}
+
+let currentActiveChatSession: ActiveChatSessionInfo | null = null;
+
+export function setActiveChatSession(info: ActiveChatSessionInfo | null) {
+  if (!info || !info.sessionId) {
+    currentActiveChatSession = null;
+    return;
+  }
+  currentActiveChatSession = {
+    sessionId: String(info.sessionId).trim(),
+    partnerId: info.partnerId ? String(info.partnerId).trim() : undefined,
+    role: info.role,
+  };
+}
+
+export function isSpecificChatCurrentlyOpen(sessionId?: unknown, senderId?: unknown): boolean {
+  if (AppState.currentState !== 'active' || !currentActiveChatSession) return false;
+  const targetSession = sessionId ? String(sessionId).trim() : '';
+  if (targetSession && currentActiveChatSession.sessionId === targetSession) {
+    return true;
+  }
+  const targetSender = senderId ? String(senderId).trim().toLowerCase() : '';
+  const openPartner = currentActiveChatSession.partnerId
+    ? String(currentActiveChatSession.partnerId).trim().toLowerCase()
+    : '';
+  return Boolean(targetSender && openPartner && targetSender === openPartner);
+}
+
 const hasOneSignalNativeModule =
   !isExpoGo &&
   Boolean(
@@ -80,15 +113,18 @@ export function configureForegroundNotificationHandler() {
         const isCancelledPush = data?.type === 'call_cancelled' && data?.isMissed !== 'true';
         const isCallPush = isIncomingCallPush || isCancelledPush;
         const appActive = AppState.currentState === 'active';
+        const isChatMsgForOpenScreen =
+          (data?.type === 'new_message' || data?.type === 'chat_message') &&
+          isSpecificChatCurrentlyOpen(data?.sessionId || data?.consultationId, data?.senderId);
 
-        // Suppress plain Expo banner when in foreground or handled by native full-screen card
+        // Suppress plain Expo banner when in foreground or handled by native full-screen card or already inside that specific chat
         const nativeHandlesCall = isCallPush && !appActive && incomingCallNative.isAvailable;
-        const suppress = isCallPush && (!appActive ? nativeHandlesCall : true);
+        const suppress = isChatMsgForOpenScreen || (isCallPush && (!appActive ? nativeHandlesCall : true));
 
         return {
           shouldShowAlert: !suppress,
           shouldPlaySound: !suppress,
-          shouldSetBadge: !isCallPush,
+          shouldSetBadge: !isCallPush && !isChatMsgForOpenScreen,
         };
       },
     });
@@ -124,6 +160,13 @@ export async function initializeOneSignal(
       OneSignal.Notifications.addEventListener('foregroundWillDisplay', (event: any) => {
         try {
           const data = event?.notification?.additionalData || {};
+          if (
+            (data?.type === 'new_message' || data?.type === 'chat_message') &&
+            isSpecificChatCurrentlyOpen(data?.sessionId || data?.consultationId, data?.senderId)
+          ) {
+            event?.preventDefault?.();
+            return;
+          }
           if (data?.type === 'incoming_call' && callbacks?.onIncomingCallAction) {
             event?.preventDefault?.();
             callbacks.onIncomingCallAction({

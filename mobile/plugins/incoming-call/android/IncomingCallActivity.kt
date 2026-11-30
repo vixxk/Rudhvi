@@ -6,13 +6,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.media.AudioAttributes
-import android.media.MediaPlayer
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.VibrationEffect
-import android.os.Vibrator
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -43,8 +38,6 @@ import org.json.JSONObject
  * instead of showing the UI.
  */
 class IncomingCallActivity : Activity() {
-
-    private var ringtonePlayer: MediaPlayer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,8 +73,11 @@ class IncomingCallActivity : Activity() {
         window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
         setContentView(buildUi(payload))
-        startRinging(payload)
-        startVibrating()
+        IncomingCallNotifications.startRingtoneAndVibration(
+            this,
+            payload.optString("customRingtoneUrl").takeIf { it.isNotBlank() },
+            useMediaStreamIfRingMuted = false
+        )
 
         // The notification channel plays the ringtone sound once for the
         // heads-up fallback. Now that IncomingCallActivity is open and playing
@@ -103,120 +99,13 @@ class IncomingCallActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        stopRinging()
-        stopVibrating()
+        IncomingCallNotifications.stopRingtoneAndVibration(this)
     }
 
     override fun onDestroy() {
-        stopRinging()
-        stopVibrating()
+        IncomingCallNotifications.stopRingtoneAndVibration(this)
         IncomingCallNotifications.registerActivity(null)
         super.onDestroy()
-    }
-
-    // ── Ringtone + vibration ─────────────────────────────────────
-
-    private fun startRinging(payload: JSONObject) {
-        val customUrl = payload.optString("customRingtoneUrl")
-        if (customUrl.isNotBlank()) {
-            try {
-                val parsed = Uri.parse(customUrl)
-                if (parsed.scheme == "http" || parsed.scheme == "https") {
-                    ringtonePlayer = MediaPlayer().apply {
-                        setAudioAttributes(
-                            AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .build()
-                        )
-                        setDataSource(this@IncomingCallActivity, parsed)
-                        isLooping = true
-                        setOnErrorListener { _, _, _ ->
-                            playBundledRingtone()
-                            true
-                        }
-                        setOnPreparedListener { start() }
-                        prepareAsync()
-                    }
-                    return
-                }
-            } catch (e: Exception) {
-                // Fall back to bundled ringtone
-            }
-        }
-        playBundledRingtone()
-    }
-
-    private fun playBundledRingtone() {
-        try {
-            stopRinging()
-            val uri = IncomingCallNotifications.getBundledRingtoneUri(this)
-            ringtonePlayer = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                setDataSource(this@IncomingCallActivity, uri)
-                isLooping = true
-                prepare()
-                start()
-            }
-        } catch (e: Exception) {
-            // Final fallback to system default ringtone
-            try {
-                val defaultUri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE)
-                ringtonePlayer = MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    )
-                    setDataSource(this@IncomingCallActivity, defaultUri)
-                    isLooping = true
-                    prepare()
-                    start()
-                }
-            } catch (_: Exception) {
-                ringtonePlayer = null
-            }
-        }
-    }
-
-    private fun stopRinging() {
-        try {
-            ringtonePlayer?.stop()
-        } catch (e: Exception) {
-            // ignore
-        }
-        ringtonePlayer?.release()
-        ringtonePlayer = null
-    }
-
-    private fun startVibrating() {
-        try {
-            val vibrator = getSystemService(VIBRATOR_SERVICE) as Vibrator
-            val pattern = longArrayOf(0, 1000, 1000)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
-            } else {
-                @Suppress("DEPRECATION")
-                vibrator.vibrate(pattern, 0)
-            }
-        } catch (e: Exception) {
-            // ignore
-        }
-    }
-
-    private fun stopVibrating() {
-        try {
-            val vibrator = getSystemService(VIBRATOR_SERVICE) as Vibrator
-            vibrator.cancel()
-        } catch (e: Exception) {
-            // ignore
-        }
     }
 
     /**

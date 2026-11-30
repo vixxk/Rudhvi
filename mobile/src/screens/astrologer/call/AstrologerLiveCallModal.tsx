@@ -11,11 +11,16 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsive } from '../../../theme/useResponsive';
 import { typography } from '../../../theme/typography';
 import { colors } from '../../../theme/colors';
-import { endCallApi, getCallSessionApi } from '../../../api/apiClient';
-import { resolveAstrologerAvatar } from '../../../utils/astrologerImageUtils';
+import { endCallApi, getCallSessionApi, getUserProfile } from '../../../api/apiClient';
+import {
+  resolveAstrologerAvatar,
+  resolveRemoteAvatarUrl,
+} from '../../../utils/astrologerImageUtils';
+import { useAuth } from '../../../context/AuthContext';
 import incomingCallNative from '../../../utils/incomingCall';
 import {
   AgoraVideoSurface,
@@ -25,6 +30,7 @@ import {
   startAgoraSession,
 } from '../../../utils/agoraEngine';
 import SunLogo from '../../user/UserDashboard/components/SunLogo';
+import DevoteeCallDetailsModal, { getDevoteeModalCopy } from './components/DevoteeCallDetailsModal';
 
 const FALLBACK_AGORA_APP_ID = '8834c7bd129d4aba90bc322fdba03b4b';
 
@@ -32,8 +38,10 @@ export interface AstrologerLiveCallData {
   sessionId: string;
   callType: 'audio' | 'video';
   ratePerMin: number;
+  userId?: string;
   userName?: string;
   userAvatar?: string;
+  topic?: string;
   agoraAppId?: string;
   agoraChannel?: string;
   agoraToken?: string;
@@ -217,14 +225,25 @@ const LABELS: Record<string, {
   },
 };
 
+function resolveLiveCallLabels(lang?: string) {
+  if (!lang) return LABELS.English;
+  if (LABELS[lang]) return LABELS[lang];
+  const lower = lang.toLowerCase();
+  const matchedKey = Object.keys(LABELS).find((k) => lower.includes(k.toLowerCase()));
+  return matchedKey ? LABELS[matchedKey] : LABELS.English;
+}
+
 export default function AstrologerLiveCallModal({
   visible,
   call,
   currentLanguage = 'English',
   onClose,
 }: AstrologerLiveCallModalProps): React.JSX.Element | null {
+  const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth, scaleHeight, width } = useResponsive();
-  const strings = LABELS[currentLanguage] || LABELS.English;
+  const { astrologer: loggedAstrologer } = useAuth();
+  const strings = resolveLiveCallLabels(currentLanguage);
+  const devoteeCopy = getDevoteeModalCopy(currentLanguage);
 
   const [secondsElapsed, setSecondsElapsed] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
@@ -232,20 +251,66 @@ export default function AstrologerLiveCallModal({
   const [isCameraOff, setIsCameraOff] = useState(false);
   const [cameraFacing, setCameraFacing] = useState<'front' | 'back'>('front');
   const [isChannelJoined, setIsChannelJoined] = useState(false);
+  const [isEngineReady, setIsEngineReady] = useState(false);
   const [remoteUid, setRemoteUid] = useState<number | null>(null);
   const [remoteVideoActive, setRemoteVideoActive] = useState(false);
+  const [userImgError, setUserImgError] = useState(false);
+  const [astroImgError, setAstroImgError] = useState(false);
   const [permissionPrompt, setPermissionPrompt] = useState<{
     message: string;
     canAskAgain: boolean;
   } | null>(null);
   const [permRetryKey, setPermRetryKey] = useState(0);
   const [endedSummary, setEndedSummary] = useState<{ mins: number; billed: number } | null>(null);
+  const [showDevoteeDetails, setShowDevoteeDetails] = useState(false);
+  const [devoteeDetails, setDevoteeDetails] = useState<any>(null);
+  const [devoteeKundli, setDevoteeKundli] = useState<any>(null);
+  const [sessionTopic, setSessionTopic] = useState<string>(call?.topic || '');
+  const [isLoadingDetails, setIsLoadingDetails] = useState(false);
 
   const secondsRef = useRef(0);
   const agoraCtrlRef = useRef<AgoraSessionController | null>(null);
 
+  const applySessionDetails = (res: any) => {
+    const sess = res?.data?.session;
+    const details = res?.data?.devoteeDetails || sess?.devoteeDetails || null;
+    const kundli = res?.data?.devoteeKundli || sess?.devoteeKundli || null;
+    if (details) setDevoteeDetails(details);
+    if (kundli) setDevoteeKundli(kundli);
+    if (sess?.topic) setSessionTopic(sess.topic);
+    return { sess, details };
+  };
+
+  const refreshDevoteeDetails = async () => {
+    if (!call?.sessionId) return;
+    setIsLoadingDetails(true);
+    try {
+      const res = await getCallSessionApi(call.sessionId);
+      const { sess, details } = applySessionDetails(res);
+      if (!details) {
+        const uid = call.userId || sess?.userId;
+        if (uid) {
+          const profileRes = await getUserProfile(uid).catch(() => null);
+          if (profileRes?.data) {
+            setDevoteeDetails(profileRes.data);
+          }
+        }
+      }
+    } catch {
+      if (call.userId) {
+        const profileRes = await getUserProfile(call.userId).catch(() => null);
+        if (profileRes?.data) {
+          setDevoteeDetails(profileRes.data);
+        }
+      }
+    } finally {
+      setIsLoadingDetails(false);
+    }
+  };
+
   useEffect(() => {
     if (!visible || !call) {
+      setIsEngineReady(false);
       agoraCtrlRef.current?.destroy();
       agoraCtrlRef.current = null;
       incomingCallNative.stopCallService();
@@ -263,10 +328,19 @@ export default function AstrologerLiveCallModal({
     setIsCameraOff(false);
     setCameraFacing('front');
     setIsChannelJoined(false);
+    setIsEngineReady(false);
     setRemoteUid(null);
     setRemoteVideoActive(false);
+    setUserImgError(false);
+    setAstroImgError(false);
     setPermissionPrompt(null);
     setEndedSummary(null);
+    setShowDevoteeDetails(false);
+    setDevoteeDetails(null);
+    setDevoteeKundli(null);
+    setSessionTopic(call.topic || '');
+
+    refreshDevoteeDetails();
 
     const setupCall = async () => {
       const perm = await requestCallPermissions(call.callType);
@@ -282,7 +356,7 @@ export default function AstrologerLiveCallModal({
       incomingCallNative.startCallService(call.userName || 'Devotee', call.callType);
 
       agoraCtrlRef.current?.destroy();
-      agoraCtrlRef.current = startAgoraSession({
+      const ctrl = startAgoraSession({
         appId: call.agoraAppId || FALLBACK_AGORA_APP_ID,
         channel: call.agoraChannel || call.sessionId,
         token: call.agoraToken || '',
@@ -308,6 +382,10 @@ export default function AstrologerLiveCallModal({
           setRemoteVideoActive(active);
         },
       });
+      agoraCtrlRef.current = ctrl;
+      if (ctrl.isNativeReady) {
+        setIsEngineReady(true);
+      }
 
       timer = setInterval(() => {
         setSecondsElapsed((s) => {
@@ -321,13 +399,14 @@ export default function AstrologerLiveCallModal({
       poller = setInterval(async () => {
         try {
           const res = await getCallSessionApi(call.sessionId);
-          const sess = res?.data?.session;
+          const { sess } = applySessionDetails(res);
           if (sess && (sess.status === 'completed' || sess.status === 'cancelled' || sess.status === 'rejected')) {
             clearInterval(timer);
             clearInterval(poller);
             agoraCtrlRef.current?.destroy();
             agoraCtrlRef.current = null;
             incomingCallNative.stopCallService();
+            setShowDevoteeDetails(false);
             setEndedSummary({
               mins: Number(sess.totalMinutes || Math.max(1, Math.ceil(secondsRef.current / 60))),
               billed: Number(sess.totalBilled || 0),
@@ -375,10 +454,18 @@ export default function AstrologerLiveCallModal({
     }
   };
 
-  const avatarSource =
-    call.userAvatar && !call.userAvatar.includes('verified_acharya') && !call.userAvatar.includes('mentor_hero')
-      ? resolveAstrologerAvatar(call.userAvatar, call.userName || 'Devotee')
-      : null;
+  const resolvedDevoteeName = devoteeDetails?.fullName || call.userName || 'Devotee';
+  const resolvedDevoteeAvatar = call.userAvatar || devoteeDetails?.avatarUrl || '';
+  const avatarSource = !userImgError
+    ? resolveRemoteAvatarUrl(resolvedDevoteeAvatar)
+    : null;
+  const astroSelfAvatar = !astroImgError
+    ? resolveAstrologerAvatar(
+        loggedAstrologer?.profilePhoto || loggedAstrologer?.avatarUrl,
+        loggedAstrologer?.displayName || loggedAstrologer?.name
+      )
+    : null;
+  const devoteeInitial = resolvedDevoteeName.trim().charAt(0).toUpperCase() || 'D';
 
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={handleEndCall}>
@@ -387,7 +474,7 @@ export default function AstrologerLiveCallModal({
 
         {/* ================= VIDEO MODE BACKGROUND SURFACE ================= */}
         {isVideo && (
-          <View style={StyleSheet.absoluteFill}>
+          <View style={[StyleSheet.absoluteFill, { zIndex: 1 }]} pointerEvents="none">
             {showRemoteVideo ? (
               <AgoraVideoSurface uid={remoteUid!} style={StyleSheet.absoluteFill} />
             ) : (
@@ -395,6 +482,7 @@ export default function AstrologerLiveCallModal({
                 {avatarSource && (
                   <Image
                     source={avatarSource}
+                    onError={() => setUserImgError(true)}
                     style={StyleSheet.absoluteFill}
                     resizeMode="cover"
                     blurRadius={Platform.OS === 'ios' ? 4 : 6}
@@ -403,48 +491,60 @@ export default function AstrologerLiveCallModal({
                 <View style={styles.videoDarkOverlay} />
               </>
             )}
+          </View>
+        )}
 
-            {/* Local Astrologer PiP Window */}
-            {!isCameraOff && (
-              <View
-                style={[
-                  styles.localPipCard,
-                  {
-                    top: scaleHeight(104),
-                    right: scaleWidth(18),
-                    width: scaleWidth(104),
-                    height: scaleHeight(144),
-                    borderRadius: scaleWidth(14),
-                  },
-                ]}
-              >
-                <View style={styles.pipInnerVideo}>
-                  {isChannelJoined || !permissionPrompt ? (
-                    <AgoraVideoSurface
-                      uid={0}
-                      zOrderMediaOverlay={true}
-                      style={StyleSheet.absoluteFill}
-                    />
-                  ) : (
-                    <>
-                      <Ionicons name="person" size={scaleFont(36)} color="#E2E8F0" />
-                      <Text style={[styles.pipLabel, { fontSize: scaleFont(9.5) }]}>You</Text>
-                    </>
-                  )}
-                </View>
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  onPress={() => {
-                    setCameraFacing((prev) => (prev === 'front' ? 'back' : 'front'));
-                    agoraCtrlRef.current?.switchCamera();
-                  }}
-                  style={[styles.pipFlipBtn, { elevation: 12 }]}
-                  accessibilityLabel="Flip camera"
-                >
-                  <Ionicons name="camera-reverse" size={scaleFont(14)} color="#FFFFFF" />
-                </TouchableOpacity>
-              </View>
-            )}
+        {/* ================= LOCAL ASTROLOGER PiP WINDOW ================= */}
+        {isVideo && !isCameraOff && (
+          <View
+            collapsable={false}
+            style={[
+              styles.localPipCard,
+              {
+                top: Math.max(insets.top + scaleHeight(56), scaleHeight(104)),
+                right: scaleWidth(18),
+                width: scaleWidth(104),
+                height: scaleHeight(144),
+                borderRadius: scaleWidth(14),
+                zIndex: 30,
+                elevation: 16,
+              },
+            ]}
+          >
+            <View collapsable={false} style={styles.pipInnerVideo}>
+              {isEngineReady ? (
+                <AgoraVideoSurface
+                  key="astro-local-pip"
+                  uid={0}
+                  useTexture={true}
+                  zOrderMediaOverlay={true}
+                  style={StyleSheet.absoluteFill}
+                />
+              ) : astroSelfAvatar ? (
+                <Image
+                  source={astroSelfAvatar}
+                  onError={() => setAstroImgError(true)}
+                  style={StyleSheet.absoluteFill}
+                  resizeMode="cover"
+                />
+              ) : (
+                <>
+                  <Ionicons name="person" size={scaleFont(36)} color="#E2E8F0" />
+                  <Text style={[styles.pipLabel, { fontSize: scaleFont(9.5) }]}>You</Text>
+                </>
+              )}
+            </View>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => {
+                setCameraFacing((prev) => (prev === 'front' ? 'back' : 'front'));
+                agoraCtrlRef.current?.switchCamera();
+              }}
+              style={[styles.pipFlipBtn, { elevation: 18, zIndex: 35 }]}
+              accessibilityLabel="Flip camera"
+            >
+              <Ionicons name="camera-reverse" size={scaleFont(14)} color="#FFFFFF" />
+            </TouchableOpacity>
           </View>
         )}
 
@@ -453,37 +553,81 @@ export default function AstrologerLiveCallModal({
           style={[
             styles.headerRow,
             {
-              paddingTop: scaleHeight(48),
+              paddingTop: Math.max(insets.top + scaleHeight(8), scaleHeight(44)),
               paddingHorizontal: scaleWidth(20),
             },
           ]}
         >
-          <View style={styles.brandRow}>
+          <View style={[styles.brandRow, { flex: 1, marginRight: scaleWidth(10) }]}>
             <SunLogo size={scaleFont(22)} color={colors.gold} />
-            <View style={{ marginLeft: scaleWidth(8) }}>
-              <Text style={[styles.brandText, { fontSize: scaleFont(12.5) }]}>
-                {isVideo ? strings.liveVideo : strings.liveAudio}
+            <View style={{ marginLeft: scaleWidth(8), flex: 1 }}>
+              <Text
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                style={[styles.brandText, { fontSize: scaleFont(14) }]}
+              >
+                {resolvedDevoteeName}
               </Text>
-              <Text style={[styles.subtitleText, { fontSize: scaleFont(9.5) }]}>
-                VEDIC CONSULTATION
+              <Text
+                style={[
+                  styles.subtitleText,
+                  {
+                    fontSize: scaleFont(12),
+                    color: isChannelJoined || remoteUid ? '#4ADE80' : '#E2E8F0',
+                    fontVariant: ['tabular-nums'],
+                  },
+                ]}
+              >
+                {formatTimer(secondsElapsed)}
               </Text>
             </View>
           </View>
 
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <View style={[styles.switchModePill, { paddingHorizontal: scaleWidth(10), paddingVertical: scaleHeight(5) }]}>
-              <Ionicons
-                name={isVideo ? 'videocam' : 'mic'}
-                size={scaleFont(13)}
-                color="#FDE68A"
-                style={{ marginRight: 4 }}
-              />
-              <Text style={[styles.switchModeText, { fontSize: scaleFont(11) }]}>
-                {isVideo ? 'Video' : 'Audio'}
-              </Text>
-            </View>
-          </View>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => {
+              setShowDevoteeDetails(true);
+              if (!devoteeDetails && !isLoadingDetails) {
+                refreshDevoteeDetails();
+              }
+            }}
+            style={[
+              styles.switchModePill,
+              {
+                paddingHorizontal: scaleWidth(12),
+                paddingVertical: scaleHeight(6),
+                borderRadius: scaleWidth(18),
+                backgroundColor: 'rgba(15, 8, 9, 0.58)',
+                borderColor: 'rgba(253, 230, 138, 0.55)',
+              },
+            ]}
+            accessibilityLabel={devoteeCopy.modalTitle}
+          >
+            <Ionicons
+              name="person-circle-outline"
+              size={scaleFont(16)}
+              color="#FDE68A"
+              style={{ marginRight: scaleWidth(5) }}
+            />
+            <Text style={[styles.switchModeText, { fontSize: scaleFont(11.5) }]} numberOfLines={1}>
+              {devoteeCopy.buttonLabel}
+            </Text>
+          </TouchableOpacity>
         </View>
+
+        <DevoteeCallDetailsModal
+          visible={showDevoteeDetails}
+          onClose={() => setShowDevoteeDetails(false)}
+          currentLanguage={currentLanguage}
+          devoteeName={resolvedDevoteeName}
+          devoteeAvatar={resolvedDevoteeAvatar}
+          callType={call.callType}
+          ratePerMin={call.ratePerMin}
+          sessionTopic={sessionTopic}
+          devoteeDetails={devoteeDetails}
+          devoteeKundli={devoteeKundli}
+          isLoading={isLoadingDetails}
+        />
 
         {/* ================= PERMISSION REQUIRED MODAL ================= */}
         {permissionPrompt && (
@@ -613,6 +757,7 @@ export default function AstrologerLiveCallModal({
                   {avatarSource ? (
                     <Image
                       source={avatarSource}
+                      onError={() => setUserImgError(true)}
                       style={[
                         styles.avatar,
                         {
@@ -636,14 +781,22 @@ export default function AstrologerLiveCallModal({
                         },
                       ]}
                     >
-                      <Ionicons name="person" size={scaleFont(isVideo ? 42 : 52)} color="#D99426" />
+                      <Text
+                        style={{
+                          fontSize: scaleFont(isVideo ? 36 : 44),
+                          fontFamily: typography.serifBold,
+                          color: '#F3C669',
+                        }}
+                      >
+                        {devoteeInitial}
+                      </Text>
                     </View>
                   )}
                 </View>
               </View>
 
               <Text style={[styles.devoteeName, { fontSize: scaleFont(isVideo ? 20 : 22), marginTop: scaleHeight(14) }]}>
-                {call.userName || 'Devotee'}
+                {resolvedDevoteeName}
               </Text>
             </>
           )}
@@ -665,7 +818,7 @@ export default function AstrologerLiveCallModal({
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <View style={styles.greenPulse} />
                 <Text style={[styles.statusText, { fontSize: scaleFont(14), color: '#4ADE80', marginLeft: 8 }]}>
-                  {showRemoteVideo ? `${call.userName || 'Devotee'} • ` : `${strings.connected} • `}
+                  {showRemoteVideo ? `${resolvedDevoteeName} • ` : `${strings.connected} • `}
                   {formatTimer(secondsElapsed)}
                 </Text>
               </View>
@@ -687,7 +840,7 @@ export default function AstrologerLiveCallModal({
             {
               paddingBottom: scaleHeight(46),
               paddingHorizontal: scaleWidth(24),
-              backgroundColor: isVideo ? 'rgba(15, 8, 9, 0.75)' : 'transparent',
+              backgroundColor: 'transparent',
             },
           ]}
         >
@@ -706,7 +859,11 @@ export default function AstrologerLiveCallModal({
                   width: scaleWidth(56),
                   height: scaleWidth(56),
                   borderRadius: scaleWidth(28),
-                  backgroundColor: isMuted ? '#EF4444' : 'rgba(255, 255, 255, 0.18)',
+                  backgroundColor: isMuted
+                    ? '#EF4444'
+                    : isVideo
+                    ? 'rgba(15, 8, 9, 0.48)'
+                    : 'rgba(255, 255, 255, 0.18)',
                 },
               ]}
               accessibilityLabel={isMuted ? strings.unmute : strings.mute}
@@ -733,7 +890,7 @@ export default function AstrologerLiveCallModal({
                     width: scaleWidth(56),
                     height: scaleWidth(56),
                     borderRadius: scaleWidth(28),
-                    backgroundColor: isCameraOff ? '#EF4444' : 'rgba(255, 255, 255, 0.18)',
+                    backgroundColor: isCameraOff ? '#EF4444' : 'rgba(15, 8, 9, 0.48)',
                   },
                 ]}
                 accessibilityLabel={isCameraOff ? 'Turn on camera' : 'Turn off camera'}
@@ -782,7 +939,11 @@ export default function AstrologerLiveCallModal({
                   width: scaleWidth(56),
                   height: scaleWidth(56),
                   borderRadius: scaleWidth(28),
-                  backgroundColor: isSpeakerOn ? '#3B82F6' : 'rgba(255, 255, 255, 0.18)',
+                  backgroundColor: isSpeakerOn
+                    ? '#3B82F6'
+                    : isVideo
+                    ? 'rgba(15, 8, 9, 0.48)'
+                    : 'rgba(255, 255, 255, 0.18)',
                 },
               ]}
               accessibilityLabel={isSpeakerOn ? 'Turn off speaker' : 'Turn on speaker'}
@@ -854,12 +1015,18 @@ const styles = StyleSheet.create({
   brandText: {
     fontFamily: typography.sansBold,
     color: '#FEF3C7',
-    letterSpacing: 0.8,
+    letterSpacing: 0.4,
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
   subtitleText: {
     fontFamily: typography.sansMedium,
     color: '#93C5FD',
-    letterSpacing: 0.5,
+    letterSpacing: 0.3,
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
   switchModePill: {
     flexDirection: 'row',

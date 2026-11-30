@@ -28,6 +28,7 @@ import { applyAstrologerApi, uploadMediaFile } from '../../../api/apiClient';
 import VedicPopupModal from '../../common/VedicPopupModal';
 import { AstrologerFormSkeleton } from '../../user/common/Skeleton';
 import { isValidDateOfBirth } from '../../../utils/dateValidationUtils';
+import { isPortableImageUri } from '../../../utils/astrologerImageUtils';
 
 interface AstrologerRegistrationScreenProps {
   onBackPress?: () => void;
@@ -387,8 +388,9 @@ export const AstrologerRegistrationScreen: React.FC<AstrologerRegistrationScreen
         }
       }
 
-      if (finalAvatarUrl) {
-        AsyncStorage.setItem('@rudhvi_astrologer_avatar', finalAvatarUrl).catch(() => {});
+      const portableAvatarUrl = isPortableImageUri(finalAvatarUrl) ? finalAvatarUrl : '';
+      if (portableAvatarUrl) {
+        AsyncStorage.setItem('@rudhvi_astrologer_avatar', portableAvatarUrl).catch(() => {});
       }
 
       let finalCertUrl = step5.certificateUri || '';
@@ -467,8 +469,8 @@ export const AstrologerRegistrationScreen: React.FC<AstrologerRegistrationScreen
         phone: step1.mobileNumber,
         dob: step1.dob,
         gender: step1.gender,
-        avatarUrl: finalAvatarUrl,
-        profilePhoto: finalAvatarUrl,
+        avatarUrl: portableAvatarUrl,
+        profilePhoto: portableAvatarUrl,
         certificateUrl: finalCertUrl,
         certificateName: step5.certificateName || '',
         idDocumentUrl: finalIdDocumentUrl,

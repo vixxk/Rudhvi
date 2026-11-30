@@ -1,16 +1,15 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   Animated,
   Easing,
   StatusBar,
+  Keyboard,
 } from 'react-native';
 import Svg, { Circle, Line, G } from 'react-native-svg';
 import SunLogo from '../user/UserDashboard/components/SunLogo';
 import { colors } from '../../theme/colors';
-import { typography } from '../../theme/typography';
 import { useResponsive } from '../../theme/useResponsive';
 
 interface AnimatedSplashScreenProps {
@@ -28,13 +27,16 @@ interface AnimatedSplashScreenProps {
  */
 export default function AnimatedSplashScreen({
   isReady,
-  fontsLoaded = true,
   onFinish,
 }: AnimatedSplashScreenProps): React.JSX.Element {
-  const { scaleWidth, scaleHeight, scaleFont } = useResponsive();
+  const { scaleWidth, scaleHeight } = useResponsive();
 
-  const minTimeElapsed = useRef(false);
+  const [minTimeDone, setMinTimeDone] = useState(false);
+  const [isExiting, setIsExiting] = useState(false);
   const exitStarted = useRef(false);
+  const finishedRef = useRef(false);
+  const onFinishRef = useRef(onFinish);
+  onFinishRef.current = onFinish;
 
   // Core animation values
   const containerOpacity = useRef(new Animated.Value(1)).current;
@@ -50,16 +52,23 @@ export default function AnimatedSplashScreen({
   const sunSettleRotate = useRef(new Animated.Value(0)).current;
   const glowPulse = useRef(new Animated.Value(0.85)).current;
 
-  const titleOpacity = useRef(new Animated.Value(0)).current;
-  const titleTranslateY = useRef(new Animated.Value(16)).current;
-  const ruleScaleX = useRef(new Animated.Value(0)).current;
-
   const star1 = useRef(new Animated.Value(0.25)).current;
   const star2 = useRef(new Animated.Value(0.25)).current;
+
+  const finishSplash = () => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    onFinishRef.current();
+  };
 
   const triggerExit = () => {
     if (exitStarted.current) return;
     exitStarted.current = true;
+    setIsExiting(true);
+
+    // Guarantee exit even if native animation callback is dropped
+    const fallbackDone = setTimeout(finishSplash, 480);
+
     Animated.parallel([
       Animated.timing(containerOpacity, {
         toValue: 0,
@@ -74,65 +83,53 @@ export default function AnimatedSplashScreen({
         useNativeDriver: true,
       }),
     ]).start(() => {
-      onFinish();
+      clearTimeout(fallbackDone);
+      finishSplash();
     });
   };
 
   useEffect(() => {
+    // Keep keyboard closed while splash screen is visible
+    Keyboard.dismiss();
+    const kbDidShowSub = Keyboard.addListener('keyboardDidShow', () => {
+      if (!exitStarted.current) Keyboard.dismiss();
+    });
+    const kbWillShowSub = Keyboard.addListener('keyboardWillShow', () => {
+      if (!exitStarted.current) Keyboard.dismiss();
+    });
+
     // 1. Entrance choreography
-    Animated.sequence([
-      Animated.parallel([
-        Animated.timing(haloOpacity, {
-          toValue: 1,
-          duration: 550,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.spring(haloScale, {
-          toValue: 1,
-          friction: 7,
-          tension: 45,
-          useNativeDriver: true,
-        }),
-        Animated.timing(sunOpacity, {
-          toValue: 1,
-          duration: 500,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.spring(sunScale, {
-          toValue: 1,
-          friction: 6,
-          tension: 55,
-          useNativeDriver: true,
-        }),
-        Animated.timing(sunSettleRotate, {
-          toValue: 1,
-          duration: 850,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]),
-      Animated.parallel([
-        Animated.timing(titleOpacity, {
-          toValue: 1,
-          duration: 480,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.timing(titleTranslateY, {
-          toValue: 0,
-          duration: 480,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.timing(ruleScaleX, {
-          toValue: 1,
-          duration: 520,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]),
+    Animated.parallel([
+      Animated.timing(haloOpacity, {
+        toValue: 1,
+        duration: 550,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.spring(haloScale, {
+        toValue: 1,
+        friction: 7,
+        tension: 45,
+        useNativeDriver: true,
+      }),
+      Animated.timing(sunOpacity, {
+        toValue: 1,
+        duration: 500,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.spring(sunScale, {
+        toValue: 1,
+        friction: 6,
+        tension: 55,
+        useNativeDriver: true,
+      }),
+      Animated.timing(sunSettleRotate, {
+        toValue: 1,
+        duration: 850,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
     ]).start();
 
     // 2. Continuous celestial rotations
@@ -206,14 +203,19 @@ export default function AnimatedSplashScreen({
 
     // 3. Minimum showcase duration before exiting
     const timer = setTimeout(() => {
-      minTimeElapsed.current = true;
-      if (isReady) {
-        triggerExit();
-      }
-    }, 2000);
+      setMinTimeDone(true);
+    }, 1800);
+
+    // 4. Hard safety cap so splash never hangs even if readiness stalls
+    const maxCapTimer = setTimeout(() => {
+      triggerExit();
+    }, 4500);
 
     return () => {
+      kbDidShowSub.remove();
+      kbWillShowSub.remove();
       clearTimeout(timer);
+      clearTimeout(maxCapTimer);
       outerLoop.stop();
       innerLoop.stop();
       pulseLoop.stop();
@@ -222,12 +224,12 @@ export default function AnimatedSplashScreen({
     };
   }, []);
 
-  // Trigger exit if isReady flips true after minimum showcase duration
+  // Trigger exit once BOTH minimum showcase time elapsed AND app is ready
   useEffect(() => {
-    if (isReady && minTimeElapsed.current) {
+    if (isReady && minTimeDone) {
       triggerExit();
     }
-  }, [isReady]);
+  }, [isReady, minTimeDone]);
 
   const outerSpin = outerRotate.interpolate({
     inputRange: [0, 1],
@@ -262,6 +264,7 @@ export default function AnimatedSplashScreen({
 
   return (
     <Animated.View
+      pointerEvents={isExiting ? 'none' : 'auto'}
       style={[
         styles.root,
         {
@@ -408,40 +411,6 @@ export default function AnimatedSplashScreen({
           <SunLogo size={sunSize} color={colors.gold} />
         </Animated.View>
       </View>
-
-      {/* App Name (Only App Name) */}
-      <Animated.View
-        style={[
-          styles.titleWrap,
-          {
-            marginTop: scaleHeight(22),
-            opacity: titleOpacity,
-            transform: [{ translateY: titleTranslateY }],
-          },
-        ]}
-      >
-        <Text
-          style={[
-            styles.appName,
-            {
-              fontSize: scaleFont(36),
-              fontFamily: fontsLoaded ? typography.serifBold : 'serif',
-            },
-          ]}
-        >
-          Rudhvi
-        </Text>
-        <Animated.View
-          style={[
-            styles.goldenRule,
-            {
-              width: scaleWidth(76),
-              marginTop: scaleHeight(10),
-              transform: [{ scaleX: ruleScaleX }],
-            },
-          ]}
-        />
-      </Animated.View>
     </Animated.View>
   );
 }
@@ -487,20 +456,5 @@ const styles = StyleSheet.create({
     height: 4.5,
     borderRadius: 2.25,
     backgroundColor: colors.primary,
-  },
-  titleWrap: {
-    alignItems: 'center',
-  },
-  appName: {
-    color: colors.primary,
-    fontWeight: '700',
-    letterSpacing: 1.5,
-    includeFontPadding: false,
-  },
-  goldenRule: {
-    height: 2,
-    borderRadius: 1,
-    backgroundColor: colors.gold,
-    opacity: 0.75,
   },
 });

@@ -5,6 +5,8 @@ const { IncomingCallModule } = NativeModules as {
     saveCredentials?: (apiUrl: string, token: string) => void;
     stopIncomingCall?: () => void;
     dismissCard?: () => void;
+    startRingtone?: (customUrl?: string) => void;
+    stopRingtone?: () => void;
     showIncomingCall?: (payload: Record<string, string>) => void;
     getPendingCallAction?: () => Promise<PendingCallAction | null>;
     hasOverlayPermission?: () => Promise<boolean>;
@@ -80,6 +82,20 @@ export const incomingCallNative = {
   dismissCard: () => {
     if (Platform.OS !== 'android' || !IncomingCallModule?.dismissCard) return;
     IncomingCallModule.dismissCard();
+  },
+
+  startRingtone: (customUrl?: string) => {
+    if (Platform.OS !== 'android' || !IncomingCallModule?.startRingtone) return;
+    try {
+      IncomingCallModule.startRingtone(customUrl);
+    } catch {}
+  },
+
+  stopRingtone: () => {
+    if (Platform.OS !== 'android' || !IncomingCallModule?.stopRingtone) return;
+    try {
+      IncomingCallModule.stopRingtone();
+    } catch {}
   },
 
   showIncomingCall: (payload: Record<string, any> = {}) => {

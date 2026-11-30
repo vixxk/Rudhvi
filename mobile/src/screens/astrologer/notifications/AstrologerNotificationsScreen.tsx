@@ -287,7 +287,7 @@ export const AstrologerNotificationsScreen: React.FC<AstrologerNotificationsScre
       {/* Screen Title & Unread Badge Row matching Devotee UI */}
       <View style={[styles.titleRow, { paddingHorizontal: scaleWidth(16), marginTop: scaleHeight(14) }]}>
         <View style={styles.titleWithCountGroup}>
-          <Text style={[styles.mainTitle, { fontSize: scaleFont(23) }]}>
+          <Text style={[styles.mainTitle, { fontSize: scaleFont(23), flexShrink: 1 }]} numberOfLines={1}>
             Partner Notifications
           </Text>
           {unreadCount > 0 && (
@@ -508,11 +508,15 @@ export const AstrologerNotificationsScreen: React.FC<AstrologerNotificationsScre
                       <Text style={[styles.actionPillText, { fontSize: scaleFont(11.5) }]}>
                         {notif.actionRoute === 'chat'
                           ? 'Open Consultation Room →'
-                          : notif.actionRoute === 'earnings'
+                          : notif.actionRoute === 'earnings' || notif.type === 'payout'
                           ? 'View Payout Wallet →'
                           : notif.actionRoute === 'profile'
                           ? 'View Partner Accreditation →'
-                          : 'View Client Queue →'}
+                          : notif.type === 'consultation'
+                          ? 'View Consultations →'
+                          : notif.type === 'council'
+                          ? 'View Council Updates →'
+                          : 'Open Dashboard →'}
                       </Text>
                     </View>
                   </View>
@@ -595,6 +599,9 @@ const styles = StyleSheet.create({
   titleWithCountGroup: {
     flexDirection: 'row',
     alignItems: 'center',
+    flex: 1,
+    flexShrink: 1,
+    marginRight: 8,
   },
   unreadPill: {
     flexDirection: 'row',

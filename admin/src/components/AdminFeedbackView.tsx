@@ -18,6 +18,7 @@ export const AdminFeedbackView: React.FC = () => {
   });
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [roleFilter, setRoleFilter] = useState<'All' | 'devotee' | 'astrologer'>('All');
   const [typeFilter, setTypeFilter] = useState<'All' | 'suggestion' | 'feedback'>('All');
   const [statusFilter, setStatusFilter] = useState<'All' | 'New' | 'Reviewed' | 'Resolved'>('All');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
@@ -38,6 +39,7 @@ export const AdminFeedbackView: React.FC = () => {
     try {
       setLoading(true);
       const res = await getAdminFeedbacks({
+        role: roleFilter !== 'All' ? roleFilter : undefined,
         type: typeFilter !== 'All' ? typeFilter : undefined,
         status: statusFilter !== 'All' ? statusFilter : undefined,
         category: categoryFilter !== 'All' ? categoryFilter : undefined,
@@ -68,7 +70,7 @@ export const AdminFeedbackView: React.FC = () => {
         setSummary(data.summary);
       }
     } catch (err: any) {
-      console.error('Failed to load devotee feedback:', err);
+      console.error('Failed to load devotee & astrologer feedback:', err);
       showToast('Error loading feedback submissions');
     } finally {
       setLoading(false);
@@ -77,7 +79,7 @@ export const AdminFeedbackView: React.FC = () => {
 
   useEffect(() => {
     fetchFeedbacks();
-  }, [typeFilter, statusFilter, categoryFilter]);
+  }, [roleFilter, typeFilter, statusFilter, categoryFilter]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -131,6 +133,11 @@ export const AdminFeedbackView: React.FC = () => {
       'Spiritual Store',
       'Prasad Delivery',
       'App Performance',
+      'Consultation Calling',
+      'Audio / Video Quality',
+      'Earnings & Payouts',
+      'Devotee Connect',
+      'Other Suggestions',
       'Other',
     ];
     return ['All', ...defaultCats];
@@ -231,7 +238,7 @@ export const AdminFeedbackView: React.FC = () => {
             Feedback & Suggestions
           </h1>
           <p style={{ margin: '4px 0 0 0', color: '#6B7280', fontSize: '14px' }}>
-            Direct thoughts, service feedback, feature suggestions & devotee experience ratings sorted newest first.
+            Direct thoughts, service feedback, feature suggestions & ratings from devotees and astrologers sorted newest first.
           </p>
         </div>
 
@@ -293,7 +300,7 @@ export const AdminFeedbackView: React.FC = () => {
               {summary.total}
             </div>
             <div style={{ fontSize: '12px', color: '#800000', marginTop: '4px', fontWeight: 500 }}>
-              Devotee reviews & ideas
+              Devotee & astrologer ideas
             </div>
           </div>
 
@@ -357,7 +364,7 @@ export const AdminFeedbackView: React.FC = () => {
               <span style={{ fontSize: '20px', color: '#F59E0B' }}>★</span>
             </div>
             <div style={{ fontSize: '12px', color: '#6B7280', marginTop: '4px' }}>
-              Across devotee ratings
+              Across devotee & astrologer ratings
             </div>
           </div>
 
@@ -407,7 +414,7 @@ export const AdminFeedbackView: React.FC = () => {
           <div style={{ position: 'relative', width: '100%' }}>
             <input
               type="text"
-              placeholder="Search devotee, mobile or keywords..."
+              placeholder="Search name, phone, email or keywords..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{
@@ -452,6 +459,28 @@ export const AdminFeedbackView: React.FC = () => {
 
         {/* Right: Filter dropdowns & type toggles */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          {/* Role Filter */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span style={{ fontSize: '13px', color: '#4B5563', fontWeight: 500 }}>From:</span>
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value as any)}
+              style={{
+                padding: '7px 10px',
+                border: '1px solid #D1D5DB',
+                borderRadius: '8px',
+                fontSize: '13px',
+                background: '#FFFFFF',
+                color: '#374151',
+                outline: 'none',
+              }}
+            >
+              <option value="All">All Users</option>
+              <option value="devotee">🙏 Devotee</option>
+              <option value="astrologer">✨ Astrologer</option>
+            </select>
+          </div>
+
           {/* Status Filter */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <span style={{ fontSize: '13px', color: '#4B5563', fontWeight: 500 }}>Status:</span>
@@ -558,13 +587,14 @@ export const AdminFeedbackView: React.FC = () => {
             No Feedback or Suggestions Found
           </div>
           <p style={{ margin: 0, fontSize: '13.5px' }}>
-            No devotee submissions match the selected filters or search keyword.
+            No submissions match the selected filters or search keyword.
           </p>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {feedbacks.map((item) => {
             const isSuggestion = item.type === 'suggestion';
+            const isAstrologer = item.userRole === 'astrologer';
             const isNew = item.status === 'New';
             const isReviewed = item.status === 'Reviewed';
             const isResolved = item.status === 'Resolved';
@@ -582,7 +612,7 @@ export const AdminFeedbackView: React.FC = () => {
                   transition: 'border-color 0.2s',
                 }}
               >
-                {/* Top Row: Devotee & Meta */}
+                {/* Top Row: Sender & Meta */}
                 <div
                   style={{
                     display: 'flex',
@@ -593,14 +623,14 @@ export const AdminFeedbackView: React.FC = () => {
                     marginBottom: '14px',
                   }}
                 >
-                  {/* Devotee Info */}
+                  {/* Sender Info */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                     <div
                       style={{
                         width: '40px',
                         height: '40px',
                         borderRadius: '50%',
-                        background: '#800000',
+                        background: isAstrologer ? '#4C1D95' : '#800000',
                         color: '#D4AF37',
                         display: 'flex',
                         alignItems: 'center',
@@ -610,12 +640,28 @@ export const AdminFeedbackView: React.FC = () => {
                         border: '1.5px solid #D4AF37',
                       }}
                     >
-                      {(item.userName || 'D').charAt(0).toUpperCase()}
+                      {(item.userName || (isAstrologer ? 'A' : 'D')).charAt(0).toUpperCase()}
                     </div>
                     <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         <span style={{ fontSize: '15px', fontWeight: 600, color: '#111827' }}>
                           {item.userName}
+                        </span>
+                        {/* Role badge */}
+                        <span
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            padding: '2px 8px',
+                            borderRadius: '12px',
+                            background: isAstrologer ? '#F3E8FF' : '#FFF7ED',
+                            color: isAstrologer ? '#6B21A8' : '#9A3412',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}
+                        >
+                          {isAstrologer ? '✨ Astrologer' : '🙏 Devotee'}
                         </span>
                         {/* Type badge */}
                         <span
@@ -648,7 +694,7 @@ export const AdminFeedbackView: React.FC = () => {
                         </span>
                       </div>
                       <div style={{ fontSize: '12.5px', color: '#6B7280', marginTop: '2px' }}>
-                        <span>{item.userPhone || 'Devotee Contact'}</span>
+                        <span>{item.userPhone || (isAstrologer ? 'Astrologer Partner' : 'Devotee Contact')}</span>
                         {item.userEmail && <span> • {item.userEmail}</span>}
                       </div>
                     </div>

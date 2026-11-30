@@ -275,7 +275,14 @@ export const AstrologerChatHistoryScreen: React.FC<AstrologerChatHistoryScreenPr
                     { padding: scaleWidth(12), borderRadius: scaleWidth(12), marginBottom: scaleHeight(10) },
                   ]}
                   activeOpacity={0.85}
-                  onPress={() => onNavigateChat(conv.consultationId, conv.userName, conv.status, conv.userAvatar)}
+                  onPress={() => {
+                    setConversations((prev) =>
+                      prev.map((c) =>
+                        c.consultationId === conv.consultationId ? { ...c, unreadCount: 0 } : c
+                      )
+                    );
+                    onNavigateChat(conv.consultationId, conv.userName, conv.status, conv.userAvatar);
+                  }}
                 >
                   {/* Left: Avatar with Status Indicator */}
                   <View style={styles.avatarWrap}>

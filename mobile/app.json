@@ -1,16 +1,11 @@
 {
   "expo": {
-    "name": "mobile",
+    "name": "Rudhvi",
     "slug": "mobile",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#FAF8F5"
-    },
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
@@ -44,6 +39,15 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FAF8F5",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain"
+        }
+      ],
       "expo-font",
       "expo-video",
       "expo-sharing",
@@ -58,8 +62,7 @@
       [
         "expo-notifications",
         {
-          "color": "#800000",
-          "sounds": ["./assets/sounds/incoming-call.wav"]
+          "color": "#800000"
         }
       ],
       [

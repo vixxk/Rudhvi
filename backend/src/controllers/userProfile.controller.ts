@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
 import UserProfile from '../models/userProfile.model';
 import { sendSuccess, sendError } from '../utils/apiResponse';
+import { sanitizeCrossDeviceAvatar } from '../utils/mediaUrl';
 
 const otpCache = new Map<string, string>();
 const inMemoryProfiles = new Map<string, any>();
@@ -77,7 +78,11 @@ export const getProfile = async (req: Request, res: Response, next: NextFunction
       }
     }
 
-    return sendSuccess(res, 200, 'User profile fetched successfully', profile);
+    const safeProfile = profile
+      ? { ...profile, avatarUrl: sanitizeCrossDeviceAvatar(profile.avatarUrl) }
+      : profile;
+
+    return sendSuccess(res, 200, 'User profile fetched successfully', safeProfile);
   } catch (error) {
     next(error);
   }
@@ -86,8 +91,28 @@ export const getProfile = async (req: Request, res: Response, next: NextFunction
 export const saveProfile = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.body.userId || 'default_user';
-    const existing = inMemoryProfiles.get(userId) || getDefaultProfile(userId);
-    const updated = { ...existing, ...req.body, userId };
+    const existingRaw = inMemoryProfiles.get(userId) || getDefaultProfile(userId);
+    const existing = {
+      ...existingRaw,
+      avatarUrl: sanitizeCrossDeviceAvatar(existingRaw?.avatarUrl),
+    };
+
+    const incomingUpdates = { ...req.body };
+    if ('avatarUrl' in incomingUpdates) {
+      const incomingAvatar = incomingUpdates.avatarUrl;
+      if (incomingAvatar === '') {
+        incomingUpdates.avatarUrl = '';
+      } else {
+        const cleanAvatar = sanitizeCrossDeviceAvatar(incomingAvatar);
+        if (cleanAvatar) {
+          incomingUpdates.avatarUrl = cleanAvatar;
+        } else {
+          delete incomingUpdates.avatarUrl;
+        }
+      }
+    }
+
+    const updated = { ...existing, ...incomingUpdates, userId };
     inMemoryProfiles.set(userId, updated);
 
     let profile = updated;
@@ -95,13 +120,17 @@ export const saveProfile = async (req: Request, res: Response, next: NextFunctio
       try {
         profile = await UserProfile.findOneAndUpdate(
           { userId },
-          { $set: req.body },
+          { $set: incomingUpdates },
           { new: true, upsert: true, runValidators: true }
         ).lean();
       } catch {}
     }
 
-    return sendSuccess(res, 200, 'User profile updated successfully', profile || updated);
+    const finalProfile = profile || updated;
+    return sendSuccess(res, 200, 'User profile updated successfully', {
+      ...finalProfile,
+      avatarUrl: sanitizeCrossDeviceAvatar(finalProfile?.avatarUrl),
+    });
   } catch (error) {
     next(error);
   }

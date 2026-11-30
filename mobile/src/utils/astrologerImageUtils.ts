@@ -20,6 +20,28 @@ const localAstrologerImages: Record<string, any> = {
  *   to actual bundled static image requires instead of broken { uri: '/...' } objects.
  * - Gracefully falls back based on astrologer name or default verified acharya portrait.
  */
+export function isPortableImageUri(uri?: any): boolean {
+  if (!uri || typeof uri !== 'string') return false;
+  const t = uri.trim();
+  if (!t || t === 'null' || t === 'undefined') return false;
+  return (
+    t.startsWith('http://') ||
+    t.startsWith('https://') ||
+    t.startsWith('data:image')
+  );
+}
+
+export function resolveRemoteAvatarUrl(avatarUrl?: any): ImageSourcePropType | null {
+  if (!avatarUrl) return null;
+  if (typeof avatarUrl === 'object' && avatarUrl.uri) {
+    return isPortableImageUri(avatarUrl.uri) ? { uri: String(avatarUrl.uri).trim() } : null;
+  }
+  if (typeof avatarUrl === 'string' && isPortableImageUri(avatarUrl)) {
+    return { uri: avatarUrl.trim() };
+  }
+  return null;
+}
+
 export function resolveAstrologerAvatar(
   avatarUrl?: any,
   astrologerName?: string
@@ -32,50 +54,47 @@ export function resolveAstrologerAvatar(
   // If already an image source object with a valid uri
   if (avatarUrl && typeof avatarUrl === 'object' && avatarUrl.uri) {
     const u = String(avatarUrl.uri).trim();
-    if (
-      u.startsWith('http://') ||
-      u.startsWith('https://') ||
-      u.startsWith('data:image') ||
-      u.startsWith('file://') ||
-      u.startsWith('content://')
-    ) {
+    if (isPortableImageUri(u)) {
       return avatarUrl;
     }
-    // If it was an object with a relative uri like { uri: '/assets/...' }
+    // If it was an object with a relative or stale file:// uri, resolve cleanly below
     return resolveAstrologerAvatar(u, astrologerName);
   }
 
   if (typeof avatarUrl === 'string') {
     const trimmed = avatarUrl.trim();
     if (trimmed.length > 0) {
-      // 1. Genuine remote or uploaded file URIs
-      if (
-        trimmed.startsWith('http://') ||
-        trimmed.startsWith('https://') ||
-        trimmed.startsWith('data:image') ||
-        trimmed.startsWith('file://') ||
-        trimmed.startsWith('content://')
-      ) {
+      // 1. Genuine remote or data-URI uploaded images
+      if (isPortableImageUri(trimmed)) {
         return { uri: trimmed };
       }
 
-      // 2. Map relative paths and asset filenames
-      const lower = trimmed.toLowerCase();
-      if (lower.includes('mentor_hero')) return localAstrologerImages.mentor_hero;
-      if (lower.includes('verified_acharya')) return localAstrologerImages.verified_acharya;
-      if (lower.includes('portal_hero')) return localAstrologerImages.portal_hero;
-      if (lower.includes('somesh')) return localAstrologerImages.ai_acharya_somesh;
-      if (lower.includes('raghav')) return localAstrologerImages.ai_dr_raghav;
-      if (lower.includes('nandita')) return localAstrologerImages.ai_guru_nandita;
-      if (lower.includes('rajiv')) return localAstrologerImages.ai_tarot_rajiv;
-      if (lower.includes('vedika')) return localAstrologerImages.ai_vedika_maam;
-      if (lower.includes('anand_krishna') || lower.includes('anand')) return localAstrologerImages.mentor_hero;
-      if (lower.includes('arjun')) return localAstrologerImages.ai_pandit_arjun;
-      if (lower.includes('arya')) return localAstrologerImages.ai_guru;
-      if (lower.includes('sameer')) return localAstrologerImages.mentor_hero;
-      if (lower.includes('nisha')) return localAstrologerImages.ai_vedika_maam;
-      if (lower.includes('ravi')) return localAstrologerImages.portal_hero;
-      if (lower.includes('ai_guru')) return localAstrologerImages.ai_guru;
+      // Skip device-local file:// or content:// URIs from remote users/Expo Go caches
+      if (
+        trimmed.startsWith('file://') ||
+        trimmed.startsWith('content://') ||
+        trimmed.startsWith('/data/')
+      ) {
+        // Fall through to astrologer fallback portrait below
+      } else {
+        // 2. Map relative paths and asset filenames
+        const lower = trimmed.toLowerCase();
+        if (lower.includes('mentor_hero')) return localAstrologerImages.mentor_hero;
+        if (lower.includes('verified_acharya')) return localAstrologerImages.verified_acharya;
+        if (lower.includes('portal_hero')) return localAstrologerImages.portal_hero;
+        if (lower.includes('somesh')) return localAstrologerImages.ai_acharya_somesh;
+        if (lower.includes('raghav')) return localAstrologerImages.ai_dr_raghav;
+        if (lower.includes('nandita')) return localAstrologerImages.ai_guru_nandita;
+        if (lower.includes('rajiv')) return localAstrologerImages.ai_tarot_rajiv;
+        if (lower.includes('vedika')) return localAstrologerImages.ai_vedika_maam;
+        if (lower.includes('anand_krishna') || lower.includes('anand')) return localAstrologerImages.mentor_hero;
+        if (lower.includes('arjun')) return localAstrologerImages.ai_pandit_arjun;
+        if (lower.includes('arya')) return localAstrologerImages.ai_guru;
+        if (lower.includes('sameer')) return localAstrologerImages.mentor_hero;
+        if (lower.includes('nisha')) return localAstrologerImages.ai_vedika_maam;
+        if (lower.includes('ravi')) return localAstrologerImages.portal_hero;
+        if (lower.includes('ai_guru')) return localAstrologerImages.ai_guru;
+      }
     }
   }
 

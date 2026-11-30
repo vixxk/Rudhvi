@@ -182,6 +182,7 @@ interface ProfileScreenProps {
   onSignOut?: () => void;
   currentUser?: any;
   onNavigateSettings?: () => void;
+  initialTab?: 'personal' | 'birth';
 }
 
 export default function ProfileScreen({
@@ -200,6 +201,7 @@ export default function ProfileScreen({
   onSignOut,
   currentUser,
   onNavigateSettings,
+  initialTab,
 }: ProfileScreenProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth, scaleHeight, horizontalPadding, width } = useResponsive();
@@ -209,7 +211,13 @@ export default function ProfileScreen({
   const { user, updateUser } = useAuth();
   const effectiveUser = currentUser || user;
 
-  const [activeView, setActiveView] = useState<'personal' | 'birth'>('personal');
+  const [activeView, setActiveView] = useState<'personal' | 'birth'>(initialTab || 'personal');
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveView(initialTab);
+    }
+  }, [initialTab]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -615,7 +623,7 @@ export default function ProfileScreen({
       <View style={[styles.screenContainer, { maxWidth: width }]}>
         <ProfileHeader
           onBackPress={() => {
-            if (activeView === 'birth') {
+            if (activeView === 'birth' && initialTab !== 'birth') {
               setActiveView('personal');
             } else if (onBackPress) {
               onBackPress();

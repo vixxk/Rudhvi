@@ -1,12 +1,36 @@
 import { RtcTokenBuilder, RtcRole } from 'agora-token';
 import ConsultationSession, { IConsultationSession } from '../models/consultationChat.model';
 import UserProfile from '../models/userProfile.model';
+import { Kundli } from '../models/kundli.model';
 import AstrologerAccount from '../models/astrologerAccount.model';
 import Astrologer from '../models/astrologer.model';
 import WalletTransaction from '../models/walletTransaction.model';
 import sseService from './sseService';
 import PushService from './pushService';
 import { env } from '../config/env';
+import { sanitizeCrossDeviceAvatar } from '../utils/mediaUrl';
+
+async function findUserProfileByAnyId(userId?: string) {
+  if (!userId) return null;
+  const trimmed = String(userId).trim();
+  if (!trimmed) return null;
+  const isUserObjId = /^[0-9a-fA-F]{24}$/.test(trimmed);
+  return UserProfile.findOne({
+    $or: [{ userId: trimmed }, ...(isUserObjId ? [{ _id: trimmed }] : [])],
+  }).lean();
+}
+
+async function resolveLiveUserAvatar(userId?: string, cachedAvatar?: string): Promise<string> {
+  const sanitizedCached = sanitizeCrossDeviceAvatar(cachedAvatar);
+  if (sanitizedCached) return sanitizedCached;
+  if (!userId) return '';
+  try {
+    const userDoc = await findUserProfileByAnyId(userId);
+    return sanitizeCrossDeviceAvatar(userDoc?.avatarUrl);
+  } catch {
+    return '';
+  }
+}
 
 const CALL_BILLING_INTERVAL_MS = 60_000;
 const INCOMING_CALL_TTL_MS = 45_000;
@@ -414,9 +438,12 @@ export const CallService = {
     const agoraAstro = buildAgoraCredentials(consultationId, ASTROLOGER_AGORA_UID);
 
     const resolvedUserName = userName || user.fullName || 'Devotee';
-    const resolvedUserAvatar = userAvatar || user.avatarUrl || '';
+    const resolvedUserAvatar =
+      sanitizeCrossDeviceAvatar(userAvatar) || sanitizeCrossDeviceAvatar(user.avatarUrl) || '';
     const resolvedAstroAvatar =
-      astrologer.profilePhoto || astrologer.avatarUrl || '/assets/astrologers/mentor_hero.jpg';
+      sanitizeCrossDeviceAvatar(astrologer.profilePhoto) ||
+      sanitizeCrossDeviceAvatar(astrologer.avatarUrl) ||
+      '/assets/astrologers/mentor_hero.jpg';
 
     const session = await ConsultationSession.create({
       consultationId,
@@ -521,17 +548,30 @@ export const CallService = {
     const astro = await findAstrologerByIdOrName(session.astrologerId || session.astrologerName);
     const astroTargets = getAstroTargetIds(astro, session.astrologerId);
 
+    const liveUserAvatar = await resolveLiveUserAvatar(session.userId, session.userAvatar);
+    const liveAstroAvatar =
+      sanitizeCrossDeviceAvatar(astro?.profilePhoto) ||
+      sanitizeCrossDeviceAvatar(astro?.avatarUrl) ||
+      sanitizeCrossDeviceAvatar(session.astrologerAvatar) ||
+      '/assets/astrologers/mentor_hero.jpg';
+
     const acceptedPayload = {
       type: 'call_accepted',
       sessionId: session.consultationId,
       roomId: session.roomId || session.consultationId,
       callType: session.channel,
       ratePerMin: session.ratePerMin,
+      topic: session.topic || '',
       connectedAt: session.connectedAt,
       agoraAppId: agoraAstro.appId,
       agoraChannel: agoraAstro.channelName,
       agoraToken: agoraAstro.token,
       agoraUid: agoraAstro.uid,
+      userId: session.userId,
+      userName: session.userName,
+      userAvatar: liveUserAvatar,
+      astrologerName: session.astrologerName,
+      astrologerAvatar: liveAstroAvatar,
     };
 
     await sseService.notifyUser(session.userId, acceptedPayload);
@@ -542,16 +582,18 @@ export const CallService = {
       roomId: session.roomId || session.consultationId,
       callType: session.channel,
       ratePerMin: session.ratePerMin,
+      topic: session.topic || '',
       status: session.status,
       connectedAt: session.connectedAt,
       agoraAppId: agoraAstro.appId,
       agoraChannel: agoraAstro.channelName,
       agoraToken: agoraAstro.token,
       agoraUid: agoraAstro.uid,
+      userId: session.userId,
       userName: session.userName,
-      userAvatar: session.userAvatar,
+      userAvatar: liveUserAvatar,
       astrologerName: session.astrologerName,
-      astrologerAvatar: session.astrologerAvatar,
+      astrologerAvatar: liveAstroAvatar,
     };
   },
 
@@ -829,12 +871,86 @@ export const CallService = {
     return findSessionByAnyId(sessionId);
   },
 
+  getDevoteeDetails: async (
+    userId?: string
+  ): Promise<{
+    devoteeDetails: Record<string, any> | null;
+    devoteeKundli: Record<string, any> | null;
+  }> => {
+    if (!userId) {
+      return { devoteeDetails: null, devoteeKundli: null };
+    }
+    try {
+      const userDoc = await findUserProfileByAnyId(userId);
+      const candidateIds = Array.from(
+        new Set(
+          [
+            String(userId).trim(),
+            userDoc?.userId ? String(userDoc.userId).trim() : '',
+            userDoc?._id ? userDoc._id.toString() : '',
+          ].filter(Boolean)
+        )
+      );
+      const kundliDoc = candidateIds.length
+        ? await Kundli.findOne({ userId: { $in: candidateIds } })
+            .sort({ updatedAt: -1, createdAt: -1 })
+            .lean()
+        : null;
+
+      const devoteeDetails = userDoc
+        ? {
+            userId: userDoc.userId,
+            fullName: userDoc.fullName || '',
+            gender: userDoc.gender || '',
+            preferredLanguage: userDoc.preferredLanguage || '',
+            avatarUrl: sanitizeCrossDeviceAvatar(userDoc.avatarUrl),
+            dateOfBirth: userDoc.dateOfBirth || '',
+            birthTime: userDoc.birthTime || '',
+            birthPeriod: userDoc.birthPeriod || '',
+            birthPlace: userDoc.birthPlace || null,
+            gotra: userDoc.gotra || '',
+            maritalStatus: userDoc.maritalStatus || '',
+            occupation: userDoc.occupation || '',
+            primaryConcern: userDoc.primaryConcern || '',
+            rashi: userDoc.rashi || '',
+            nakshatra: userDoc.nakshatra || '',
+            lagna: userDoc.lagna || '',
+            manglikStatus: userDoc.manglikStatus || '',
+          }
+        : null;
+
+      const devoteeKundli = kundliDoc
+        ? {
+            name: kundliDoc.name || '',
+            dateOfBirth: kundliDoc.dateOfBirth || '',
+            birthTime: kundliDoc.birthTime || '',
+            birthPeriod: kundliDoc.birthPeriod || '',
+            birthPlace: kundliDoc.birthPlace || null,
+            lagna: kundliDoc.lagna || '',
+            lagnaLord: kundliDoc.lagnaLord || '',
+            rashi: kundliDoc.rashi || '',
+            rashiLord: kundliDoc.rashiLord || '',
+            nakshatra: kundliDoc.nakshatra || '',
+            nakshatraLord: kundliDoc.nakshatraLord || '',
+            charan: kundliDoc.charan,
+            varna: kundliDoc.varna || '',
+            vashya: kundliDoc.vashya || '',
+            yoni: kundliDoc.yoni || '',
+            gan: kundliDoc.gan || '',
+            nadi: kundliDoc.nadi || '',
+            manglik: kundliDoc.manglik || null,
+            planets: Array.isArray(kundliDoc.planets) ? kundliDoc.planets : [],
+          }
+        : null;
+
+      return { devoteeDetails, devoteeKundli };
+    } catch {
+      return { devoteeDetails: null, devoteeKundli: null };
+    }
+  },
+
   getUserWalletBalance: async (userId: string): Promise<number> => {
-    if (!userId) return 0;
-    const isObjId = /^[0-9a-fA-F]{24}$/.test(String(userId));
-    const user = await UserProfile.findOne({
-      $or: [{ userId }, ...(isObjId ? [{ _id: userId }] : [])],
-    }).lean();
+    const user = await findUserProfileByAnyId(userId);
     return Math.max(0, Number(user?.walletBalance || 0));
   },
 
@@ -875,6 +991,7 @@ export const CallService = {
     if (!session) return null;
 
     const agoraAstro = buildAgoraCredentials(session.agoraChannel || session.consultationId, ASTROLOGER_AGORA_UID);
+    const liveCallerPhoto = await resolveLiveUserAvatar(session.userId, session.userAvatar);
 
     return {
       callId: session.consultationId,
@@ -882,9 +999,10 @@ export const CallService = {
       roomId: session.roomId || session.consultationId,
       callerId: session.userId,
       callerName: session.userName,
-      callerPhoto: session.userAvatar || '',
+      callerPhoto: liveCallerPhoto,
       callType: session.channel,
       ratePerMin: session.ratePerMin,
+      topic: session.topic || '',
       agoraAppId: agoraAstro.appId,
       agoraChannel: agoraAstro.channelName,
       agoraToken: agoraAstro.token,

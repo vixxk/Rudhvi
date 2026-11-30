@@ -82,13 +82,21 @@ export async function getCallSession(req: Request, res: Response): Promise<void>
       sendError(res, 404, 'Call session not found');
       return;
     }
-    const userWalletBalance = await CallService.getUserWalletBalance(session.userId);
+    const [{ devoteeDetails, devoteeKundli }, userWalletBalance] = await Promise.all([
+      CallService.getDevoteeDetails(session.userId),
+      CallService.getUserWalletBalance(session.userId),
+    ]);
     const plain = typeof (session as any).toObject === 'function' ? (session as any).toObject() : session;
     sendSuccess(res, 200, 'Call session fetched', {
       session: {
         ...plain,
+        userAvatar: devoteeDetails?.avatarUrl || plain.userAvatar || '',
         userWalletBalance,
+        devoteeDetails,
+        devoteeKundli,
       },
+      devoteeDetails,
+      devoteeKundli,
     });
   } catch (err: any) {
     sendError(res, err.statusCode || 500, err.message || 'Failed to fetch call session');

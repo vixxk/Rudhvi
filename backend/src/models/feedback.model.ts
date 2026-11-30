@@ -5,6 +5,7 @@ export interface IFeedback extends Document {
   userName?: string;
   userPhone?: string;
   userEmail?: string;
+  userRole?: 'devotee' | 'astrologer';
   type: 'feedback' | 'suggestion';
   category: string;
   rating?: number;
@@ -21,6 +22,7 @@ const feedbackSchema = new Schema<IFeedback>(
     userName: { type: String, default: 'Devotee Customer' },
     userPhone: { type: String, default: '' },
     userEmail: { type: String, default: '' },
+    userRole: { type: String, enum: ['devotee', 'astrologer'], default: 'devotee' },
     type: { type: String, enum: ['feedback', 'suggestion'], default: 'suggestion' },
     category: { type: String, default: 'General Suggestion' },
     rating: { type: Number, default: 5 },

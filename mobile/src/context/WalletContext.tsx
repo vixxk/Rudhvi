@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { AppState, AppStateStatus } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   fetchWalletPlans,
@@ -77,71 +78,142 @@ const WalletContext = createContext<WalletContextType>({
 });
 
 export function WalletProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
-  const { user } = useAuth();
-  const userId = user?.userId || 'default_user';
+  const { user, astrologer, isLoading: authLoading } = useAuth();
+  const userId = user?.userId || astrologer?._id || 'default_user';
 
   const [balance, setBalance] = useState<number>(0);
   const [plans, setPlans] = useState<WalletPlan[]>(DEFAULT_PLANS);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
-  // Restore cached wallet data
+  const activeUserIdRef = useRef<string>(userId);
+  const requestSeqRef = useRef<number>(0);
+  const liveSyncedUserRef = useRef<string | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  activeUserIdRef.current = userId;
+
+  // Restore cached wallet data once AuthContext finishes restoring the active session
   useEffect(() => {
+    if (authLoading) return;
+
     let isMounted = true;
+    liveSyncedUserRef.current = null;
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+
     const loadCache = async () => {
       try {
+        const targetUid = userId;
         const [cachedBal, cachedTxs] = await Promise.all([
-          AsyncStorage.getItem(`${STORAGE_KEY_WALLET_BALANCE}_${userId}`),
-          AsyncStorage.getItem(`${STORAGE_KEY_WALLET_TXS}_${userId}`),
+          AsyncStorage.getItem(`${STORAGE_KEY_WALLET_BALANCE}_${targetUid}`),
+          AsyncStorage.getItem(`${STORAGE_KEY_WALLET_TXS}_${targetUid}`),
         ]);
-        if (isMounted) {
-          if (cachedBal !== null) setBalance(Number(cachedBal) || 0);
-          if (cachedTxs) setTransactions(JSON.parse(cachedTxs));
+        if (!isMounted || activeUserIdRef.current !== targetUid) return;
+
+        // Avoid overwriting a fresher live API balance if refreshBalance resolved first
+        if (liveSyncedUserRef.current !== targetUid) {
+          if (cachedBal !== null && !Number.isNaN(Number(cachedBal))) {
+            setBalance(Number(cachedBal));
+          } else {
+            setBalance(0);
+          }
+          if (cachedTxs) {
+            try {
+              const parsed = JSON.parse(cachedTxs);
+              if (Array.isArray(parsed)) setTransactions(parsed);
+            } catch {}
+          } else {
+            setTransactions([]);
+          }
         }
       } catch (err) {
         console.warn('Failed loading cached wallet:', err);
       }
     };
     loadCache();
-    return () => { isMounted = false; };
-  }, [userId]);
+    return () => {
+      isMounted = false;
+    };
+  }, [userId, authLoading]);
 
   // Sync with live backend
   const refreshBalance = useCallback(async () => {
+    if (authLoading) return;
+
+    const targetUid = userId;
+    const seq = ++requestSeqRef.current;
+
     try {
       setIsLoading(true);
       const [planRes, balRes] = await Promise.all([
         fetchWalletPlans().catch(() => null),
-        fetchWalletBalance(userId).catch(() => null),
+        fetchWalletBalance(targetUid).catch(() => null),
       ]);
+
+      if (activeUserIdRef.current !== targetUid || requestSeqRef.current !== seq) {
+        return;
+      }
 
       if (planRes?.data && Array.isArray(planRes.data) && planRes.data.length > 0) {
         setPlans(planRes.data);
       }
 
-      if (balRes?.data) {
-        const liveBal = Number(balRes.data.balance) || 0;
-        setBalance(liveBal);
-        await AsyncStorage.setItem(`${STORAGE_KEY_WALLET_BALANCE}_${userId}`, String(liveBal));
+      if (balRes?.success !== false && balRes?.data && typeof balRes.data.balance !== 'undefined') {
+        const liveBal = Number(balRes.data.balance);
+        if (!Number.isNaN(liveBal)) {
+          liveSyncedUserRef.current = targetUid;
+          setBalance(liveBal);
+          await AsyncStorage.setItem(`${STORAGE_KEY_WALLET_BALANCE}_${targetUid}`, String(liveBal));
+        }
 
         if (Array.isArray(balRes.data.transactions)) {
           setTransactions(balRes.data.transactions);
           await AsyncStorage.setItem(
-            `${STORAGE_KEY_WALLET_TXS}_${userId}`,
+            `${STORAGE_KEY_WALLET_TXS}_${targetUid}`,
             JSON.stringify(balRes.data.transactions)
           );
         }
+      } else if (!retryTimerRef.current) {
+        // Retry once shortly if cold-start network call failed, keeping cached balance intact
+        retryTimerRef.current = setTimeout(() => {
+          retryTimerRef.current = null;
+          if (activeUserIdRef.current === targetUid) {
+            refreshBalance().catch(() => {});
+          }
+        }, 2000);
       }
     } catch (err) {
       console.warn('Wallet refresh failed:', err);
     } finally {
-      setIsLoading(false);
+      if (requestSeqRef.current === seq) {
+        setIsLoading(false);
+      }
     }
-  }, [userId]);
+  }, [userId, authLoading]);
 
   useEffect(() => {
+    if (authLoading) return;
     refreshBalance();
-  }, [refreshBalance]);
+    return () => {
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
+  }, [refreshBalance, authLoading]);
+
+  // Keep balance fresh when app returns to foreground
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'active' && !authLoading) {
+        refreshBalance().catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, [refreshBalance, authLoading]);
 
   const recharge = useCallback(
     async (

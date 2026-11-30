@@ -447,13 +447,14 @@ export function getAdminConsultationDetail(id: string) {
   return apiRequest<any>(`/consultations/${id}`);
 }
 
-// Devotee Feedback & Suggestions Management
+// Devotee & Astrologer Feedback & Suggestions Management
 export interface AdminFeedbackItem {
   id: string;
   userId: string;
   userName: string;
   userPhone: string;
   userEmail?: string;
+  userRole?: 'devotee' | 'astrologer';
   type: 'feedback' | 'suggestion';
   category: string;
   rating: number;
@@ -468,12 +469,14 @@ export function getAdminFeedbacks(params?: {
   type?: string;
   status?: string;
   category?: string;
+  role?: string;
   search?: string;
 }) {
   const query = new URLSearchParams();
   if (params?.type && params.type !== 'All') query.append('type', params.type);
   if (params?.status && params.status !== 'All') query.append('status', params.status);
   if (params?.category && params.category !== 'All') query.append('category', params.category);
+  if (params?.role && params.role !== 'All') query.append('role', params.role);
   if (params?.search) query.append('search', params.search);
   const qs = query.toString() ? `?${query.toString()}` : '';
   return apiRequest<any>(`/feedback/admin${qs}`);

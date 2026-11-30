@@ -60,6 +60,26 @@ class IncomingCallModule(private val reactContext: ReactApplicationContext) :
         }
     }
 
+    /** Starts the loud looping bundled incoming ringtone & vibration for foreground incoming call overlays. */
+    @ReactMethod
+    fun startRingtone(customUrl: String?) {
+        try {
+            IncomingCallNotifications.startRingtoneAndVibration(
+                reactContext,
+                customUrl,
+                useMediaStreamIfRingMuted = true
+            )
+        } catch (_: Exception) {}
+    }
+
+    /** Stops the looping incoming ringtone & vibration. */
+    @ReactMethod
+    fun stopRingtone() {
+        try {
+            IncomingCallNotifications.stopRingtoneAndVibration(reactContext)
+        } catch (_: Exception) {}
+    }
+
     /** Saves API base URL and auth token into native SharedPreferences for background call requests. */
     @ReactMethod
     fun saveCredentials(apiUrl: String?, token: String?) {
@@ -236,6 +256,9 @@ class IncomingCallModule(private val reactContext: ReactApplicationContext) :
 
     override fun onHostDestroy() {
         IncomingCallNotifications.reactInstanceAlive = false
+        try {
+            IncomingCallNotifications.stopRingtoneAndVibration(reactContext)
+        } catch (_: Exception) {}
     }
 
     // ── MainActivity warm-launch intents from the call card ──────

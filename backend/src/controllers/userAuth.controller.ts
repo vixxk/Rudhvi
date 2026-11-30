@@ -4,6 +4,7 @@ import UserProfile from '../models/userProfile.model';
 import AstrologerAccount from '../models/astrologerAccount.model';
 import { inMemoryAstrologerAccounts } from './astrologerAuth.controller';
 import { sendSuccess, sendError } from '../utils/apiResponse';
+import { sanitizeCrossDeviceAvatar } from '../utils/mediaUrl';
 
 const userOtpCache = new Map<string, string>();
 export const inMemoryDevotees = new Map<string, any>();
@@ -142,7 +143,10 @@ export const loginUserWithOtp = async (req: Request, res: Response, next: NextFu
 
     return sendSuccess(res, 200, 'Login successful. Welcome to Rudhvi.', {
       token,
-      user,
+      user: {
+        ...user,
+        avatarUrl: sanitizeCrossDeviceAvatar(user.avatarUrl),
+      },
       isNewUser: false,
     });
   } catch (error) {

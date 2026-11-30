@@ -253,7 +253,7 @@ export default function PersonalDetailsForm({
             <Ionicons name="people" size={scaleFont(15)} color={colors.primary} />
           </View>
           <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>
-            Gender
+            Gender <Text style={styles.requiredAsterisk}>*</Text>
           </Text>
         </View>
 
@@ -284,7 +284,7 @@ export default function PersonalDetailsForm({
             <Ionicons name="globe-outline" size={scaleFont(15)} color={colors.primary} />
           </View>
           <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>
-            Preferred Language
+            Preferred Language <Text style={styles.optionalText}>(Optional)</Text>
           </Text>
         </View>
 

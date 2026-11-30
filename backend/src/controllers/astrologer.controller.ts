@@ -4,6 +4,7 @@ import { Astrologer, IAstrologer, AstrologerType } from '../models/astrologer.mo
 import { AstrologerAccount } from '../models/astrologerAccount.model';
 import { inMemoryAstrologerAccounts } from './astrologerAuth.controller';
 import { sendSuccess, sendError } from '../utils/apiResponse';
+import { sanitizeCrossDeviceAvatar } from '../utils/mediaUrl';
 
 export const SEED_ASTROLOGERS: Partial<IAstrologer>[] = [
   // VERIFIED HUMAN ASTROLOGERS
@@ -316,7 +317,10 @@ export async function getAstrologers(req: Request, res: Response): Promise<void>
       // Convert approved accounts into Astrologer format and ensure they are at the top of items
       for (const acc of approvedRealAstros) {
         const realName = acc.displayName || acc.name;
-        const realAvatar = acc.profilePhoto || acc.avatarUrl || '/assets/astrologers/mentor_hero.jpg';
+        const realAvatar =
+          sanitizeCrossDeviceAvatar(acc.profilePhoto) ||
+          sanitizeCrossDeviceAvatar(acc.avatarUrl) ||
+          '/assets/astrologers/mentor_hero.jpg';
         const realSkills = acc.specializations?.length ? acc.specializations : ['Vedic Astrology'];
         const realCategories = acc.consultationCategories?.length
           ? ['all', ...acc.consultationCategories.map((c: string) => String(c).toLowerCase())]
@@ -490,7 +494,10 @@ export async function getAstrologerById(req: Request, res: Response): Promise<vo
             name: acc.displayName || acc.name,
             prefix: acc.gender === 'Female' ? 'Acharya' : 'Pandit',
             type: 'verified',
-            avatarUrl: acc.profilePhoto || acc.avatarUrl || '/assets/astrologers/mentor_hero.jpg',
+            avatarUrl:
+              sanitizeCrossDeviceAvatar(acc.profilePhoto) ||
+              sanitizeCrossDeviceAvatar(acc.avatarUrl) ||
+              '/assets/astrologers/mentor_hero.jpg',
             isVerified: true,
             isTopRated: true,
             isOnline: acc.isOnline !== false,
@@ -529,7 +536,10 @@ export async function getAstrologerById(req: Request, res: Response): Promise<vo
             name: val.displayName || val.name,
             prefix: val.gender === 'Female' ? 'Acharya' : 'Pandit',
             type: 'verified',
-            avatarUrl: val.profilePhoto || val.avatarUrl || '/assets/astrologers/mentor_hero.jpg',
+            avatarUrl:
+              sanitizeCrossDeviceAvatar(val.profilePhoto) ||
+              sanitizeCrossDeviceAvatar(val.avatarUrl) ||
+              '/assets/astrologers/mentor_hero.jpg',
             isVerified: true,
             isTopRated: true,
             isOnline: val.isOnline !== false,

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
   View,
@@ -38,11 +38,16 @@ export default function AstrologerDetailModal({
   const [isAvatarFullScreen, setIsAvatarFullScreen] = useState(false);
   const [imageError, setImageError] = useState(false);
 
+  useEffect(() => {
+    setImageError(false);
+    setIsAvatarFullScreen(false);
+  }, [astrologer?.id, astrologer?.rawAvatarUrl, astrologer?.avatarUrl, visible]);
+
   if (!astrologer) return null;
 
   const avatarSource = imageError
-    ? require('../../../../../assets/astrologers/verified_acharya.jpg')
-    : resolveAstrologerAvatar(astrologer.avatarUrl, astrologer.name);
+    ? resolveAstrologerAvatar(undefined, astrologer.name)
+    : resolveAstrologerAvatar(astrologer.rawAvatarUrl || astrologer.avatarUrl, astrologer.name);
 
   const bioText =
     astrologer.bio && astrologer.bio.trim().length > 0
@@ -127,6 +132,7 @@ export default function AstrologerDetailModal({
                 >
                   <Image
                     source={avatarSource}
+                    onError={() => setImageError(true)}
                     style={[
                       styles.avatarImage,
                       {
@@ -471,6 +477,7 @@ export default function AstrologerDetailModal({
           <View style={styles.fullScreenImageContainer}>
             <Image
               source={avatarSource}
+              onError={() => setImageError(true)}
               style={[
                 styles.fullScreenImage,
                 {

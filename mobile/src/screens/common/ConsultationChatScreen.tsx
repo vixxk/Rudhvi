@@ -14,6 +14,7 @@ import {
   Image,
   Modal,
   ScrollView,
+  AppState,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -33,11 +34,13 @@ import {
   getUserProfile,
   uploadMediaFile,
   rechargeWalletApi,
+  updateChatPresenceApi,
 } from '../../api/apiClient';
 import { useNotifications } from '../../context/NotificationContext';
 import { useWallet } from '../../context/WalletContext';
 import { useConsultation } from '../../context/ConsultationContext';
 import { resolveAstrologerAvatar } from '../../utils/astrologerImageUtils';
+import { setActiveChatSession } from '../../utils/callNotifications';
 
 export interface ConsultationMessage {
   id: string;
@@ -63,7 +66,7 @@ interface ConsultationChatScreenProps {
   devoteeAvatar?: string;
   devoteeName?: string;
   currentLanguage?: string;
-  onNavigateProfile?: () => void;
+  onNavigateProfile?: (initialTab?: 'personal' | 'birth') => void;
 }
 
 const ENDED_NOTICE_TRANSLATIONS: Record<string, string> = {
@@ -158,14 +161,32 @@ const COMPLETE_PROFILE_TRANSLATIONS: Record<string, { title: string; desc: strin
   },
 };
 
-function getCompleteProfileStrings(lang?: string) {
-  if (!lang) return COMPLETE_PROFILE_TRANSLATIONS['English'];
-  if (COMPLETE_PROFILE_TRANSLATIONS[lang]) return COMPLETE_PROFILE_TRANSLATIONS[lang];
-  const matched = Object.keys(COMPLETE_PROFILE_TRANSLATIONS).find(
+function resolveLocalizedMap<T>(map: Record<string, T>, lang?: string): T {
+  if (!lang) return map['English'];
+  if (map[lang]) return map[lang];
+  const matched = Object.keys(map).find(
     (k) => k.toLowerCase().includes(lang.toLowerCase()) || lang.toLowerCase().includes(k.toLowerCase())
   );
-  return matched ? COMPLETE_PROFILE_TRANSLATIONS[matched] : COMPLETE_PROFILE_TRANSLATIONS['English'];
+  return matched ? map[matched] : map['English'];
 }
+
+function getCompleteProfileStrings(lang?: string) {
+  return resolveLocalizedMap(COMPLETE_PROFILE_TRANSLATIONS, lang);
+}
+
+const IMAGE_VIEWER_TRANSLATIONS: Record<string, { close: string; loading: string; failed: string }> = {
+  English: { close: 'Close', loading: 'Loading image...', failed: 'Unable to load image' },
+  'हिन्दी (Hindi)': { close: 'बंद करें', loading: 'चित्र लोड हो रहा है...', failed: 'चित्र लोड नहीं हो सका' },
+  'বাংলা (Bengali)': { close: 'বন্ধ করুন', loading: 'ছবি লোড হচ্ছে...', failed: 'ছবি লোড করা যায়নি' },
+  'తెలుగు (Telugu)': { close: 'మూసివేయండి', loading: 'చిత్రం లోడ్ అవుతోంది...', failed: 'చిత్రాన్ని లోడ్ చేయలేకపోయింది' },
+  'मराठी (Marathi)': { close: 'बंद करा', loading: 'प्रतिमा लोड होत आहे...', failed: 'प्रतिमा लोड होऊ शकली नाही' },
+  'தமிழ் (Tamil)': { close: 'மூடு', loading: 'படம் ஏற்றப்படுகிறது...', failed: 'படத்தை ஏற்ற முடியவில்லை' },
+  'ગુજરાતી (Gujarati)': { close: 'બંધ કરો', loading: 'છબી લોડ થઈ રહી છે...', failed: 'છબી લોડ થઈ શકી નથી' },
+  'ಕನ್ನಡ (Kannada)': { close: 'ಮುಚ್ಚಿ', loading: 'ಚಿತ್ರ ಲೋಡ್ ಆಗುತ್ತಿದೆ...', failed: 'ಚಿತ್ರವನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ' },
+  'മലയാളം (Malayalam)': { close: 'അടയ്ക്കുക', loading: 'ചിത്രം ലോഡ് ചെയ്യുന്നു...', failed: 'ചിത്രം ലോഡ് ചെയ്യാനായില്ല' },
+  'ਪੰਜਾਬੀ (Punjabi)': { close: 'ਬੰਦ ਕਰੋ', loading: 'ਤਸਵੀਰ ਲੋਡ ਹੋ ਰਹੀ ਹੈ...', failed: 'ਤਸਵੀਰ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕੀ' },
+  'ଓଡ଼ିଆ (Odia)': { close: 'ବନ୍ଦ କରନ୍ତୁ', loading: 'ଛବି ଲୋଡ୍ ହେଉଛି...', failed: 'ଛବି ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ' },
+};
 
 const DEVOTEE_SUGGESTIONS = [
   'Will my upcoming dasha bring career promotion?',
@@ -197,7 +218,7 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
   onNavigateProfile,
 }) => {
   const insets = useSafeAreaInsets();
-  const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
+  const { scaleWidth, scaleHeight, scaleFont, horizontalPadding, rawWidth, rawHeight } = useResponsive();
   const flatListRef = useRef<FlatList>(null);
   const { addNotification } = useNotifications();
   const { balance: devoteeBalance, refreshBalance } = useWallet();
@@ -227,6 +248,14 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
   const [showQuickRechargeModal, setShowQuickRechargeModal] = useState<boolean>(false);
   const [isRecharging, setIsRecharging] = useState<boolean>(false);
   const [profileIncompleteModal, setProfileIncompleteModal] = useState<boolean>(false);
+  const [missingProfileTab, setMissingProfileTab] = useState<'personal' | 'birth'>('birth');
+  const [fullScreenImage, setFullScreenImage] = useState<{
+    url: string;
+    senderName?: string;
+    time?: string;
+  } | null>(null);
+  const [fullScreenImageLoading, setFullScreenImageLoading] = useState<boolean>(false);
+  const [fullScreenImageError, setFullScreenImageError] = useState<boolean>(false);
 
   // Load devotee profile for astrologer
   useEffect(() => {
@@ -346,7 +375,10 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
         setIsLoading(true);
         const sessionToLoad = initialSessionId || (activeSession?.sessionId && isSessionActive ? activeSession.sessionId : undefined);
         if (sessionToLoad) {
-          const res = await fetchConsultationApi(sessionToLoad);
+          const res = await fetchConsultationApi(
+            sessionToLoad,
+            AppState.currentState === 'active' ? role : undefined
+          );
           if (isMounted && res?.data) {
             setSessionId(res.data.consultationId);
             setMessages(res.data.messages || []);
@@ -455,8 +487,20 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
       } catch (err: any) {
         console.warn('Consultation init fallback:', err);
         if (isMounted) {
-          if (err?.status === 422 || err?.message?.includes('complete your profile') || err?.code === 'PROFILE_INCOMPLETE') {
+          const isProfileIncomplete =
+            err?.status === 422 ||
+            err?.message?.includes('complete your profile') ||
+            err?.code === 'PROFILE_INCOMPLETE' ||
+            err?.data?.code === 'PROFILE_INCOMPLETE';
+          if (isProfileIncomplete) {
+            const missing = err?.data?.missing;
+            const targetTab: 'personal' | 'birth' =
+              missing?.fullName || missing?.gender ? 'personal' : 'birth';
+            setMissingProfileTab(targetTab);
+            setIsSessionActive(false);
+            setMessages([]);
             setProfileIncompleteModal(true);
+            return;
           }
           if (initialStatus === 'completed') {
             setIsSessionActive(false);
@@ -486,6 +530,38 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
     };
   }, [initialSessionId, currentUserId, currentUserName, targetAstrologerId, targetAstrologerName, ratePerMin]);
 
+  // Track whether this specific chat page is open in the foreground so incoming pushes for this chat are suppressed
+  const [isAppActive, setIsAppActive] = useState<boolean>(AppState.currentState === 'active');
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      setIsAppActive(nextState === 'active');
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!sessionId || !isAppActive) {
+      setActiveChatSession(null);
+      if (sessionId) {
+        updateChatPresenceApi(sessionId, { role, active: false }).catch(() => {});
+      }
+      return;
+    }
+
+    setActiveChatSession({
+      sessionId,
+      partnerId: isUserRole ? targetAstrologerId : currentUserId,
+      role,
+    });
+    updateChatPresenceApi(sessionId, { role, active: true }).catch(() => {});
+
+    return () => {
+      setActiveChatSession(null);
+      updateChatPresenceApi(sessionId, { role, active: false }).catch(() => {});
+    };
+  }, [sessionId, isAppActive, role, isUserRole, targetAstrologerId, currentUserId]);
+
   // Real-time SSE updates for live chat session without polling
   const sseTargetId = isUserRole ? currentUserId : (targetAstrologerId || 'astro_partner_default');
   const { latestMessage } = useSSE(sseTargetId);
@@ -504,7 +580,7 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
         return;
       }
 
-      fetchConsultationApi(sessionId)
+      fetchConsultationApi(sessionId, isAppActive ? role : undefined)
         .then((res) => {
           if (res?.data?.messages && Array.isArray(res.data.messages)) {
             setMessages((prev) => {
@@ -523,13 +599,13 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
         })
         .catch(() => {});
     }
-  }, [latestMessage, sessionId, isSessionActive]);
+  }, [latestMessage, sessionId, isSessionActive, isAppActive, role]);
 
   // Active chat real-time synchronization interval (2.5s) to guarantee zero message loss or delay
   useEffect(() => {
     if (!isSessionActive || !sessionId) return;
     const interval = setInterval(() => {
-      fetchConsultationApi(sessionId)
+      fetchConsultationApi(sessionId, isAppActive ? role : undefined)
         .then((res) => {
           if (res?.data?.messages && Array.isArray(res.data.messages)) {
             setMessages((prev) => {
@@ -918,16 +994,43 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
                         </Text>
                       )}
                       {Boolean(item.imageUrl) && (
-                        <Image
-                          source={{ uri: item.imageUrl }}
-                          style={{
-                            width: scaleWidth(200),
-                            height: scaleWidth(180),
-                            borderRadius: scaleWidth(8),
-                            marginBottom: scaleHeight(6),
+                        <TouchableOpacity
+                          activeOpacity={0.88}
+                          onPress={() => {
+                            setFullScreenImageError(false);
+                            setFullScreenImageLoading(false);
+                            setFullScreenImage({
+                              url: item.imageUrl!,
+                              senderName: item.senderName,
+                              time: item.time,
+                            });
                           }}
-                          resizeMode="cover"
-                        />
+                          accessibilityLabel="View image full screen"
+                        >
+                          <View style={{ position: 'relative', marginBottom: scaleHeight(6) }}>
+                            <Image
+                              source={{ uri: item.imageUrl }}
+                              style={{
+                                width: scaleWidth(200),
+                                height: scaleWidth(180),
+                                borderRadius: scaleWidth(8),
+                              }}
+                              resizeMode="cover"
+                            />
+                            <View
+                              style={{
+                                position: 'absolute',
+                                right: scaleWidth(6),
+                                bottom: scaleWidth(6),
+                                backgroundColor: 'rgba(0, 0, 0, 0.55)',
+                                borderRadius: scaleWidth(12),
+                                padding: scaleWidth(5),
+                              }}
+                            >
+                              <Ionicons name="expand-outline" size={scaleFont(14)} color="#FFFFFF" />
+                            </View>
+                          </View>
+                        </TouchableOpacity>
                       )}
                       {Boolean(item.text) && (
                         <Text
@@ -1338,6 +1441,121 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
         </View>
       </Modal>
 
+      {/* Fullscreen Chat Image Viewer Modal */}
+      {(() => {
+        const imgStrings = resolveLocalizedMap(IMAGE_VIEWER_TRANSLATIONS, currentLanguage);
+        return (
+          <Modal
+            visible={Boolean(fullScreenImage)}
+            transparent={true}
+            statusBarTranslucent={true}
+            navigationBarTranslucent={true}
+            animationType="fade"
+            onRequestClose={() => setFullScreenImage(null)}
+          >
+            <View style={styles.fullScreenImageOverlay}>
+              <TouchableOpacity
+                style={StyleSheet.absoluteFill}
+                activeOpacity={1}
+                onPress={() => setFullScreenImage(null)}
+              />
+
+              {/* Top Controls Bar */}
+              <View
+                style={[
+                  styles.fullScreenImageTopBar,
+                  {
+                    paddingTop: Math.max(insets.top, scaleHeight(16)) + scaleHeight(8),
+                    paddingHorizontal: scaleWidth(16),
+                    paddingBottom: scaleHeight(12),
+                  },
+                ]}
+              >
+                <View style={{ flex: 1, marginRight: scaleWidth(12) }}>
+                  {Boolean(fullScreenImage?.senderName) && (
+                    <Text
+                      style={[styles.fullScreenImageSender, { fontSize: scaleFont(14.5) }]}
+                      numberOfLines={1}
+                    >
+                      {fullScreenImage?.senderName}
+                    </Text>
+                  )}
+                  {Boolean(fullScreenImage?.time) && (
+                    <Text style={[styles.fullScreenImageTime, { fontSize: scaleFont(11.5) }]}>
+                      {fullScreenImage?.time}
+                    </Text>
+                  )}
+                </View>
+
+                <TouchableOpacity
+                  onPress={() => setFullScreenImage(null)}
+                  activeOpacity={0.8}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  accessibilityLabel={imgStrings.close}
+                  style={[
+                    styles.fullScreenImageCloseBtn,
+                    {
+                      width: scaleWidth(40),
+                      height: scaleWidth(40),
+                      borderRadius: scaleWidth(20),
+                    },
+                  ]}
+                >
+                  <Ionicons name="close" size={scaleFont(22)} color="#FFFFFF" />
+                </TouchableOpacity>
+              </View>
+
+              {/* Image Viewport */}
+              <View
+                pointerEvents="box-none"
+                style={{
+                  flex: 1,
+                  width: rawWidth,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingBottom: Math.max(insets.bottom, scaleHeight(24)),
+                  paddingHorizontal: scaleWidth(8),
+                }}
+              >
+                {fullScreenImageLoading && !fullScreenImageError && (
+                  <View style={styles.fullScreenImageStateBox}>
+                    <ActivityIndicator size="large" color="#FDE68A" />
+                    <Text style={[styles.fullScreenImageStateText, { fontSize: scaleFont(13) }]}>
+                      {imgStrings.loading}
+                    </Text>
+                  </View>
+                )}
+
+                {fullScreenImageError ? (
+                  <View style={styles.fullScreenImageStateBox}>
+                    <Ionicons name="image-outline" size={scaleFont(40)} color="#94A3B8" />
+                    <Text style={[styles.fullScreenImageStateText, { fontSize: scaleFont(13.5) }]}>
+                      {imgStrings.failed}
+                    </Text>
+                  </View>
+                ) : fullScreenImage?.url ? (
+                  <Image
+                    source={{ uri: fullScreenImage.url }}
+                    onLoadStart={() => setFullScreenImageLoading(true)}
+                    onLoad={() => setFullScreenImageLoading(false)}
+                    onLoadEnd={() => setFullScreenImageLoading(false)}
+                    onError={() => {
+                      setFullScreenImageLoading(false);
+                      setFullScreenImageError(true);
+                    }}
+                    style={{
+                      width: rawWidth - scaleWidth(16),
+                      height: rawHeight - insets.top - insets.bottom - scaleHeight(100),
+                    }}
+                    resizeMode="contain"
+                  />
+                ) : null}
+              </View>
+            </View>
+          </Modal>
+        );
+      })()}
+
       {/* Quick Recharge Modal */}
       <Modal
         visible={showQuickRechargeModal}
@@ -1416,7 +1634,7 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
                 <TouchableOpacity
                   onPress={() => {
                     setProfileIncompleteModal(false);
-                    if (onNavigateProfile) onNavigateProfile();
+                    if (onNavigateProfile) onNavigateProfile(missingProfileTab);
                     else if (onBackPress) onBackPress();
                   }}
                   style={{
@@ -1781,6 +1999,43 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 3,
     elevation: 2,
+  },
+  fullScreenImageOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.96)',
+  },
+  fullScreenImageTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    zIndex: 10,
+  },
+  fullScreenImageSender: {
+    fontFamily: typography.serifSemiBold,
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  fullScreenImageTime: {
+    fontFamily: typography.sansRegular,
+    color: '#CBD5E1',
+    marginTop: 2,
+  },
+  fullScreenImageCloseBtn: {
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fullScreenImageStateBox: {
+    position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  fullScreenImageStateText: {
+    fontFamily: typography.sansMedium,
+    color: '#E2E8F0',
   },
 });
 

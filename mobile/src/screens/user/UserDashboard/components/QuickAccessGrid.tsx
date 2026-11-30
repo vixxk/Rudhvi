@@ -31,8 +31,6 @@ const SERVICES: ServiceItem[] = [
     title: 'Chat & Call',
     subtitle: 'Astrologer',
     image: require('../../../../../assets/dashboard/chat_call.jpg'),
-    badgeType: 'icon',
-    badgeIcon: 'chatbubble',
   },
   {
     id: 'online-puja',

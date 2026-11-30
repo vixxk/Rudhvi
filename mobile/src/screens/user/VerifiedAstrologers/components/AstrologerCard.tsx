@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Astrologer } from '../../../../types/astrologer';
@@ -26,9 +26,15 @@ export default function AstrologerCard({
   const { scaleFont, scaleWidth } = useResponsive();
   const [imageError, setImageError] = useState(false);
 
+  const rawOrResolved = astrologer.rawAvatarUrl || astrologer.avatarUrl;
+
+  useEffect(() => {
+    setImageError(false);
+  }, [astrologer.id, astrologer.rawAvatarUrl, astrologer.avatarUrl]);
+
   const avatarSource = imageError
-    ? require('../../../../../assets/astrologers/verified_acharya.jpg')
-    : resolveAstrologerAvatar(astrologer.avatarUrl, astrologer.name);
+    ? resolveAstrologerAvatar(undefined, astrologer.name)
+    : resolveAstrologerAvatar(rawOrResolved, astrologer.name);
 
   return (
     <TouchableOpacity

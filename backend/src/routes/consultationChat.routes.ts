@@ -13,6 +13,8 @@ import {
   sseUnreadCount,
   scheduleConsultation,
   getUnreadCountRest,
+  updateChatPresence,
+  markConsultationRead,
 } from '../controllers/consultationChat.controller';
 
 const router = Router();
@@ -31,6 +33,8 @@ router.put('/:id/respond', respondToConsultation);
 router.post('/:id/respond', respondToConsultation);
 router.post('/:id/deduct-minute', deductConsultationMinute);
 router.put('/:id/deduct-minute', deductConsultationMinute);
+router.post('/:id/presence', updateChatPresence);
+router.post('/:id/read', markConsultationRead);
 router.get('/:id', getConsultationById);
 router.post('/:id/message', sendMessage);
 router.post('/:id/messages', sendMessage);

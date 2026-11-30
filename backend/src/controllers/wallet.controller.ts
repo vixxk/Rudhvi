@@ -37,12 +37,14 @@ export const getWalletBalance = async (req: Request, res: Response, next: NextFu
     let transactions: any[] = [];
 
     if (mongoose.connection.readyState === 1) {
-      const user = await UserProfile.findOne({ userId }).lean();
+      const isObjectId = mongoose.Types.ObjectId.isValid(userId);
+      const user = await UserProfile.findOne({
+        $or: [{ userId }, ...(isObjectId ? [{ _id: new mongoose.Types.ObjectId(userId) }] : [])],
+      }).lean();
       if (user) {
         balance = user.walletBalance ?? 0;
       } else {
         // Check if userId is an Astrologer
-        const isObjectId = mongoose.Types.ObjectId.isValid(userId);
         const astro = await mongoose.connection.collection('astrologeraccounts').findOne({
           $or: [
             ...(isObjectId ? [{ _id: new mongoose.Types.ObjectId(userId) }] : []),

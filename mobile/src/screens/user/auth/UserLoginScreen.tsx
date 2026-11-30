@@ -218,7 +218,6 @@ export default function UserLoginScreen({
                     keyboardType="number-pad"
                     maxLength={10}
                     style={[styles.phoneTextInput, { fontSize: scaleFont(15) }]}
-                    autoFocus
                   />
 
                   {mobileNumber.length > 0 && (

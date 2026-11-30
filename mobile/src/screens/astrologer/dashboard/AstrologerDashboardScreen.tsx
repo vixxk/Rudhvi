@@ -34,6 +34,7 @@ import {
 import {
   updateAstrologerAvailabilityApi,
   fetchAstrologerConsultationsApi,
+  fetchAstrologerMeApi,
   respondToConsultationApi,
   acceptCallApi,
   rejectCallApi,
@@ -42,6 +43,7 @@ import {
   fetchAstrologerApplicationStatusApi,
   fetchNotificationsApi,
 } from '../../../api/apiClient';
+import { isPortableImageUri } from '../../../utils/astrologerImageUtils';
 
 import { useSSE } from '../../../utils/useSSE';
 
@@ -61,6 +63,7 @@ interface AstrologerDashboardScreenProps {
   currentLanguage?: string;
   astrologerName?: string;
   astrologerData?: any;
+  initialTab?: 'home' | 'sessions' | 'earnings' | 'profile';
 }
 
 export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps> = ({
@@ -79,13 +82,20 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
   currentLanguage = 'English',
   astrologerName = 'Acharya Arjun',
   astrologerData,
+  initialTab,
 }) => {
   const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
   const strings = getAstrologerPortalTranslation(currentLanguage);
 
   const [isOnline, setIsOnline] = useState<boolean>(true);
-  const [activeTab, setActiveTab] = useState<'home' | 'sessions' | 'earnings' | 'profile'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'sessions' | 'earnings' | 'profile'>(initialTab || 'home');
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
   const [showSignOutModal, setShowSignOutModal] = useState<boolean>(false);
   const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
   const [availabilityModalVisible, setAvailabilityModalVisible] = useState<boolean>(false);
@@ -239,7 +249,7 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
             }
           }
 
-          if (s3Url) {
+          if (s3Url && isPortableImageUri(s3Url)) {
             const currentAstroName = profileData.displayName || astrologerData?.displayName || astrologerData?.name || astrologerName;
             updateAstrologerProfileApi({
               astrologerId: (astrologerData as any)?._id || (astrologerData as any)?.id || undefined,
@@ -466,8 +476,8 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
           videoRate: Number(editForm.videoRate) || 50,
         },
         bio: editForm.bio.trim(),
-        profilePhoto: finalAvatar || undefined,
-        avatarUrl: finalAvatar || undefined,
+        profilePhoto: isPortableImageUri(finalAvatar) ? finalAvatar : undefined,
+        avatarUrl: isPortableImageUri(finalAvatar) ? finalAvatar : undefined,
       };
 
       await updateAstrologerProfileApi(updatedPayload).catch((apiErr) => {
@@ -570,20 +580,66 @@ function sortAstrologerSessions(list: any[]): any[] {
   const loadSessions = async (silent = false) => {
     try {
       if (!silent) setIsLoading(true);
-      const res = await fetchAstrologerConsultationsApi(astrologerName);
+      const lookupId =
+        astrologerData?._id ||
+        astrologerData?.displayName ||
+        astrologerData?.name ||
+        astrologerName;
+      const profileId =
+        astrologerData?._id ||
+        astrologerData?.email ||
+        astrologerData?.phone ||
+        astrologerName;
+
+      const [res, meRes] = await Promise.all([
+        fetchAstrologerConsultationsApi(lookupId),
+        fetchAstrologerMeApi(profileId).catch(() => null),
+      ]);
+
       const list = Array.isArray(res?.data) ? res.data : [];
       setSessions(sortAstrologerSessions(list));
-      const reqCount = list.length;
-      const compCount = list.filter((s: any) => s.status === 'completed').length;
-      const totalEarn = list.reduce(
+
+      const liveAstro = meRes?.data?.astrologer;
+      const liveOverview = meRes?.data?.overview;
+
+      const sessionCompleted = list.filter((s: any) => s.status === 'completed').length;
+      const sessionEarn = list.reduce(
         (sum: number, s: any) => sum + (Number(s.totalBilled) || 0),
         0
       );
+
+      const overallRequests = Math.max(list.length, Number(liveOverview?.totalRequests || 0));
+      const overallCompleted = Math.max(
+        sessionCompleted,
+        Number(liveOverview?.completedConsultations || 0),
+        Number(liveAstro?.completedConsultations || 0),
+        list.length === 0 ? Number(astrologerData?.completedConsultations || 0) : 0
+      );
+      const overallEarnings = Math.max(
+        sessionEarn,
+        Number(liveOverview?.totalEarnings || 0),
+        Number(liveAstro?.totalEarnings || 0),
+        list.length === 0 ? Number(astrologerData?.totalEarnings || astrologerData?.walletBalance || 0) : 0
+      );
+
       setOverviewMetrics({
-        requests: reqCount,
-        completed: compCount,
-        earnings: totalEarn || Number(astrologerData?.totalEarnings) || Number(astrologerData?.walletBalance) || 0,
+        requests: overallRequests,
+        completed: overallCompleted,
+        earnings: overallEarnings,
       });
+
+      if (
+        liveAstro &&
+        (liveAstro.totalEarnings !== astrologerData?.totalEarnings ||
+          liveAstro.walletBalance !== astrologerData?.walletBalance ||
+          liveAstro.completedConsultations !== astrologerData?.completedConsultations)
+      ) {
+        updateAstrologer({
+          walletBalance: liveAstro.walletBalance,
+          totalEarnings: liveAstro.totalEarnings,
+          completedConsultations: liveAstro.completedConsultations,
+        } as any).catch(() => {});
+      }
 
       // Detect incoming pending chat request (audio/video live calls are handled via floating IncomingCallOverlay)
       const pending = list.find((s: any) => s.status === 'pending' && s.channel === 'chat');
@@ -1373,9 +1429,9 @@ function sortAstrologerSessions(list: any[]): any[] {
             </View>
           </View>
 
-          {/* Today's Overview Heading */}
+          {/* Overall Overview Heading */}
           <View style={styles.sectionHeaderRow}>
-            <Text style={[styles.sectionHeading, { fontSize: scaleFont(17) }]}>Today's Overview</Text>
+            <Text style={[styles.sectionHeading, { fontSize: scaleFont(17) }]}>Overview</Text>
             <View style={styles.dividerLine} />
             <Ionicons name="sparkles" size={scaleFont(12)} color="#D97706" />
           </View>
@@ -1460,7 +1516,7 @@ function sortAstrologerSessions(list: any[]): any[] {
                   </View>
                   <View style={{ marginLeft: scaleWidth(12), flex: 1 }}>
                     <Text style={[styles.metricLabel, { fontSize: scaleFont(11.5) }]} numberOfLines={1}>
-                      Today's Earnings &amp; Payouts
+                      Total Earnings &amp; Payouts
                     </Text>
                     <Text
                       style={[styles.metricValue, { fontSize: scaleFont(20), color: '#B45309', marginTop: 2 }]}
@@ -2107,16 +2163,21 @@ function sortAstrologerSessions(list: any[]): any[] {
                 </Text>
 
                 {(() => {
-                  const audioEarn = sessions.filter((s) => s.channel === 'audio').reduce((acc, s) => acc + (Number(s.totalBilled) || 0), 0);
-                  const videoEarn = sessions.filter((s) => s.channel === 'video').reduce((acc, s) => acc + (Number(s.totalBilled) || 0), 0);
-                  const chatEarn = sessions.filter((s) => s.channel === 'chat').reduce((acc, s) => acc + (Number(s.totalBilled) || 0), 0);
+                  const audioSessions = sessions.filter((s) => s.channel === 'audio');
+                  const videoSessions = sessions.filter((s) => s.channel === 'video');
+                  const chatSessions = sessions.filter((s) => s.channel === 'chat');
+                  const audioEarn = audioSessions.reduce((acc, s) => acc + (Number(s.totalBilled) || 0), 0);
+                  const videoEarn = videoSessions.reduce((acc, s) => acc + (Number(s.totalBilled) || 0), 0);
+                  const chatEarn = chatSessions.reduce((acc, s) => acc + (Number(s.totalBilled) || 0), 0);
 
                   return (
                     <>
                       <View style={styles.breakdownRow}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: scaleWidth(8) }}>
                           <Ionicons name="call" size={scaleFont(16)} color="#800000" style={{ marginRight: 8 }} />
-                          <Text style={{ fontSize: scaleFont(13), color: '#1E293B', fontWeight: '500' }}>Audio Consultations</Text>
+                          <Text style={{ fontSize: scaleFont(13), color: '#1E293B', fontWeight: '500' }}>
+                            Audio Consultations ({audioSessions.length})
+                          </Text>
                         </View>
                         <Text style={{ fontSize: scaleFont(13.5), fontWeight: '700', color: '#1E293B' }}>₹{audioEarn.toLocaleString('en-IN')}</Text>
                       </View>
@@ -2124,7 +2185,9 @@ function sortAstrologerSessions(list: any[]): any[] {
                       <View style={styles.breakdownRow}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: scaleWidth(8) }}>
                           <Ionicons name="videocam" size={scaleFont(16)} color="#800000" style={{ marginRight: 8 }} />
-                          <Text style={{ fontSize: scaleFont(13), color: '#1E293B', fontWeight: '500' }}>Video Consultations</Text>
+                          <Text style={{ fontSize: scaleFont(13), color: '#1E293B', fontWeight: '500' }}>
+                            Video Consultations ({videoSessions.length})
+                          </Text>
                         </View>
                         <Text style={{ fontSize: scaleFont(13.5), fontWeight: '700', color: '#1E293B' }}>₹{videoEarn.toLocaleString('en-IN')}</Text>
                       </View>
@@ -2132,7 +2195,9 @@ function sortAstrologerSessions(list: any[]): any[] {
                       <View style={[styles.breakdownRow, { borderBottomWidth: 0 }]}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: scaleWidth(8) }}>
                           <Ionicons name="chatbubbles" size={scaleFont(16)} color="#800000" style={{ marginRight: 8 }} />
-                          <Text style={{ fontSize: scaleFont(13), color: '#1E293B', fontWeight: '500' }}>Live Chat</Text>
+                          <Text style={{ fontSize: scaleFont(13), color: '#1E293B', fontWeight: '500' }}>
+                            Live Chat ({chatSessions.length})
+                          </Text>
                         </View>
                         <Text style={{ fontSize: scaleFont(13.5), fontWeight: '700', color: '#1E293B' }}>₹{chatEarn.toLocaleString('en-IN')}</Text>
                       </View>
@@ -2188,37 +2253,14 @@ function sortAstrologerSessions(list: any[]): any[] {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[styles.scrollContent, { paddingHorizontal: horizontalPadding }]}
         >
-          {/* Header Row with Title and Settings Icon */}
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: scaleHeight(12) }}>
-            <View>
-              <Text style={[styles.goldTag, { fontSize: scaleFont(11.5) }]}>
-                PARTNER PROFILE
-              </Text>
-              <Text style={[styles.pageHeading, { fontSize: scaleFont(22), marginVertical: scaleHeight(4) }]}>
-                Account & Preferences
-              </Text>
-            </View>
-
-            <TouchableOpacity
-              onPress={() => {
-                if (onNavigateSettings) {
-                  onNavigateSettings();
-                }
-              }}
-              style={[
-                styles.profileSettingsBtn,
-                {
-                  width: scaleWidth(40),
-                  height: scaleWidth(40),
-                  borderRadius: scaleWidth(20),
-                },
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Open Astrologer Settings"
-              activeOpacity={0.75}
-            >
-              <Ionicons name="settings-outline" size={scaleFont(22)} color="#800000" />
-            </TouchableOpacity>
+          {/* Header Row */}
+          <View style={{ marginTop: scaleHeight(12) }}>
+            <Text style={[styles.goldTag, { fontSize: scaleFont(11.5) }]}>
+              PARTNER PROFILE
+            </Text>
+            <Text style={[styles.pageHeading, { fontSize: scaleFont(22), marginVertical: scaleHeight(4) }]}>
+              Account & Preferences
+            </Text>
           </View>
 
           {/* Profile Card */}
@@ -2433,6 +2475,13 @@ function sortAstrologerSessions(list: any[]): any[] {
       <VedicPopupModal
         visible={availabilityModalVisible}
         type="confirm"
+        customIcon={
+          <Ionicons
+            name={!targetStatus ? 'cloud-offline-outline' : 'radio-outline'}
+            size={scaleFont(28)}
+            color={!targetStatus ? '#800000' : '#15803D'}
+          />
+        }
         title={!targetStatus ? strings.availabilityOfflineTitle : strings.availabilityOnlineTitle}
         badgeText={!targetStatus ? 'Offline Mode' : 'Online Mode'}
         message={!targetStatus ? strings.availabilityOfflineMessage : strings.availabilityOnlineMessage}

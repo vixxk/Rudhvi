@@ -75,7 +75,7 @@ export default function BirthAstrologyForm({
               <Ionicons name="calendar-outline" size={scaleFont(15)} color={colors.primary} />
             </View>
             <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>
-              Date of Birth
+              Date of Birth <Text style={styles.requiredAsterisk}>*</Text>
             </Text>
           </View>
 
@@ -97,7 +97,7 @@ export default function BirthAstrologyForm({
               <Ionicons name="time-outline" size={scaleFont(15)} color={colors.primary} />
             </View>
             <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>
-              Birth Time
+              Birth Time <Text style={styles.requiredAsterisk}>*</Text>
             </Text>
           </View>
 
@@ -172,14 +172,16 @@ export default function BirthAstrologyForm({
               <Ionicons name="location-outline" size={scaleFont(15)} color={colors.primary} />
             </View>
             <Text style={[styles.fieldLabel, { fontSize: scaleFont(13) }]}>
-              Birth Place
+              Birth Place <Text style={styles.requiredAsterisk}>*</Text>
             </Text>
           </View>
 
           {/* City & District */}
           <View style={styles.twoColRow}>
             <View style={styles.halfCol}>
-              <Text style={[styles.subLabel, { fontSize: scaleFont(11.5) }]}>City</Text>
+              <Text style={[styles.subLabel, { fontSize: scaleFont(11.5) }]}>
+                City <Text style={styles.requiredAsterisk}>*</Text>
+              </Text>
               <TextInput
                 value={formData.birthPlace?.city}
                 onChangeText={(t) => onChangeNestedField('birthPlace', 'city', t)}
@@ -190,7 +192,9 @@ export default function BirthAstrologyForm({
             </View>
 
             <View style={styles.halfCol}>
-              <Text style={[styles.subLabel, { fontSize: scaleFont(11.5) }]}>District</Text>
+              <Text style={[styles.subLabel, { fontSize: scaleFont(11.5) }]}>
+                District <Text style={styles.optionalText}>(Optional)</Text>
+              </Text>
               <TextInput
                 value={formData.birthPlace?.district}
                 onChangeText={(t) => onChangeNestedField('birthPlace', 'district', t)}
@@ -204,7 +208,9 @@ export default function BirthAstrologyForm({
           {/* State & Pincode */}
           <View style={[styles.twoColRow, { marginTop: 8 }]}>
             <View style={styles.halfCol}>
-              <Text style={[styles.subLabel, { fontSize: scaleFont(11.5) }]}>State</Text>
+              <Text style={[styles.subLabel, { fontSize: scaleFont(11.5) }]}>
+                State <Text style={styles.optionalText}>(Optional)</Text>
+              </Text>
               <TouchableOpacity
                 activeOpacity={0.7}
                 onPress={onOpenStatePicker}
@@ -227,7 +233,9 @@ export default function BirthAstrologyForm({
             </View>
 
             <View style={styles.halfCol}>
-              <Text style={[styles.subLabel, { fontSize: scaleFont(11.5) }]}>Pincode</Text>
+              <Text style={[styles.subLabel, { fontSize: scaleFont(11.5) }]}>
+                Pincode <Text style={styles.optionalText}>(Optional)</Text>
+              </Text>
               <TextInput
                 value={formData.birthPlace?.pincode}
                 onChangeText={(t) => onChangeNestedField('birthPlace', 'pincode', t)}
@@ -242,7 +250,9 @@ export default function BirthAstrologyForm({
 
           {/* Country */}
           <View style={{ marginTop: 8 }}>
-            <Text style={[styles.subLabel, { fontSize: scaleFont(11.5) }]}>Country</Text>
+            <Text style={[styles.subLabel, { fontSize: scaleFont(11.5) }]}>
+              Country <Text style={styles.optionalText}>(Optional)</Text>
+            </Text>
             <TouchableOpacity
               activeOpacity={0.7}
               onPress={onOpenCountryPicker}
@@ -316,7 +326,7 @@ export default function BirthAstrologyForm({
                 <Ionicons name="moon-outline" size={scaleFont(14)} color={colors.primary} />
               </View>
               <Text style={[styles.fieldLabel, { fontSize: scaleFont(12.5) }]}>
-                Rashi (Moon)
+                Rashi (Moon) <Text style={styles.optionalText}>(Optional)</Text>
               </Text>
             </View>
             <TouchableOpacity
@@ -347,7 +357,7 @@ export default function BirthAstrologyForm({
                 <Ionicons name="sparkles-outline" size={scaleFont(14)} color={colors.primary} />
               </View>
               <Text style={[styles.fieldLabel, { fontSize: scaleFont(12.5) }]}>
-                Nakshatra
+                Nakshatra <Text style={styles.optionalText}>(Optional)</Text>
               </Text>
             </View>
             <TouchableOpacity
@@ -381,7 +391,7 @@ export default function BirthAstrologyForm({
                 <Ionicons name="compass-outline" size={scaleFont(14)} color={colors.primary} />
               </View>
               <Text style={[styles.fieldLabel, { fontSize: scaleFont(12.5) }]}>
-                Lagna (Ascendant)
+                Lagna <Text style={styles.optionalText}>(Optional)</Text>
               </Text>
             </View>
             <TouchableOpacity
@@ -412,7 +422,7 @@ export default function BirthAstrologyForm({
                 <Ionicons name="flame-outline" size={scaleFont(14)} color={colors.primary} />
               </View>
               <Text style={[styles.fieldLabel, { fontSize: scaleFont(12.5) }]}>
-                Manglik Status
+                Manglik <Text style={styles.optionalText}>(Optional)</Text>
               </Text>
             </View>
             <TouchableOpacity
@@ -483,7 +493,7 @@ export default function BirthAstrologyForm({
           </View>
           <View style={{ marginLeft: 8, flex: 1 }}>
             <Text style={[styles.addressTitle, { fontSize: scaleFont(13) }]}>
-              Delivery Address
+              Delivery Address <Text style={styles.optionalText}>(Optional)</Text>
             </Text>
             <Text style={[styles.addressSubtitle, { fontSize: scaleFont(10.5) }]}>
               {formData.deliveryAddress?.addressLine1
@@ -580,6 +590,10 @@ const styles = StyleSheet.create({
   fieldLabel: {
     fontFamily: typography.sansBold,
     color: '#1C1C1E',
+  },
+  requiredAsterisk: {
+    color: '#E53935',
+    fontWeight: 'bold',
   },
   optionalText: {
     fontFamily: typography.sansRegular,
