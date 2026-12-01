@@ -1,7 +1,6 @@
 import { Request, Response } from 'express';
 import { Banner } from '../models/banner.model';
 import { sendSuccess, sendError } from '../utils/apiResponse';
-import { activePromotionalBanners } from './adminPuja.controller';
 
 export async function getPublicBanners(req: Request, res: Response): Promise<void> {
   try {

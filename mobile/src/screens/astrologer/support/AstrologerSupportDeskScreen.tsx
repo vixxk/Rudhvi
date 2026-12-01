@@ -121,16 +121,20 @@ export const AstrologerSupportDeskScreen: React.FC<AstrologerSupportDeskScreenPr
 
       {/* Header Bar */}
       <View style={[styles.headerBar, { paddingHorizontal: scaleWidth(16), height: scaleHeight(52) }]}>
-        <TouchableOpacity onPress={onBackPress} activeOpacity={0.7} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={scaleFont(20)} color="#800000" />
-          <Text style={[styles.backText, { fontSize: scaleFont(14), marginLeft: scaleWidth(6) }]}>
-            Dashboard
-          </Text>
+        <TouchableOpacity
+          onPress={onBackPress}
+          activeOpacity={0.7}
+          style={[styles.backButton, { width: scaleWidth(40), height: scaleWidth(40) }]}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Ionicons name="arrow-back" size={scaleFont(22)} color="#800000" />
         </TouchableOpacity>
 
-        <Text style={[styles.headerTitle, { fontSize: scaleFont(16) }]}>Acharya Support Desk</Text>
+        <Text style={[styles.headerTitle, { fontSize: scaleFont(16) }]} numberOfLines={1}>
+          Acharya Support Desk
+        </Text>
 
-        <View style={{ width: scaleWidth(70) }} />
+        <View style={{ width: scaleWidth(40) }} />
       </View>
 
       {/* Sub Navigation Tabs */}
@@ -442,10 +446,7 @@ const styles = StyleSheet.create({
   backButton: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  backText: {
-    color: '#800000',
-    fontWeight: '700',
+    justifyContent: 'flex-start',
   },
   headerTitle: {
     color: '#1F2937',

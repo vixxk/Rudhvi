@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { getAdminAbandonedCarts } from '../api/client';
+import { actionAdminAbandonedCart, getAdminAbandonedCarts } from '../api/client';
 import { Skeleton, MetricsCardsSkeleton, TableSkeleton } from './common/Skeleton';
 
 interface AbandonedCartItem {
@@ -21,15 +21,22 @@ interface AbandonedCartItem {
   totalAmount: number;
   convertedToOrder: boolean;
   lastActiveAt: string | Date;
+  abandonedAt?: string | Date | null;
+  reminderSent?: boolean;
+  reminderSentAt?: string | Date | null;
+  reminderCount?: number;
   status: 'active' | 'converted' | 'abandoned';
   notes?: string;
 }
 
 interface CartMetrics {
   totalAbandonedCarts: number;
+  trueAbandonedCount?: number;
+  activeBrowsingCount?: number;
   totalLostValue: number;
   samagriCartsCount: number;
   spiritualStoreCartsCount: number;
+  abandonedThresholdMinutes?: number;
 }
 
 export const AbandonedCartsView: React.FC = () => {
@@ -37,16 +44,21 @@ export const AbandonedCartsView: React.FC = () => {
   const [carts, setCarts] = useState<AbandonedCartItem[]>([]);
   const [metrics, setMetrics] = useState<CartMetrics>({
     totalAbandonedCarts: 0,
+    trueAbandonedCount: 0,
+    activeBrowsingCount: 0,
     totalLostValue: 0,
     samagriCartsCount: 0,
     spiritualStoreCartsCount: 0,
+    abandonedThresholdMinutes: 15,
   });
 
   const [searchQuery, setSearchQuery] = useState('');
   const [storeFilter, setStoreFilter] = useState<'All' | 'puja_samagri' | 'spiritual_store' | 'mixed'>('All');
+  const [statusFilter, setStatusFilter] = useState<'All' | 'abandoned' | 'active'>('All');
   const [selectedCart, setSelectedCart] = useState<AbandonedCartItem | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [expandedCartIds, setExpandedCartIds] = useState<Record<string, boolean>>({});
+  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
   const toggleExpandCart = (cartId: string) => {
     setExpandedCartIds((prev) => ({ ...prev, [cartId]: !prev[cartId] }));
@@ -69,6 +81,10 @@ export const AbandonedCartsView: React.FC = () => {
             new Date(a.lastActiveAt || a.updatedAt || a.createdAt || 0).getTime()
         );
         setCarts(sortedCarts);
+        if (selectedCart) {
+          const updatedSelected = sortedCarts.find((c) => c._id === selectedCart._id) || null;
+          setSelectedCart(updatedSelected);
+        }
       }
     } catch (err) {
       console.warn('Failed to fetch abandoned carts:', err);
@@ -81,7 +97,38 @@ export const AbandonedCartsView: React.FC = () => {
     loadData();
   }, []);
 
-  const getTimeAgo = (dateInput: string | Date): string => {
+  const handleRecoveryAction = async (
+    cart: AbandonedCartItem,
+    action: 'send_reminder' | 'whatsapp_sent' | 'mark_resolved',
+    waUrl?: string
+  ) => {
+    if (action === 'whatsapp_sent' && waUrl) {
+      window.open(waUrl, '_blank', 'noopener,noreferrer');
+    }
+
+    try {
+      setActionLoadingId(`${cart._id}:${action}`);
+      const res = await actionAdminAbandonedCart(cart._id, action);
+      showToast(
+        res?.message ||
+          (action === 'send_reminder'
+            ? `Recovery reminder sent to ${cart.customerName}`
+            : action === 'whatsapp_sent'
+            ? `WhatsApp recovery logged for ${cart.customerName}`
+            : `Cart marked as resolved`)
+      );
+      if (action === 'mark_resolved' && selectedCart?._id === cart._id) {
+        setSelectedCart(null);
+      }
+      await loadData();
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to execute cart recovery action');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const getTimeAgo = (dateInput?: string | Date | null): string => {
     if (!dateInput) return 'Recently';
     const date = new Date(dateInput);
     const now = new Date();
@@ -111,7 +158,9 @@ export const AbandonedCartsView: React.FC = () => {
       (storeFilter === 'puja_samagri' && c.storeMode === 'mixed') ||
       (storeFilter === 'spiritual_store' && c.storeMode === 'mixed');
 
-    return matchesQuery && matchesStore;
+    const matchesStatus = statusFilter === 'All' || c.status === statusFilter;
+
+    return matchesQuery && matchesStore && matchesStatus;
   });
 
   if (loading) {
@@ -128,6 +177,8 @@ export const AbandonedCartsView: React.FC = () => {
       </div>
     );
   }
+
+  const thresholdMins = metrics.abandonedThresholdMinutes ?? 15;
 
   return (
     <div className="online-puja-view-container" style={{ padding: '1.75rem 2rem' }}>
@@ -156,7 +207,7 @@ export const AbandonedCartsView: React.FC = () => {
         <div>
           <h1 className="view-main-title">Abandoned Carts — Devotee Recovery</h1>
           <p className="view-main-subtitle">
-            Devotees who added Puja Samagri or Spiritual Store items but did not complete checkout.
+            Devotees with unconverted Puja Samagri or Spiritual Store items. Carts transition to Abandoned after {thresholdMins} mins of inactivity and auto-trigger reminders.
           </p>
         </div>
         <div className="title-actions">
@@ -174,12 +225,17 @@ export const AbandonedCartsView: React.FC = () => {
       <div className="overview-metrics-grid" style={{ marginBottom: '1.5rem' }}>
         <div
           className="dashboard-card metric-box"
-          style={{ cursor: 'pointer', border: storeFilter === 'All' ? '2px solid #EA580C' : undefined }}
-          onClick={() => setStoreFilter('All')}
+          style={{ cursor: 'pointer', border: storeFilter === 'All' && statusFilter === 'All' ? '2px solid #EA580C' : undefined }}
+          onClick={() => {
+            setStoreFilter('All');
+            setStatusFilter('All');
+          }}
         >
           <div className="metric-num" style={{ color: '#EA580C' }}>{metrics.totalAbandonedCarts}</div>
           <div className="font-semibold text-dark">Unconverted Carts</div>
-          <div className="text-muted" style={{ fontSize: '0.75rem' }}>Awaiting order completion</div>
+          <div className="text-muted" style={{ fontSize: '0.75rem' }}>
+            {metrics.trueAbandonedCount ?? 0} abandoned • {metrics.activeBrowsingCount ?? 0} active
+          </div>
         </div>
 
         <div className="dashboard-card metric-box">
@@ -232,6 +288,16 @@ export const AbandonedCartsView: React.FC = () => {
 
           <select
             className="filter-select-input"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as any)}
+          >
+            <option value="All">All Cart States</option>
+            <option value="abandoned">Abandoned (≥{thresholdMins}m)</option>
+            <option value="active">Active in Cart (&lt;{thresholdMins}m)</option>
+          </select>
+
+          <select
+            className="filter-select-input"
             value={storeFilter}
             onChange={(e) => setStoreFilter(e.target.value as any)}
           >
@@ -241,13 +307,14 @@ export const AbandonedCartsView: React.FC = () => {
             <option value="mixed">Mixed Stores</option>
           </select>
 
-          {(searchQuery || storeFilter !== 'All') && (
+          {(searchQuery || storeFilter !== 'All' || statusFilter !== 'All') && (
             <button
               className="secondary-outline-btn"
               style={{ padding: '0.45rem 0.8rem', fontSize: '0.8rem' }}
               onClick={() => {
                 setSearchQuery('');
                 setStoreFilter('All');
+                setStatusFilter('All');
               }}
             >
               Reset ✕
@@ -264,7 +331,7 @@ export const AbandonedCartsView: React.FC = () => {
                 <th>ITEMS IN CART</th>
                 <th>STORE CATEGORY</th>
                 <th>CART VALUE</th>
-                <th>LAST ACTIVE</th>
+                <th>STATUS &amp; ACTIVITY</th>
                 <th style={{ textAlign: 'right' }}>RECOVERY ACTIONS</th>
               </tr>
             </thead>
@@ -272,7 +339,7 @@ export const AbandonedCartsView: React.FC = () => {
               {filteredCarts.length === 0 ? (
                 <tr>
                   <td colSpan={6} style={{ textAlign: 'center', padding: '3rem', color: '#64748B' }}>
-                    No abandoned carts found matching the current search & filters.
+                    No abandoned carts found matching the current search &amp; filters.
                   </td>
                 </tr>
               ) : (
@@ -284,6 +351,7 @@ export const AbandonedCartsView: React.FC = () => {
                     `Namaste ${cart.customerName || 'Devotee'}, we noticed you left sacred items in your cart on Rudhvi (${itemSummary}). Would you like assistance to complete your order? Pranam!`
                   );
                   const waUrl = `https://wa.me/${waPhone}?text=${waMessage}`;
+                  const isSendingReminder = actionLoadingId === `${cart._id}:send_reminder`;
 
                   return (
                     <tr key={cart._id}>
@@ -408,26 +476,67 @@ export const AbandonedCartsView: React.FC = () => {
                         </div>
                       </td>
 
-                      {/* Last Active */}
+                      {/* Status & Last Active */}
                       <td>
-                        <div style={{ color: '#0F172A', fontSize: '0.82rem', fontWeight: 500 }}>
-                          {getTimeAgo(cart.lastActiveAt)}
-                        </div>
-                        <div style={{ fontSize: '0.72rem', color: '#94A3B8' }}>
-                          {cart.notes ? cart.notes.slice(0, 30) + '...' : 'Awaiting checkout'}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              width: 'fit-content',
+                              padding: '2px 8px',
+                              borderRadius: '9999px',
+                              fontSize: '0.7rem',
+                              fontWeight: 700,
+                              backgroundColor: cart.status === 'abandoned' ? '#FEE2E2' : '#DCFCE7',
+                              color: cart.status === 'abandoned' ? '#B91C1C' : '#15803D',
+                            }}
+                          >
+                            {cart.status === 'abandoned' ? 'Abandoned' : 'Active in Cart'}
+                          </span>
+                          <div style={{ color: '#0F172A', fontSize: '0.8rem', fontWeight: 500 }}>
+                            Active {getTimeAgo(cart.lastActiveAt)}
+                          </div>
+                          {cart.reminderSent || (cart.reminderCount || 0) > 0 ? (
+                            <div style={{ fontSize: '0.7rem', color: '#C2410C', fontWeight: 600 }}>
+                              Reminded {cart.reminderCount || 1}× • {getTimeAgo(cart.reminderSentAt)}
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: '0.7rem', color: '#94A3B8' }}>
+                              Awaiting checkout
+                            </div>
+                          )}
                         </div>
                       </td>
 
                       {/* Actions */}
                       <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: '0.5rem', alignItems: 'center' }}>
+                        <div style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          <button
+                            className="secondary-outline-btn"
+                            style={{ padding: '4px 9px', fontSize: '0.73rem' }}
+                            disabled={isSendingReminder}
+                            onClick={() => handleRecoveryAction(cart, 'send_reminder')}
+                            title="Send in-app & push recovery notification"
+                          >
+                            {isSendingReminder ? 'Sending...' : '🔔 Remind'}
+                          </button>
+                          {waPhone.length >= 10 && (
+                            <button
+                              className="secondary-outline-btn"
+                              style={{ padding: '4px 9px', fontSize: '0.73rem', color: '#15803D', borderColor: '#BBF7D0' }}
+                              onClick={() => handleRecoveryAction(cart, 'whatsapp_sent', waUrl)}
+                              title="Send WhatsApp recovery reminder"
+                            >
+                              💬 WhatsApp
+                            </button>
+                          )}
                           <button
                             className="primary-publish-btn"
                             style={{ padding: '4px 10px', fontSize: '0.75rem' }}
                             onClick={() => setSelectedCart(cart)}
                             title="Inspect Cart & Devotee details"
                           >
-                            Inspect Cart
+                            Inspect
                           </button>
                         </div>
                       </td>
@@ -470,7 +579,7 @@ export const AbandonedCartsView: React.FC = () => {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', borderBottom: '1px solid #F1F5F9', paddingBottom: '0.75rem' }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.15rem', color: '#0F172A', fontWeight: 700 }}>
-                  Abandoned Cart Details
+                  {selectedCart.status === 'abandoned' ? 'Abandoned Cart Details' : 'Active Unconverted Cart'}
                 </h3>
                 <span style={{ fontSize: '0.8rem', color: '#64748B' }}>
                   User ID: {selectedCart.userId} • Active {getTimeAgo(selectedCart.lastActiveAt)}
@@ -493,6 +602,11 @@ export const AbandonedCartsView: React.FC = () => {
                 <span>📞 Phone: {selectedCart.customerPhone || 'Not provided'}</span>
                 {selectedCart.customerEmail ? <span>✉️ Email: {selectedCart.customerEmail}</span> : null}
               </div>
+              {selectedCart.notes ? (
+                <div style={{ fontSize: '0.76rem', color: '#C2410C', marginTop: '6px' }}>
+                  📝 {selectedCart.notes}
+                </div>
+              ) : null}
             </div>
 
             {/* Items List */}
@@ -540,13 +654,31 @@ export const AbandonedCartsView: React.FC = () => {
             </div>
 
             {/* Actions */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
               <button
                 className="secondary-outline-btn"
-                onClick={() => setSelectedCart(null)}
+                style={{ color: '#64748B' }}
+                disabled={actionLoadingId === `${selectedCart._id}:mark_resolved`}
+                onClick={() => handleRecoveryAction(selectedCart, 'mark_resolved')}
               >
-                Close
+                {actionLoadingId === `${selectedCart._id}:mark_resolved` ? 'Resolving...' : 'Mark Resolved'}
               </button>
+
+              <div style={{ display: 'flex', gap: '0.6rem' }}>
+                <button
+                  className="primary-publish-btn"
+                  disabled={actionLoadingId === `${selectedCart._id}:send_reminder`}
+                  onClick={() => handleRecoveryAction(selectedCart, 'send_reminder')}
+                >
+                  {actionLoadingId === `${selectedCart._id}:send_reminder` ? 'Sending...' : '🔔 Send App Reminder'}
+                </button>
+                <button
+                  className="secondary-outline-btn"
+                  onClick={() => setSelectedCart(null)}
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -556,4 +688,3 @@ export const AbandonedCartsView: React.FC = () => {
 };
 
 export default AbandonedCartsView;
-

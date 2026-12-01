@@ -3,6 +3,7 @@ import { PujaConfig, IPujaConfig } from '../models/pujaConfig.model';
 import { PujaBooking } from '../models/pujaBooking.model';
 import { Astrologer } from '../models/astrologer.model';
 import { AstrologerAccount } from '../models/astrologerAccount.model';
+import { Cart } from '../models/cart.model';
 import { Product } from '../models/product.model';
 import { Order } from '../models/order.model';
 import UserProfile from '../models/userProfile.model';
@@ -11,35 +12,11 @@ import { Pandit } from '../models/pandit.model';
 import { ConsultationSession } from '../models/consultationChat.model';
 import { WalletTransaction } from '../models/walletTransaction.model';
 import Notification from '../models/notification.model';
+import { HomepageSection, Coupon } from '../models/campaign.model';
 import sseService from '../services/sseService';
 import PushService from '../services/pushService';
-import { inMemoryAstrologerAccounts } from './astrologerAuth.controller';
-import { inMemoryOrders } from './order.controller';
-import { inMemoryPujaBookings } from './pujaBooking.controller';
 import mongoose from 'mongoose';
 import { sendSuccess, sendError } from '../utils/apiResponse';
-
-const DEFAULT_PUJA_CONFIG = {
-  pujaId: 'online-puja-default',
-  title: 'Puja Pricing, Slots & Add-ons',
-  subtitle: 'Step 2-3: Sell the correct devotee package and map available service capacity.',
-  priceTiers: [
-    { id: 'single', name: 'Single devotee', basePrice: 799, offerPrice: 699, enabled: true },
-    { id: 'couple', name: 'Couple devotees', basePrice: 1299, offerPrice: 1199, enabled: true },
-    { id: 'family', name: 'Family devotees', basePrice: 1999, offerPrice: 1799, enabled: true },
-  ],
-  slots: [],
-  addOns: [
-    { id: 'addon-1', name: 'Premium prasad delivery', detail: 'Delivered to customer', price: 299, active: true },
-    { id: 'addon-2', name: 'Video recording', detail: 'Post-puja delivery', price: 199, active: true },
-    { id: 'addon-3', name: 'Additional sankalp name', detail: 'Per extra devotee', price: 149, active: false },
-  ],
-  publishing: {
-    showInFeatured: true,
-    acceptBookings: true,
-    listingStatus: 'Ready to Publish',
-  },
-};
 
 // ================= SCREEN 03: ONLINE PUJA CATALOGUE =================
 export async function getAdminPujaCatalogue(req: Request, res: Response): Promise<void> {
@@ -123,41 +100,36 @@ export async function getAdminPujaCatalogue(req: Request, res: Response): Promis
 export async function createAdminPuja(req: Request, res: Response): Promise<void> {
   try {
     const data = req.body;
-    let created: any = null;
-    try {
-      const pujaId = data.pujaId || 'PUJ-' + Math.floor(1000 + Math.random() * 9000);
-      const rawListingStatus = (data.publishing?.listingStatus || data.visibility || 'Draft').toLowerCase();
-      let visibility = 'Draft';
-      if (rawListingStatus.includes('published') || rawListingStatus === 'ready' || rawListingStatus === 'live') {
-        visibility = 'Published';
-      } else if (rawListingStatus.includes('scheduled')) {
-        visibility = 'Scheduled';
-      } else if (rawListingStatus === 'featured' || data.publishing?.showInFeatured) {
-        visibility = 'Featured';
-      }
-
-      const activeTiers = (data.priceTiers || DEFAULT_PUJA_CONFIG.priceTiers).filter((p: any) => p.enabled !== false);
-      const startsFrom = activeTiers[0]?.offerPrice || activeTiers[0]?.basePrice || data.startsFrom || 499;
-
-      created = await PujaConfig.create({
-        ...data,
-        pujaId,
-        title: data.title || 'New Online Puja',
-        subtitle: data.subtitle || data.description || 'Sacred online Vedic ritual',
-        priceTiers: data.priceTiers || DEFAULT_PUJA_CONFIG.priceTiers,
-        startsFrom,
-        slots: data.slots || [],
-        addOns: data.addOns || DEFAULT_PUJA_CONFIG.addOns,
-        publishing: data.publishing || {
-          showInFeatured: false,
-          acceptBookings: visibility !== 'Draft',
-          listingStatus: visibility,
-        },
-        visibility,
-      });
-    } catch {
-      created = { _id: 'puja_' + Date.now(), ...data };
+    const pujaId = data.pujaId || 'PUJ-' + Math.floor(1000 + Math.random() * 9000);
+    const rawListingStatus = (data.publishing?.listingStatus || data.visibility || 'Draft').toLowerCase();
+    let visibility = 'Draft';
+    if (rawListingStatus.includes('published') || rawListingStatus === 'ready' || rawListingStatus === 'live') {
+      visibility = 'Published';
+    } else if (rawListingStatus.includes('scheduled')) {
+      visibility = 'Scheduled';
+    } else if (rawListingStatus === 'featured' || data.publishing?.showInFeatured) {
+      visibility = 'Featured';
     }
+
+    const activeTiers = (Array.isArray(data.priceTiers) ? data.priceTiers : []).filter((p: any) => p.enabled !== false);
+    const startsFrom = activeTiers[0]?.offerPrice || activeTiers[0]?.basePrice || data.startsFrom || 0;
+
+    const created = await PujaConfig.create({
+      ...data,
+      pujaId,
+      title: data.title || 'New Online Puja',
+      subtitle: data.subtitle || data.description || '',
+      priceTiers: Array.isArray(data.priceTiers) ? data.priceTiers : [],
+      startsFrom,
+      slots: data.slots || [],
+      addOns: Array.isArray(data.addOns) ? data.addOns : [],
+      publishing: data.publishing || {
+        showInFeatured: false,
+        acceptBookings: visibility !== 'Draft',
+        listingStatus: visibility,
+      },
+      visibility,
+    });
     sendSuccess(res, 201, 'Puja listing created successfully', created);
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to create puja');
@@ -169,20 +141,35 @@ export async function getAdminPujaConfig(req: Request, res: Response): Promise<v
   try {
     const queryId = (req.query.id || req.query.pujaId) as string;
     let config: any = null;
-    try {
-      if (queryId) {
-        config = await PujaConfig.findOne({
-          $or: [{ pujaId: queryId }, { title: new RegExp(queryId, 'i') }],
-        }).lean();
-      }
+    if (queryId) {
+      config = await PujaConfig.findOne({
+        $or: [{ pujaId: queryId }, { title: new RegExp(queryId, 'i') }],
+      }).lean();
       if (!config) {
-        config = await PujaConfig.findOne().sort({ updatedAt: -1, createdAt: -1 }).lean();
+        sendError(res, 404, 'Puja configuration not found in database');
+        return;
       }
-    } catch {
-      config = null;
+    } else {
+      config = await PujaConfig.findOne().sort({ updatedAt: -1, createdAt: -1 }).lean();
     }
-    if (!config) config = DEFAULT_PUJA_CONFIG;
-    sendSuccess(res, 200, 'Admin Puja pricing and slots retrieved', config);
+    sendSuccess(
+      res,
+      200,
+      'Admin Puja pricing and slots retrieved',
+      config || {
+        pujaId: '',
+        title: '',
+        subtitle: '',
+        priceTiers: [],
+        slots: [],
+        addOns: [],
+        publishing: {
+          showInFeatured: false,
+          acceptBookings: false,
+          listingStatus: 'Draft',
+        },
+      }
+    );
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to fetch puja configuration');
   }
@@ -226,16 +213,11 @@ export async function updateAdminPujaConfig(req: Request, res: Response): Promis
       query = { $or: [{ pujaId }, { _id: rawId }] };
     }
 
-    let updated: any = null;
-    try {
-      updated = await PujaConfig.findOneAndUpdate(
-        query,
-        { $set: updatePayload },
-        { upsert: true, new: true }
-      ).lean();
-    } catch {
-      updated = { ...DEFAULT_PUJA_CONFIG, ...updatePayload };
-    }
+    const updated = await PujaConfig.findOneAndUpdate(
+      query,
+      { $set: updatePayload },
+      { upsert: true, new: true }
+    ).lean();
     sendSuccess(res, 200, 'Puja pricing and slot configuration updated successfully', updated);
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to update puja configuration');
@@ -515,19 +497,50 @@ export async function getProductInventory(req: Request, res: Response): Promise<
 // ================= SCREEN 09: PRODUCT DISCOUNTS & SHARING =================
 export async function getProductDiscounts(req: Request, res: Response): Promise<void> {
   try {
-    const sku = (req.query.sku as string) || 'RD-RD-104';
+    const sku = ((req.query.sku as string) || '').trim();
+    const id = ((req.query.id as string) || '').trim();
+
+    let prod: any = null;
+    if (id && mongoose.isValidObjectId(id)) {
+      prod = await Product.findById(id).lean();
+    } else if (sku) {
+      prod = await Product.findOne({ sku }).lean();
+      if (!prod && mongoose.isValidObjectId(sku)) {
+        prod = await Product.findById(sku).lean();
+      }
+    }
+    if (!prod) {
+      prod = await Product.findOne().sort({ createdAt: -1 }).lean();
+    }
+
+    if (!prod) {
+      sendSuccess(res, 200, 'No product found in database', null);
+      return;
+    }
+
+    const listPrice = Number(prod.originalPrice) > 0 ? Number(prod.originalPrice) : Number(prod.price) || 0;
+    const salePrice = Number(prod.price) || 0;
+    const discountValue =
+      Number(prod.discountPercentage) ||
+      (listPrice > salePrice && listPrice > 0 ? Math.round(((listPrice - salePrice) / listPrice) * 100) : 0);
+    const resolvedSku = prod.sku || `RD-${String(prod._id).slice(-6).toUpperCase()}`;
+
     const discountData = {
-      sku,
-      productName: 'Natural Rudraksha Mala',
-      listPrice: 799,
-      salePrice: 599,
+      id: String(prod._id),
+      sku: resolvedSku,
+      productName: prod.title,
+      category: prod.category || '',
+      image: prod.imageUrl || '',
+      listPrice,
+      salePrice,
       discountType: 'Percentage (%)',
-      discountValue: 25,
-      startDate: '01 Nov 2026',
-      endDate: '30 Nov 2026',
+      discountValue,
+      stockCount: prod.stockCount ?? 0,
+      startDate: '',
+      endDate: '',
       allowStacking: false,
-      displayBadge: true,
-      deepLink: `https://rudhvi.in/products/${sku.toLowerCase()}`,
+      displayBadge: Boolean(prod.badge),
+      deepLink: `https://rudhvi.in/products/${resolvedSku.toLowerCase()}`,
     };
     sendSuccess(res, 200, 'Product discount rules retrieved', discountData);
   } catch (error: any) {
@@ -538,29 +551,37 @@ export async function getProductDiscounts(req: Request, res: Response): Promise<
 export async function updateProductDiscounts(req: Request, res: Response): Promise<void> {
   try {
     const data = req.body;
-    if (data && (data.sku || data.id)) {
-      const filter: any = {};
-      if (data.id && mongoose.isValidObjectId(data.id)) {
-        filter._id = data.id;
-      } else if (data.sku) {
-        filter.sku = data.sku;
-      }
-
-      const updateFields: any = {};
-      if (data.listPrice !== undefined) updateFields.price = data.listPrice;
-      if (data.salePrice !== undefined) updateFields.salePrice = data.salePrice;
-      if (data.discountValue !== undefined) updateFields.discount = `${data.discountValue}%`;
-      if (data.image) updateFields.image = data.image;
-
-      if (Object.keys(updateFields).length > 0) {
-        try {
-          await Product.findOneAndUpdate(filter, { $set: updateFields }, { new: true });
-        } catch (dbErr) {
-          console.warn('Could not update Product database document:', dbErr);
-        }
-      }
+    if (!data || (!data.sku && !data.id)) {
+      sendError(res, 400, 'Product id or sku is required');
+      return;
     }
-    sendSuccess(res, 200, 'Product pricing and image updated successfully', data);
+
+    const filter: any =
+      data.id && mongoose.isValidObjectId(data.id)
+        ? { _id: data.id }
+        : data.sku && mongoose.isValidObjectId(data.sku)
+        ? { _id: data.sku }
+        : { sku: data.sku };
+
+    const updateFields: any = {};
+    if (data.listPrice !== undefined) updateFields.originalPrice = Number(data.listPrice);
+    if (data.salePrice !== undefined) updateFields.price = Number(data.salePrice);
+    if (data.discountValue !== undefined) {
+      updateFields.discountPercentage = Number(data.discountValue);
+      updateFields.badge = Number(data.discountValue) > 0 ? `${Number(data.discountValue)}% OFF` : '';
+    }
+    if (data.displayBadge === false) {
+      updateFields.badge = '';
+    }
+    if (data.image !== undefined) updateFields.imageUrl = data.image;
+
+    const updated = await Product.findOneAndUpdate(filter, { $set: updateFields }, { new: true }).lean();
+    if (!updated) {
+      sendError(res, 404, 'Product not found in database');
+      return;
+    }
+
+    sendSuccess(res, 200, 'Product pricing and image updated successfully', updated);
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to save discount campaign');
   }
@@ -569,53 +590,39 @@ export async function updateProductDiscounts(req: Request, res: Response): Promi
 // ================= SCREEN 12: PANDIT & TEMPLE MANAGEMENT =================
 export async function getPanditsDirectory(req: Request, res: Response): Promise<void> {
   try {
+    const dbPandits = await Pandit.find().sort({ createdAt: -1 }).lean();
+    const mapped = dbPandits.map((p: any) => ({
+      id: p.panditId || String(p._id),
+      rawId: String(p._id),
+      initials: p.initials || (p.name ? p.name.slice(0, 2).toUpperCase() : 'PD'),
+      name: p.name,
+      whatsapp: p.whatsapp || p.phone || '',
+      linkedTemples: Array.isArray(p.linkedTemples) ? p.linkedTemples.join(', ') : '',
+      activeServices: Array.isArray(p.activeServices) ? p.activeServices.join(', ') : '',
+      temples: p.linkedTemples || [],
+      services: p.activeServices || [],
+      kycStatus: p.kycStatus || 'Pending KYC',
+      kycStatusClass:
+        p.kycStatus === 'Approved'
+          ? 'status-ready'
+          : p.kycStatus === 'Rejected'
+          ? 'status-closed'
+          : 'status-review',
+      assignments: p.assignments || '0 this month',
+      actionLabel: p.kycStatus === 'Approved' ? 'Manage →' : 'Review →',
+      allowedToReceiveBooking: Boolean(p.allowedToReceiveBooking),
+    }));
+
     const directory = {
       metrics: {
-        registeredPandits: 54,
-        approved: 39,
-        pendingKyc: 6,
-        needsAction: 9,
+        registeredPandits: mapped.length,
+        approved: mapped.filter((p) => p.kycStatus === 'Approved').length,
+        pendingKyc: mapped.filter((p) => p.kycStatus === 'Pending KYC').length,
+        needsAction: mapped.filter((p) => p.kycStatus === 'Correction' || !p.allowedToReceiveBooking).length,
       },
-      pandits: [
-        {
-          id: 'PD-0083',
-          initials: 'PS',
-          name: 'Pandit Ramkrishna Shastri',
-          whatsapp: '+91 98765 33102',
-          linkedTemples: '2 linked (Tarapith, Kashi)',
-          activeServices: '4 puja services',
-          kycStatus: 'Approved',
-          kycStatusClass: 'status-ready',
-          assignments: '14 this month',
-          actionLabel: 'Manage →',
-        },
-        {
-          id: 'PD-0079',
-          initials: 'VS',
-          name: 'Pandit Vidyadhar Sharma',
-          whatsapp: '+91 98765 44901',
-          linkedTemples: '1 linked (Kashi Vishwanath)',
-          activeServices: '3 puja services',
-          kycStatus: 'Approved',
-          kycStatusClass: 'status-ready',
-          assignments: '11 this month',
-          actionLabel: 'Manage →',
-        },
-        {
-          id: 'PD-0072',
-          initials: 'AT',
-          name: 'Pandit Anand Tiwari',
-          whatsapp: '+91 98765 11983',
-          linkedTemples: '1 linked (Haridwar)',
-          activeServices: '2 puja services',
-          kycStatus: 'Pending KYC',
-          kycStatusClass: 'status-review',
-          assignments: '0 this month',
-          actionLabel: 'Review →',
-        },
-      ],
+      pandits: mapped,
     };
-    sendSuccess(res, 200, 'Pandits directory retrieved', directory);
+    sendSuccess(res, 200, 'Pandits directory retrieved from database', directory);
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to fetch pandits directory');
   }
@@ -623,23 +630,55 @@ export async function getPanditsDirectory(req: Request, res: Response): Promise<
 
 export async function getPanditDetails(req: Request, res: Response): Promise<void> {
   try {
+    const idParam = String(req.query.id || req.params.id || '').trim();
+    let doc: any = null;
+    if (idParam && idParam !== 'default') {
+      doc = await Pandit.findOne({
+        $or: [
+          { panditId: idParam },
+          ...(mongoose.isValidObjectId(idParam) ? [{ _id: idParam }] : []),
+        ],
+      }).lean();
+    } else {
+      doc = await Pandit.findOne().sort({ createdAt: -1 }).lean();
+    }
+
+    if (!doc) {
+      sendSuccess(res, 200, 'No pandits registered in database', null);
+      return;
+    }
+
     const pandit = {
-      id: 'PD-0083',
-      name: 'Pandit Ramkrishna Shastri',
-      phone: '+91 98765 33102',
-      email: 'ramkrishna.shastri@rudhvi.in',
-      experienceYears: 18,
-      temples: ['Tarapith Temple, West Bengal', 'Kashi Vishwanath Corridor, Varanasi'],
-      services: ['Special Blessings Puja', 'Navagraha Shanti', 'Maha Mrityunjaya Jaap'],
+      id: doc.panditId || String(doc._id),
+      rawId: String(doc._id),
+      panditId: doc.panditId || String(doc._id),
+      fullName: doc.name,
+      name: doc.name,
+      mobile: doc.phone || '',
+      whatsapp: doc.whatsapp || '',
+      email: doc.email || '',
+      experienceYears: doc.experienceYears || 0,
+      temples: (doc.linkedTemples || []).map((t: string, idx: number) => ({
+        id: `temple-${idx}`,
+        name: t,
+        address: t,
+        status: 'Linked',
+        services: doc.activeServices || [],
+      })),
+      services: doc.activeServices || [],
       kyc: {
-        aadhaarVerified: true,
-        panVerified: true,
-        policeVerificationDone: true,
-        bankAccountVerified: true,
+        aadhaarVerified: Boolean(doc.aadhaarVerified),
+        panVerified: Boolean(doc.panVerified),
+        policeVerificationDone: Boolean(doc.policeVerificationDone),
+        bankAccountVerified: Boolean(doc.bankAccountVerified),
       },
-      status: 'Approved',
+      identityStatus: doc.aadhaarVerified ? 'Verified' : 'Uploaded',
+      bankDocumentStatus: doc.bankAccountVerified ? 'Verified' : 'Review Required',
+      applicationStatus: doc.kycStatus || 'Pending KYC',
+      allowedToReceiveBooking: Boolean(doc.allowedToReceiveBooking),
+      status: doc.kycStatus || 'Pending KYC',
     };
-    sendSuccess(res, 200, 'Pandit details retrieved', pandit);
+    sendSuccess(res, 200, 'Pandit details retrieved from database', pandit);
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to fetch pandit details');
   }
@@ -647,11 +686,46 @@ export async function getPanditDetails(req: Request, res: Response): Promise<voi
 
 export async function updatePanditStatus(req: Request, res: Response): Promise<void> {
   try {
-    const { applicationStatus, allowedToReceiveBooking } = req.body;
-    sendSuccess(res, 200, 'Pandit status updated successfully', {
-      applicationStatus,
-      allowedToReceiveBooking,
-    });
+    const { panditId, applicationStatus, allowedToReceiveBooking } = req.body;
+    const idTarget = String(panditId || req.params.id || '').trim();
+    const filter: any =
+      idTarget && idTarget !== 'default'
+        ? {
+            $or: [
+              { panditId: idTarget },
+              ...(mongoose.isValidObjectId(idTarget) ? [{ _id: idTarget }] : []),
+            ],
+          }
+        : {};
+
+    const updateSet: Record<string, any> = {};
+    if (applicationStatus) {
+      const normalized = String(applicationStatus).toLowerCase();
+      updateSet.kycStatus = normalized.includes('approve')
+        ? 'Approved'
+        : normalized.includes('reject')
+        ? 'Rejected'
+        : normalized.includes('correct')
+        ? 'Correction'
+        : 'Pending KYC';
+      updateSet.kycStatusClass = updateSet.kycStatus === 'Approved' ? 'status-ready' : 'status-review';
+    }
+    if (typeof allowedToReceiveBooking === 'boolean') {
+      updateSet.allowedToReceiveBooking = allowedToReceiveBooking;
+    }
+
+    const updated = await Pandit.findOneAndUpdate(
+      filter,
+      { $set: updateSet },
+      { new: true, sort: { createdAt: -1 } }
+    ).lean();
+
+    if (!updated) {
+      sendError(res, 404, 'Pandit not found in database');
+      return;
+    }
+
+    sendSuccess(res, 200, 'Pandit status updated successfully', updated);
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to update pandit status');
   }
@@ -660,32 +734,15 @@ export async function updatePanditStatus(req: Request, res: Response): Promise<v
 // ================= SCREEN 14: ORDERS & BOOKINGS UNIFIED OVERVIEW =================
 export async function getAdminOrdersOverview(req: Request, res: Response): Promise<void> {
   try {
-    let pujaBookings: any[] = [];
-    let productOrders: any[] = [];
-
-    if (mongoose.connection.readyState === 1) {
-      try {
-        pujaBookings = await PujaBooking.find().sort({ createdAt: -1 }).limit(20).lean();
-        productOrders = await Order.find().sort({ createdAt: -1 }).limit(20).lean();
-      } catch {
-        pujaBookings = [];
-        productOrders = [];
-      }
+    if (mongoose.connection.readyState !== 1) {
+      sendError(res, 503, 'Database unavailable');
+      return;
     }
 
-    const memOrders = Array.from(inMemoryOrders.values());
-    for (const mo of memOrders) {
-      if (!productOrders.some((po) => po.orderId === mo.orderId)) {
-        productOrders.unshift(mo);
-      }
-    }
-
-    const memPujas = Array.from(inMemoryPujaBookings.values());
-    for (const mp of memPujas) {
-      if (!pujaBookings.some((pb) => (pb._id && pb._id.toString()) === (mp._id && mp._id.toString()))) {
-        pujaBookings.unshift(mp);
-      }
-    }
+    const [pujaBookings, productOrders] = await Promise.all([
+      PujaBooking.find().sort({ createdAt: -1 }).limit(100).lean(),
+      Order.find().sort({ createdAt: -1 }).limit(100).lean(),
+    ]);
 
     const todayDate = new Date().toDateString();
     let ordersTodayCount = 0;
@@ -744,7 +801,7 @@ export async function getAdminOrdersOverview(req: Request, res: Response): Promi
       };
     });
 
-    const activeShipmentsCount = productOrders.filter(
+    const activeShipmentsCount = (productOrders as any[]).filter(
       (o) =>
         o.fulfilmentStatus === 'Shipped' ||
         o.fulfilmentStatus === 'Out for Delivery' ||
@@ -793,47 +850,49 @@ const formatAuditDateTime = (input?: Date | string): string => {
 
 export async function getProductOrderShipping(req: Request, res: Response): Promise<void> {
   try {
-    const orderParam = (req.query.id || req.query.orderId) as string;
+    const orderParam = ((req.query.id || req.query.orderId) as string) || '';
     let orderDoc: any = null;
-    try {
-      if (orderParam) {
-        const cleanId = orderParam.replace(/^#/, '');
-        const isObjectId = /^[0-9a-fA-F]{24}$/.test(orderParam);
-        orderDoc = await Order.findOne({
-          $or: [
-            { orderId: orderParam },
-            { orderId: cleanId },
-            { _id: isObjectId ? orderParam : null },
-          ],
-        }).lean();
-        if (!orderDoc) {
-          orderDoc = inMemoryOrders.get(orderParam) || inMemoryOrders.get(cleanId);
-        }
-      }
-      if (!orderDoc) {
-        const memList = Array.from(inMemoryOrders.values()).sort(
-          (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
-        );
-        if (memList.length > 0) {
-          orderDoc = memList[0];
-        } else {
-          orderDoc = await Order.findOne().sort({ createdAt: -1 }).lean();
-        }
-      }
-    } catch {}
 
-    const customerName = orderDoc?.customerName || 'Devotee Customer';
-    const customerContact = orderDoc?.customerPhone || '+91 98765 43210';
-    const customerAddress = orderDoc?.shippingAddress
-      ? (typeof orderDoc.shippingAddress === 'string'
-          ? orderDoc.shippingAddress
-          : `${orderDoc.shippingAddress.addressLine1 || ''} ${orderDoc.shippingAddress.addressLine2 || ''} ${orderDoc.shippingAddress.city || ''}, ${orderDoc.shippingAddress.state || ''} - ${orderDoc.shippingAddress.pincode || ''}`.trim())
-      : 'Sample shipping address • City • State - PIN';
-    const awb = orderDoc?.awbTracking || '';
-    const courier = orderDoc?.courierPartner || '';
-    const trackingLink = orderDoc?.trackingLink || '';
+    if (orderParam) {
+      const cleanId = orderParam.replace(/^#/, '');
+      const isObjectId = /^[0-9a-fA-F]{24}$/.test(cleanId);
+      orderDoc = await Order.findOne({
+        $or: [
+          { orderId: orderParam },
+          { orderId: cleanId },
+          ...(isObjectId ? [{ _id: cleanId }] : []),
+        ],
+      }).lean();
+    }
+    if (!orderDoc && !orderParam) {
+      orderDoc = await Order.findOne().sort({ createdAt: -1 }).lean();
+    }
 
-    const currentFmtStatus = orderDoc?.fulfilmentStatus || 'Packing';
+    if (!orderDoc) {
+      sendSuccess(res, 200, 'No product order found in database', null);
+      return;
+    }
+
+    const customerName = orderDoc.customerName || 'Devotee';
+    const customerContact = orderDoc.customerPhone || '—';
+    const customerAddress = orderDoc.shippingAddress
+      ? typeof orderDoc.shippingAddress === 'string'
+        ? orderDoc.shippingAddress
+        : [
+            orderDoc.shippingAddress.addressLine1,
+            orderDoc.shippingAddress.addressLine2,
+            orderDoc.shippingAddress.city,
+            orderDoc.shippingAddress.state,
+            orderDoc.shippingAddress.pincode,
+          ]
+            .filter(Boolean)
+            .join(', ')
+      : '—';
+    const awb = orderDoc.awbTracking || '';
+    const courier = orderDoc.courierPartner || '';
+    const trackingLink = orderDoc.trackingLink || '';
+
+    const currentFmtStatus = orderDoc.fulfilmentStatus || 'Packing';
     const currentStep =
       currentFmtStatus === 'Delivered' || currentFmtStatus === 'Completed'
         ? 5
@@ -841,19 +900,21 @@ export async function getProductOrderShipping(req: Request, res: Response): Prom
         ? 4
         : currentFmtStatus === 'Packed'
         ? 3
-        : 3;
+        : 2;
 
+    const firstItem = Array.isArray(orderDoc.items) && orderDoc.items.length > 0 ? orderDoc.items[0] : null;
     const order = {
-      orderId: orderDoc?.orderId || orderParam || '#RPR-260841',
+      orderId: orderDoc.orderId || String(orderDoc._id),
       status: `Paid • ${currentFmtStatus}`,
       currentStep,
       product: {
-        name: orderDoc?.items?.[0]?.title || 'Sacred Devotional Item',
-        qty: orderDoc?.items?.[0]?.quantity || 1,
-        quantity: orderDoc?.items?.[0]?.quantity || 1,
-        sku: 'RD-RD-104',
-        inventoryStatus: 'Inventory reserved',
-        price: `₹${orderDoc?.items?.[0]?.price || orderDoc?.totalAmount || 149}`,
+        name: firstItem?.title || 'Store Order',
+        qty: firstItem?.quantity || 1,
+        quantity: firstItem?.quantity || 1,
+        sku: firstItem?.productId || '',
+        image: firstItem?.imageUrl || '',
+        inventoryStatus: 'Database verified',
+        price: `₹${firstItem?.price ?? orderDoc.totalAmount ?? 0}`,
       },
       customer: customerName,
       contact: customerContact,
@@ -862,15 +923,15 @@ export async function getProductOrderShipping(req: Request, res: Response): Prom
       awb,
       trackingLink,
       payments: {
-        verified: true,
-        gateway: 'Payment verified',
-        gatewayRef: 'pay_verified',
-        subtotal: `₹${orderDoc?.subtotal || orderDoc?.totalAmount || 149}`,
-        shippingDiscount: `- ₹${orderDoc?.discount || 0}`,
-        totalPaid: `₹${orderDoc?.totalAmount || 149}`,
-        orderSubtotal: `₹${orderDoc?.subtotal || orderDoc?.totalAmount || 149}`,
-        discount: `- ₹${orderDoc?.discount || 0}`,
-        shipping: `₹${orderDoc?.deliveryFee || 0}`,
+        verified: orderDoc.paymentStatus === 'Paid',
+        gateway: orderDoc.paymentStatus || 'Paid',
+        gatewayRef: orderDoc.orderId || String(orderDoc._id),
+        subtotal: `₹${orderDoc.subtotal ?? orderDoc.totalAmount ?? 0}`,
+        shippingDiscount: `- ₹${orderDoc.discount || 0}`,
+        totalPaid: `₹${orderDoc.totalAmount ?? 0}`,
+        orderSubtotal: `₹${orderDoc.subtotal ?? orderDoc.totalAmount ?? 0}`,
+        discount: `- ₹${orderDoc.discount || 0}`,
+        shipping: `₹${orderDoc.deliveryFee || 0}`,
       },
       customerDetails: {
         name: customerName,
@@ -880,30 +941,13 @@ export async function getProductOrderShipping(req: Request, res: Response): Prom
         awbTracking: awb,
         trackingLink,
       },
-      auditActivity:
-        Array.isArray(orderDoc?.auditActivity) && orderDoc.auditActivity.length > 0
-          ? orderDoc.auditActivity.map((entry: any) => ({
-              title: entry.title,
-              timestamp: entry.timestamp,
-              time: formatAuditDateTime(entry.timestamp),
-            }))
-          : [
-              {
-                title: 'Payment confirmed',
-                timestamp: orderDoc?.createdAt || new Date(),
-                time: formatAuditDateTime(orderDoc?.createdAt || new Date()),
-              },
-              {
-                title: 'Stock reserved',
-                timestamp: orderDoc?.createdAt || new Date(),
-                time: formatAuditDateTime(orderDoc?.createdAt || new Date()),
-              },
-              {
-                title: `Status: ${currentFmtStatus}`,
-                timestamp: orderDoc?.updatedAt || orderDoc?.createdAt || new Date(),
-                time: formatAuditDateTime(orderDoc?.updatedAt || orderDoc?.createdAt || new Date()),
-              },
-            ],
+      auditActivity: Array.isArray(orderDoc.auditActivity)
+        ? orderDoc.auditActivity.map((entry: any) => ({
+            title: entry.title,
+            timestamp: entry.timestamp,
+            time: formatAuditDateTime(entry.timestamp),
+          }))
+        : [],
     };
     sendSuccess(res, 200, 'Product shipping workflow retrieved', order);
   } catch (error: any) {
@@ -924,48 +968,39 @@ export async function updateProductShippingStatus(req: Request, res: Response): 
       : `Marked as ${status || 'Updated'}${courierPartner ? ` • ${courierPartner}` : ''}`;
     const auditEntry = { title: auditTitle, timestamp: now, actor: 'Admin' };
 
-    if (mongoose.connection.readyState === 1) {
-      try {
-        const query: any = orderId
-          ? {
-              $or: [
-                { orderId },
-                { orderId: cleanId },
-                ...(String(orderId).match(/^[0-9a-fA-F]{24}$/) ? [{ _id: orderId }] : []),
-              ],
-            }
-          : {};
-
-        const updateDoc: any = {};
-        if (status && !isTrackingSave) updateDoc.fulfilmentStatus = status;
-        if (awbTracking !== undefined) updateDoc.awbTracking = awbTracking;
-        if (courierPartner !== undefined) updateDoc.courierPartner = courierPartner;
-        if (trackingLink !== undefined) updateDoc.trackingLink = trackingLink;
-
-        updatedOrder = await Order.findOneAndUpdate(
-          query,
-          {
-            $set: updateDoc,
-            $push: { auditActivity: auditEntry },
-          },
-          { new: true, sort: { createdAt: -1 } }
-        );
-      } catch (dbErr) {
-        console.warn('Update order shipping error in DB:', dbErr);
-      }
+    if (mongoose.connection.readyState !== 1) {
+      sendError(res, 503, 'Database unavailable');
+      return;
     }
 
-    // Always keep inMemoryOrders synchronized
-    const mem = inMemoryOrders.get(orderId) || inMemoryOrders.get(cleanId);
-    if (mem) {
-      if (status && !isTrackingSave) mem.fulfilmentStatus = status;
-      if (awbTracking !== undefined) mem.awbTracking = awbTracking;
-      if (courierPartner !== undefined) mem.courierPartner = courierPartner;
-      if (trackingLink !== undefined) mem.trackingLink = trackingLink;
-      mem.auditActivity = [...(Array.isArray(mem.auditActivity) ? mem.auditActivity : []), auditEntry];
-      inMemoryOrders.set(orderId, mem);
-      inMemoryOrders.set(cleanId, mem);
-      if (!updatedOrder) updatedOrder = mem;
+    const query: any = orderId
+      ? {
+          $or: [
+            { orderId },
+            { orderId: cleanId },
+            ...(String(orderId).match(/^[0-9a-fA-F]{24}$/) ? [{ _id: orderId }] : []),
+          ],
+        }
+      : {};
+
+    const updateDoc: any = {};
+    if (status && !isTrackingSave) updateDoc.fulfilmentStatus = status;
+    if (awbTracking !== undefined) updateDoc.awbTracking = awbTracking;
+    if (courierPartner !== undefined) updateDoc.courierPartner = courierPartner;
+    if (trackingLink !== undefined) updateDoc.trackingLink = trackingLink;
+
+    updatedOrder = await Order.findOneAndUpdate(
+      query,
+      {
+        $set: updateDoc,
+        $push: { auditActivity: auditEntry },
+      },
+      { new: true, sort: { createdAt: -1 } }
+    );
+
+    if (!updatedOrder) {
+      sendError(res, 404, 'Order not found in database');
+      return;
     }
 
     const devoteeUserId = updatedOrder?.userId || 'default_user';
@@ -1104,29 +1139,37 @@ export async function updateHomepageBanners(req: Request, res: Response): Promis
 // ================= SCREEN 19: HOMEPAGE SECTIONS & COUPONS =================
 export async function getHomepageCampaigns(req: Request, res: Response): Promise<void> {
   try {
-    const campaignData = {
-      sections: [
-        { id: 1, name: '01 • Main Hero Banners', enabled: true },
-        { id: 2, name: '02 • Core Category Shortcuts', enabled: true },
-        { id: 3, name: '03 • Promotional Ribbon', enabled: true },
-        { id: 4, name: '04 • Featured Astrologers', enabled: true },
-        { id: 5, name: '05 • Top Six Online Pujas', enabled: true },
-        { id: 6, name: '06 • Featured Spiritual Products', enabled: true },
-      ],
-      coupon: {
-        code: 'RUDHVI10',
-        offerType: 'Flat percentage',
-        discountValue: '10%',
-        maxDiscount: 300,
-        minOrder: 699,
-        redemptionLimit: '1 per user',
-        validityDates: '01-30 Nov 2026',
-        eligibleItems: 'Selected pujas & products',
-        campaignActive: true,
-        allowOnDiscounted: false,
-      },
-    };
-    sendSuccess(res, 200, 'Homepage sections and campaign data retrieved', campaignData);
+    const [dbSections, dbCoupon] = await Promise.all([
+      HomepageSection.find().sort({ sortOrder: 1, sectionId: 1 }).lean(),
+      Coupon.findOne().sort({ updatedAt: -1 }).lean(),
+    ]);
+
+    const sections = dbSections.map((s: any) => ({
+      id: s.sectionId,
+      name: s.name,
+      enabled: Boolean(s.enabled),
+      sortOrder: s.sortOrder,
+    }));
+
+    const coupon = dbCoupon
+      ? {
+          code: dbCoupon.code,
+          offerType: dbCoupon.offerType,
+          discountValue: dbCoupon.discountValue,
+          maxDiscount: dbCoupon.maxDiscount,
+          minOrder: dbCoupon.minOrder,
+          redemptionLimit: dbCoupon.redemptionLimit,
+          validityDates: dbCoupon.validityDates,
+          eligibleItems: dbCoupon.eligibleItems,
+          campaignActive: Boolean(dbCoupon.campaignActive),
+          allowOnDiscounted: Boolean(dbCoupon.allowOnDiscounted),
+        }
+      : null;
+
+    sendSuccess(res, 200, 'Homepage sections and campaign data retrieved from database', {
+      sections,
+      coupon,
+    });
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to fetch campaigns');
   }
@@ -1134,7 +1177,50 @@ export async function getHomepageCampaigns(req: Request, res: Response): Promise
 
 export async function updateHomepageCampaigns(req: Request, res: Response): Promise<void> {
   try {
-    sendSuccess(res, 200, 'Homepage campaign saved successfully', req.body);
+    const { sections, coupon } = req.body || {};
+
+    if (Array.isArray(sections)) {
+      await Promise.all(
+        sections.map((s: any, idx: number) =>
+          HomepageSection.findOneAndUpdate(
+            { sectionId: Number(s.id ?? s.sectionId) },
+            {
+              $set: {
+                sectionId: Number(s.id ?? s.sectionId),
+                name: s.name,
+                enabled: Boolean(s.enabled),
+                sortOrder: idx + 1,
+              },
+            },
+            { upsert: true, new: true }
+          )
+        )
+      );
+    }
+
+    let savedCoupon: any = null;
+    if (coupon && coupon.code) {
+      savedCoupon = await Coupon.findOneAndUpdate(
+        { code: String(coupon.code).trim().toUpperCase() },
+        {
+          $set: {
+            code: String(coupon.code).trim().toUpperCase(),
+            offerType: coupon.offerType || 'Flat percentage',
+            discountValue: String(coupon.discountValue || '0'),
+            maxDiscount: Number(coupon.maxDiscount) || 0,
+            minOrder: Number(coupon.minOrder) || 0,
+            redemptionLimit: coupon.redemptionLimit || '1 per user',
+            validityDates: coupon.validityDates || '',
+            eligibleItems: coupon.eligibleItems || '',
+            campaignActive: coupon.campaignActive !== false,
+            allowOnDiscounted: Boolean(coupon.allowOnDiscounted),
+          },
+        },
+        { upsert: true, new: true }
+      ).lean();
+    }
+
+    sendSuccess(res, 200, 'Homepage campaign saved to database', { sections, coupon: savedCoupon || coupon });
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to update campaign');
   }
@@ -1143,21 +1229,11 @@ export async function updateHomepageCampaigns(req: Request, res: Response): Prom
 // ================= ASTROLOGER MANAGEMENT & VERIFICATION =================
 export async function getAdminAstrologers(req: Request, res: Response): Promise<void> {
   try {
-    let accounts: any[] = [];
-    if (mongoose.connection.readyState === 1) {
-      try {
-        accounts = await AstrologerAccount.find().sort({ createdAt: -1 }).lean();
-      } catch {
-        accounts = [];
-      }
+    if (mongoose.connection.readyState !== 1) {
+      sendError(res, 503, 'Database unavailable');
+      return;
     }
-
-    const memAccounts = Array.from(inMemoryAstrologerAccounts.values());
-    for (const mem of memAccounts) {
-      if (!accounts.some((a) => a.email === mem.email)) {
-        accounts.unshift(mem);
-      }
-    }
+    const accounts: any[] = await AstrologerAccount.find().sort({ createdAt: -1 }).lean();
 
     const mappedAccounts = accounts.map((acc, idx) => {
       const nameParts = (acc.name || 'Acharya').trim().split(' ');
@@ -1433,23 +1509,6 @@ export async function verifyAdminAstrologer(req: Request, res: Response): Promis
       }
     } catch {}
 
-    // Also update in-memory accounts if present
-    for (const [key, val] of inMemoryAstrologerAccounts.entries()) {
-      if (
-        val._id === idStr ||
-        val.name === idStr ||
-        val.displayName === idStr ||
-        key === idStr ||
-        (val.email && val.email.toLowerCase() === String(idStr).toLowerCase())
-      ) {
-        val.status = updateStatus;
-        val.kycStatus = kycStatus;
-        val.isVerified = verifiedState;
-        val.isOnline = onlineState;
-        val.isBanned = isBanned;
-      }
-    }
-
     if (normalizedDecision === 'approved') {
       PushService.sendAstrologerApprovalNotification(String(idStr)).catch(() => null);
     } else if (normalizedDecision === 'rejected' || normalizedDecision === 'banned') {
@@ -1510,18 +1569,6 @@ export async function deleteAdminAstrologer(req: Request, res: Response): Promis
       });
     }
 
-    for (const [key, val] of inMemoryAstrologerAccounts.entries()) {
-      if (
-        val._id === idStr ||
-        val.name === idStr ||
-        val.phone === idStr ||
-        val.email === idStr ||
-        (targetObjectId && String(val._id) === String(targetObjectId))
-      ) {
-        inMemoryAstrologerAccounts.delete(key);
-      }
-    }
-
     sendSuccess(res, 200, 'Astrologer account permanently deleted');
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to delete astrologer');
@@ -1529,63 +1576,157 @@ export async function deleteAdminAstrologer(req: Request, res: Response): Promis
 }
 
 // ================= OVERVIEW METRICS =================
+function formatCompactRupees(amount: number): string {
+  return amount >= 100000
+    ? `₹${(amount / 100000).toFixed(2)}L`
+    : `₹${Math.round(amount).toLocaleString('en-IN')}`;
+}
+
 export async function getAdminOverviewMetrics(req: Request, res: Response): Promise<void> {
   try {
-    let bookingsCount = 0;
-    let astrologersCount = 0;
-    let pendingAstrologersCount = 0;
-    let pendingPanditsCount = 0;
-    let productsCount = 0;
-    let ordersCount = 0;
-    let usersCount = 0;
-    let totalRevenue = 0;
-    let consultationsCount = 0;
-
-    try {
-      bookingsCount = await PujaBooking.countDocuments();
-      astrologersCount = (await AstrologerAccount.countDocuments({ status: 'approved' })) || (await Astrologer.countDocuments());
-      pendingAstrologersCount = await AstrologerAccount.countDocuments({ status: { $in: ['submitted', 'pending', 'pending_verification'] } });
-      pendingPanditsCount = await Pandit.countDocuments({ allowedToReceiveBooking: false });
-      productsCount = await Product.countDocuments();
-      ordersCount = await Order.countDocuments();
-      usersCount = await UserProfile.countDocuments();
-      consultationsCount = await ConsultationSession.countDocuments();
-
-      // Aggregate revenue
-      const pujaBookings = await PujaBooking.find({}, 'totalAmount').lean();
-      const productOrders = await Order.find({}, 'totalAmount status').lean();
-      const unlockedAiSessions = await AiChatSession.countDocuments({ isUnlocked: true });
-      const billedConsultations = await ConsultationSession.find(
-        { totalBilled: { $gt: 0 } },
-        'totalBilled'
-      ).lean();
-
-      const pujaRev = pujaBookings.reduce((sum, b) => sum + (b.totalAmount || 0), 0);
-      const prodRev = productOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
-      const consultRev = billedConsultations.reduce((sum, c: any) => sum + (Number(c.totalBilled) || 0), 0);
-      const aiRev = unlockedAiSessions * 19;
-
-      totalRevenue = pujaRev + prodRev + consultRev + aiRev;
-
-      const shippedCount = productOrders.filter((o: any) => o.status === 'shipped').length;
-      const processingCount = productOrders.filter((o: any) => o.status === 'confirmed' || o.status === 'pending').length;
-      (req as any)._computedShipments = { total: shippedCount + processingCount, shippedCount, processingCount };
-    } catch {
-      bookingsCount = 0;
-      astrologersCount = 0;
-      pendingAstrologersCount = 0;
-      pendingPanditsCount = 0;
-      productsCount = 0;
-      ordersCount = 0;
-      usersCount = 0;
-      totalRevenue = 0;
+    if (mongoose.connection.readyState !== 1) {
+      sendError(res, 503, 'Database unavailable');
+      return;
     }
 
-    const shipmentsInfo = (req as any)._computedShipments || { total: 0, shippedCount: 0, processingCount: 0 };
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const last24hDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const dayNames = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+
+    const [
+      pujaBookings,
+      productOrders,
+      consultations,
+      astrologersCount,
+      pendingAstrologersCount,
+      pendingPanditsCount,
+      productsCount,
+      lowStockProductsCount,
+      usersCount,
+      abandonedCartsCount,
+      abandonedCartsLast24h,
+      activeCouponsCount,
+      pujaConfigs,
+      unlockedAiSessions,
+    ] = await Promise.all([
+      PujaBooking.find({}, 'totalAmount status createdAt').lean(),
+      Order.find({}, 'totalAmount fulfilmentStatus createdAt').lean(),
+      ConsultationSession.find({}, 'totalBilled status channel createdAt').lean(),
+      AstrologerAccount.countDocuments({ status: { $in: ['approved', 'active'] } }),
+      AstrologerAccount.countDocuments({ status: { $in: ['submitted', 'pending', 'pending_verification'] } }),
+      Pandit.countDocuments({ allowedToReceiveBooking: false }),
+      Product.countDocuments(),
+      Product.countDocuments({ stockCount: { $lte: 10 } }),
+      UserProfile.countDocuments(),
+      Cart.countDocuments({ convertedToOrder: false, itemCount: { $gt: 0 } }),
+      Cart.countDocuments({ convertedToOrder: false, itemCount: { $gt: 0 }, lastActiveAt: { $gte: last24hDate } }),
+      Coupon.countDocuments({ campaignActive: true }),
+      PujaConfig.find({}, 'slots').lean(),
+      AiChatSession.countDocuments({ isUnlocked: true }),
+    ]);
+
+    const bookingsCount = pujaBookings.length;
+    const ordersCount = productOrders.length;
+    const consultationsCount = consultations.length;
+
+    const pujaRev = pujaBookings.reduce((sum, b: any) => sum + (Number(b.totalAmount) || 0), 0);
+    const prodRev = productOrders.reduce((sum, o: any) => sum + (Number(o.totalAmount) || 0), 0);
+    const consultRev = consultations.reduce((sum, c: any) => sum + (Number(c.totalBilled) || 0), 0);
+    const aiRev = unlockedAiSessions * 19;
+    const totalRevenue = pujaRev + prodRev + consultRev + aiRev;
+
+    // 7-day trend aggregation (real DB data)
+    const dayBuckets: Array<{ dateKey: string; day: string; count: number; amount: number }> = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(startOfToday);
+      d.setDate(startOfToday.getDate() - i);
+      const dateKey = d.toISOString().slice(0, 10);
+      dayBuckets.push({ dateKey, day: dayNames[d.getDay()], count: 0, amount: 0 });
+    }
+    const bucketMap = new Map(dayBuckets.map((b) => [b.dateKey, b]));
+
+    const addToBucket = (createdAt: any, amt: number) => {
+      if (!createdAt) return;
+      const d = new Date(createdAt);
+      if (isNaN(d.getTime())) return;
+      const key = new Date(d.getFullYear(), d.getMonth(), d.getDate()).toISOString().slice(0, 10);
+      const bucket = bucketMap.get(key);
+      if (bucket) {
+        bucket.count += 1;
+        bucket.amount += amt;
+      }
+    };
+
+    for (const o of productOrders as any[]) addToBucket(o.createdAt, Number(o.totalAmount) || 0);
+    for (const b of pujaBookings as any[]) addToBucket(b.createdAt, Number(b.totalAmount) || 0);
+    for (const c of consultations as any[]) addToBucket(c.createdAt, Number(c.totalBilled) || 0);
+
+    const maxBucketCount = Math.max(1, ...dayBuckets.map((b) => b.count));
+    const maxBucketAmount = Math.max(1, ...dayBuckets.map((b) => b.amount));
+    const weeklyRevenueTotal = dayBuckets.reduce((acc, b) => acc + b.amount, 0);
+    const todayRevenueTotal = dayBuckets[dayBuckets.length - 1]?.amount || 0;
+
+    const dailyTrendBars = dayBuckets.map((b) => ({
+      day: b.day,
+      h1: Math.round((b.count / maxBucketCount) * 100),
+      h2: Math.round((b.amount / maxBucketAmount) * 100),
+      count: b.count,
+      amount: Math.round(b.amount),
+    }));
+
+    const shippedCount = (productOrders as any[]).filter(
+      (o) => o.fulfilmentStatus === 'Shipped' || o.fulfilmentStatus === 'Out for Delivery'
+    ).length;
+    const deliveredOrders = (productOrders as any[]).filter(
+      (o) => o.fulfilmentStatus === 'Delivered' || o.fulfilmentStatus === 'Completed'
+    ).length;
+    const unshippedOrders = ordersCount - deliveredOrders;
+
+    const completedPujas = (pujaBookings as any[]).filter((b) => b.status === 'completed').length;
+    const openPujas = bookingsCount - completedPujas;
+    const pendingPujas = (pujaBookings as any[]).filter((b) => b.status === 'pending').length;
+
+    const completedConsultations = (consultations as any[]).filter((c) => c.status === 'completed').length;
+    const activeConsultations = (consultations as any[]).filter(
+      (c) => c.status === 'active' || c.status === 'pending'
+    ).length;
+
+    const openPujaSlots = (pujaConfigs as any[]).reduce(
+      (sum, cfg) => sum + (Array.isArray(cfg.slots) ? cfg.slots.filter((s: any) => s.state === 'Open').length : 0),
+      0
+    );
+
+    const serviceActivities = [
+      {
+        service: 'Online puja',
+        completed: completedPujas,
+        open: openPujas,
+        attention: pendingPujas > 0 ? `${pendingPujas} pending` : 'All tracked',
+        pillClass: pendingPujas > 0 ? 'status-review' : 'status-ready',
+        tab: 'orders_bookings',
+        subView: 'workflow',
+      },
+      {
+        service: 'Product orders',
+        completed: deliveredOrders,
+        open: unshippedOrders,
+        attention: unshippedOrders > 0 ? `${unshippedOrders} unfulfilled` : 'All delivered',
+        pillClass: unshippedOrders > 0 ? 'status-review' : 'status-ready',
+        tab: 'orders_bookings',
+        subView: 'workflow',
+      },
+      {
+        service: 'Astrology sessions',
+        completed: completedConsultations,
+        open: activeConsultations,
+        attention: activeConsultations > 0 ? `${activeConsultations} active` : 'All settled',
+        pillClass: 'status-ready',
+        tab: 'consultations',
+      },
+    ];
+
     const dailyTransactions = bookingsCount + ordersCount + consultationsCount;
-    const formattedRevenue = totalRevenue >= 100000
-      ? `₹${(totalRevenue / 100000).toFixed(2)}L`
-      : `₹${totalRevenue.toLocaleString('en-IN')}`;
 
     const metrics = {
       totalBookings: bookingsCount,
@@ -1595,59 +1736,49 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
       physicalProducts: productsCount,
       dailyTransactions,
       totalRevenue,
-      grossPaymentsToday: formattedRevenue,
-      grossPaymentsDelta: 'Live platform revenue',
+      grossPaymentsToday: formatCompactRupees(totalRevenue),
+      grossPaymentsDelta: `${formatCompactRupees(todayRevenueTotal)} recorded today`,
       paidOrdersBookings: dailyTransactions,
       ordersBreakdown: `${ordersCount} orders • ${bookingsCount} pujas • ${consultationsCount} consultations`,
       kycReviewsAwaiting: pendingAstrologersCount + pendingPanditsCount,
       kycBreakdown: `${pendingAstrologersCount} astrologers • ${pendingPanditsCount} pandits`,
-      activeShipments: String(shipmentsInfo.total),
-      activeShipmentsBreakdown: `${shipmentsInfo.shippedCount} shipped • ${shipmentsInfo.processingCount} processing`,
-      weeklyRevenue: formattedRevenue,
-      weeklyGrowth: 'Live',
+      activeShipments: String(shippedCount + unshippedOrders),
+      activeShipmentsBreakdown: `${shippedCount} shipped • ${unshippedOrders} open orders`,
+      weeklyRevenue: formatCompactRupees(weeklyRevenueTotal),
+      weeklyGrowth: `${dayBuckets.reduce((s, b) => s + b.count, 0)} sessions/orders (7d)`,
       consultationsCount,
+      abandonedCartsCount,
+      abandonedCartsLast24h,
+      activeCouponsCount,
+      lowStockProductsCount,
+      openPujaSlots,
+      dailyTrendBars,
+      serviceActivities,
       systemHealth: 'Optimal',
     };
 
-    sendSuccess(res, 200, 'Admin overview metrics retrieved', metrics);
+    sendSuccess(res, 200, 'Admin overview metrics retrieved from database', metrics);
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to fetch overview metrics');
   }
 }
 
-/**
- * GET /api/v1/admin/transactions
- * Aggregates all Orders, Online Puja Bookings, Wallet Transactions, and billed Consultations
- * into a unified Daily Financial Transactions ledger.
- * For now, all payments are considered Successful.
- */
 export async function getDailyTransactions(req: Request, res: Response) {
   try {
-    const isConnected = mongoose.connection.readyState === 1;
-
-    let orders: any[] = [];
-    let pujas: any[] = [];
-    let walletTxns: any[] = [];
-    let consultations: any[] = [];
-
-    if (isConnected) {
-      const [dbOrders, dbPujas, dbWallet, dbConsultations] = await Promise.all([
-        Order.find().sort({ createdAt: -1 }).lean().catch(() => []),
-        PujaBooking.find().sort({ createdAt: -1 }).lean().catch(() => []),
-        WalletTransaction.find().sort({ createdAt: -1 }).lean().catch(() => []),
-        ConsultationSession.find({ totalBilled: { $gt: 0 } })
-          .sort({ createdAt: -1 })
-          .lean()
-          .catch(() => []),
-      ]);
-      orders = dbOrders.length > 0 ? dbOrders : Array.from(inMemoryOrders.values());
-      pujas = dbPujas.length > 0 ? dbPujas : Array.from(inMemoryPujaBookings.values());
-      walletTxns = dbWallet;
-      consultations = dbConsultations;
-    } else {
-      orders = Array.from(inMemoryOrders.values());
-      pujas = Array.from(inMemoryPujaBookings.values());
+    if (mongoose.connection.readyState !== 1) {
+      sendError(res, 503, 'Database unavailable');
+      return;
     }
+
+    const isConnected = true;
+    const [orders, pujas, walletTxns, consultations] = await Promise.all([
+      Order.find().sort({ createdAt: -1 }).lean(),
+      PujaBooking.find().sort({ createdAt: -1 }).lean(),
+      WalletTransaction.find().sort({ createdAt: -1 }).lean(),
+      ConsultationSession.find({ totalBilled: { $gt: 0 } })
+        .sort({ createdAt: -1 })
+        .lean(),
+    ]);
 
     const unified: any[] = [];
 

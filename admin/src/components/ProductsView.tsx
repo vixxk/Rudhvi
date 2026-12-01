@@ -10,41 +10,14 @@ export const ProductsView: React.FC = () => {
       try {
         setLoading(true);
         const res = await getProducts();
-        if (res?.data) {
+        if (res?.data && Array.isArray(res.data)) {
           setProducts(res.data);
+        } else {
+          setProducts([]);
         }
       } catch (err) {
-        console.warn('Products fallback:', err);
-        setProducts([
-          {
-            title: 'Siddha 5 Mukhi Rudraksha Mala',
-            subtitle: '108+1 certified beads for peace and focus',
-            category: 'Rudraksha',
-            price: 599,
-            originalPrice: 999,
-            discountPercentage: 40,
-            inStock: true,
-            stockCount: 85,
-            badge: 'Bestseller',
-            rating: 4.9,
-            reviewCount: 1420,
-            imageUrl: '',
-          },
-          {
-            title: 'Pure Brass Pooja Thali Set',
-            subtitle: 'Traditional 7-piece handcrafted brass thali',
-            category: 'Idols & Thalis',
-            price: 1299,
-            originalPrice: 1899,
-            discountPercentage: 32,
-            inStock: true,
-            stockCount: 40,
-            badge: 'Handcrafted',
-            rating: 4.8,
-            reviewCount: 860,
-            imageUrl: '',
-          },
-        ]);
+        console.warn('Products load error:', err);
+        setProducts([]);
       } finally {
         setLoading(false);
       }

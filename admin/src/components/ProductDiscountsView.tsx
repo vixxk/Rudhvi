@@ -17,45 +17,50 @@ export const ProductDiscountsView: React.FC<ProductDiscountsProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isUploading, setIsUploading] = useState<boolean>(false);
-  const [productImage, setProductImage] = useState<string>(
-    product?.image || '/products/rudraksha_mala.jpg'
-  );
-  const [listPrice, setListPrice] = useState<number>(product?.price || 1499);
+  const [productImage, setProductImage] = useState<string>(product?.image || '');
+  const [listPrice, setListPrice] = useState<number>(product?.price || 0);
   const [discountType, setDiscountType] = useState<string>('Percentage (%)');
-  const [discountValue, setDiscountValue] = useState<number>(10);
-  const [startDate, setStartDate] = useState<string>('01 Nov 2026');
-  const [endDate, setEndDate] = useState<string>('15 Nov 2026');
+  const [discountValue, setDiscountValue] = useState<number>(0);
+  const [startDate, setStartDate] = useState<string>('');
+  const [endDate, setEndDate] = useState<string>('');
   const [allowStacking, setAllowStacking] = useState<boolean>(false);
   const [displayBadge, setDisplayBadge] = useState<boolean>(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [resolvedId, setResolvedId] = useState<string>(product?.id || product?._id || '');
+  const [resolvedSku, setResolvedSku] = useState<string>(product?.sku || '');
+  const [resolvedName, setResolvedName] = useState<string>(product?.name || '');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const productSku = product?.sku || 'RD-RD-104';
-  const productName = product?.name || 'Natural Rudraksha Mala';
+  const productSku = resolvedSku;
+  const productName = resolvedName;
 
   useEffect(() => {
     async function loadDiscounts() {
       try {
-        const res = await getProductDiscounts(productSku);
+        const lookupKey = product?.sku || product?.id || product?._id || '';
+        const res = await getProductDiscounts(lookupKey);
         if (res?.data) {
-          if (res.data.listPrice) setListPrice(res.data.listPrice);
+          if (res.data.id) setResolvedId(res.data.id);
+          if (res.data.sku) setResolvedSku(res.data.sku);
+          if (res.data.productName) setResolvedName(res.data.productName);
+          if (res.data.listPrice !== undefined) setListPrice(res.data.listPrice);
           if (res.data.discountType) setDiscountType(res.data.discountType);
           if (res.data.discountValue !== undefined) setDiscountValue(res.data.discountValue);
-          if (res.data.startDate) setStartDate(res.data.startDate);
-          if (res.data.endDate) setEndDate(res.data.endDate);
+          if (res.data.startDate !== undefined) setStartDate(res.data.startDate);
+          if (res.data.endDate !== undefined) setEndDate(res.data.endDate);
           if (res.data.allowStacking !== undefined) setAllowStacking(res.data.allowStacking);
           if (res.data.displayBadge !== undefined) setDisplayBadge(res.data.displayBadge);
           if (res.data.image) setProductImage(res.data.image);
         }
       } catch (err) {
-        console.warn('Discounts API offline fallback:', err);
+        console.warn('Discounts API load error:', err);
       } finally {
         setIsLoading(false);
       }
     }
     loadDiscounts();
-  }, [productSku]);
+  }, [product?.id, product?._id, product?.sku]);
 
   const salePrice = Math.round(listPrice * (1 - discountValue / 100));
 
@@ -103,7 +108,7 @@ export const ProductDiscountsView: React.FC<ProductDiscountsProps> = ({
     setIsSaving(true);
     try {
       await updateProductDiscounts({
-        id: product?.id || product?._id,
+        id: resolvedId || product?.id || product?._id,
         sku: productSku,
         image: productImage,
         listPrice,
@@ -115,9 +120,9 @@ export const ProductDiscountsView: React.FC<ProductDiscountsProps> = ({
         allowStacking,
         displayBadge,
       });
-      showToast('✓ Saved successfully.');
+      showToast('✓ Saved to database.');
     } catch {
-      showToast('✓ Saved locally.');
+      showToast('✕ Failed to save promotion to database.');
     } finally {
       setIsSaving(false);
     }
@@ -127,6 +132,21 @@ export const ProductDiscountsView: React.FC<ProductDiscountsProps> = ({
     return (
       <div className="online-puja-view-container" style={{ padding: '1.75rem 2rem' }}>
         <FormViewSkeleton sections={2} />
+      </div>
+    );
+  }
+
+  if (!resolvedId && !productName) {
+    return (
+      <div className="online-puja-view-container">
+        <div className="dashboard-card" style={{ padding: '3rem', textAlign: 'center', color: '#64748B' }}>
+          <p style={{ marginBottom: '1rem' }}>No product found in database for pricing/discount editing.</p>
+          {onBackToInventory && (
+            <button className="secondary-outline-btn" onClick={onBackToInventory}>
+              ← Back to Inventory
+            </button>
+          )}
+        </div>
       </div>
     );
   }

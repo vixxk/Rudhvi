@@ -45,26 +45,18 @@ export const OnlinePujaView: React.FC<OnlinePujaViewProps> = ({
   const [addonPrice, setAddonPrice] = useState('99');
   const [addonActive, setAddonActive] = useState(true);
 
-  // Main config state initialized with empty slots (admin schedules live dates/times)
+  // Main config state initialized empty until loaded from MongoDB
   const [config, setConfig] = useState<IPujaConfig>({
-    pujaId: 'online-puja-default',
-    title: 'Puja Pricing, Slots & Add-ons',
-    subtitle: 'Step 2 of 2: Sell the correct devotee package and map available service capacity.',
-    priceTiers: [
-      { id: 'single', name: 'Single devotee', basePrice: 799, offerPrice: 699, enabled: true },
-      { id: 'couple', name: 'Couple devotees', basePrice: 1299, offerPrice: 1199, enabled: true },
-      { id: 'family', name: 'Family devotees', basePrice: 1999, offerPrice: 1799, enabled: true },
-    ],
+    pujaId: '',
+    title: '',
+    subtitle: '',
+    priceTiers: [],
     slots: [],
-    addOns: [
-      { id: 'addon-1', name: 'Premium prasad delivery', detail: 'Pure dry fruit and temple sindoor delivered to home', price: 299, active: true },
-      { id: 'addon-2', name: 'Video recording', detail: 'Personalized sankalp video clip delivered via WhatsApp', price: 199, active: true },
-      { id: 'addon-3', name: 'Additional sankalp name', detail: 'Per extra family member gotra chanting', price: 149, active: true },
-    ],
+    addOns: [],
     publishing: {
-      showInFeatured: true,
-      acceptBookings: true,
-      listingStatus: 'Ready to Publish',
+      showInFeatured: false,
+      acceptBookings: false,
+      listingStatus: 'Draft',
     },
   });
 
@@ -236,7 +228,7 @@ export const OnlinePujaView: React.FC<OnlinePujaViewProps> = ({
           });
         }
       } catch (err) {
-        console.warn('Backend offline or not reachable, using mock data:', err);
+        console.warn('Puja config load error:', err);
       } finally {
         if (isMounted) setLoading(false);
       }
@@ -256,7 +248,7 @@ export const OnlinePujaView: React.FC<OnlinePujaViewProps> = ({
       await updateAdminPujaConfig(updated);
       showToast('Changes saved to backend database.');
     } catch {
-      showToast('Saved locally (offline mode active).');
+      showToast('Failed to save changes to database.');
     } finally {
       setSaving(false);
     }

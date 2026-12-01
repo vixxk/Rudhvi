@@ -119,7 +119,7 @@ export const AdminRashifalCronView: React.FC = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
         <div>
           <h1 style={{ fontSize: '24px', fontWeight: '700', color: '#1E293B', margin: '0 0 6px 0' }}>
-            Daily Rashifal & Cron Job Management
+            Rashifal Management
           </h1>
           <p style={{ fontSize: '13.5px', color: '#64748B', margin: 0 }}>
             Automated midnight Vedic transit generation, horoscope caching, and zodiac prediction directory.

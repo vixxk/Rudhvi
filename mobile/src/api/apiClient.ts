@@ -749,6 +749,17 @@ export async function acceptCallApi(payload: {
   return res.json();
 }
 
+export async function connectCallApi(payload: {
+  sessionId: string;
+}): Promise<any> {
+  const res = await fetch(`${API_BASE_URL}/calls/connect`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
 export async function rejectCallApi(payload: {
   sessionId: string;
   reason?: string;

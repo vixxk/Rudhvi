@@ -1,5 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AdminTab } from './Sidebar';
+import {
+  getAdminOrdersOverview,
+  getProductInventory,
+  getAdminPujaCatalogue,
+  getAdminAstrologers,
+  getPanditsDirectory,
+} from '../api/client';
 
 export interface SearchItem {
   id: string;
@@ -12,13 +19,12 @@ export interface SearchItem {
   subView?: string;
 }
 
-const SEARCH_DATABASE: SearchItem[] = [
-  // SCREENS & WORKSPACES
+const STATIC_SCREEN_ITEMS: SearchItem[] = [
   {
     id: 'screen-overview',
     category: 'Screen',
     title: 'Operations Dashboard (Overview)',
-    subtitle: 'Screen 02 • Revenue trends, service activity & action queue',
+    subtitle: 'Revenue trends, service activity & action queue',
     icon: '📊',
     tab: 'overview',
   },
@@ -26,7 +32,7 @@ const SEARCH_DATABASE: SearchItem[] = [
     id: 'screen-puja-cat',
     category: 'Screen',
     title: 'Online Puja Catalogue',
-    subtitle: 'Screen 03 • Live offerings, devotee types & slot availability',
+    subtitle: 'Live offerings, devotee types & slot availability',
     icon: '🪔',
     tab: 'online_puja',
     subView: 'catalogue',
@@ -35,7 +41,7 @@ const SEARCH_DATABASE: SearchItem[] = [
     id: 'screen-puja-create',
     category: 'Screen',
     title: 'Create Online Puja — Details & Media',
-    subtitle: 'Screen 04 • Customer-facing content, cover image & gallery manager',
+    subtitle: 'Customer-facing content, cover image & gallery manager',
     icon: '📝',
     tab: 'online_puja',
     subView: 'details',
@@ -44,7 +50,7 @@ const SEARCH_DATABASE: SearchItem[] = [
     id: 'screen-puja-pricing',
     category: 'Screen',
     title: 'Puja Pricing, Slots & Add-ons',
-    subtitle: 'Screen 05 • Package pricing tiers, pandit slots & prasad add-ons',
+    subtitle: 'Package pricing tiers, pandit slots & prasad add-ons',
     icon: '⚙️',
     tab: 'online_puja',
     subView: 'pricing',
@@ -53,7 +59,7 @@ const SEARCH_DATABASE: SearchItem[] = [
     id: 'screen-puja-workflow',
     category: 'Screen',
     title: 'Puja Booking — Operational Workflow',
-    subtitle: 'Screen 06 • Booking #RPU-260842, sankalp, gateway verification',
+    subtitle: 'Sankalp details, gateway verification & fulfilment',
     icon: '📜',
     tab: 'orders_bookings',
     subView: 'workflow',
@@ -62,7 +68,7 @@ const SEARCH_DATABASE: SearchItem[] = [
     id: 'screen-products-inv',
     category: 'Screen',
     title: 'Physical Product Inventory',
-    subtitle: 'Screen 07 • Spiritual products catalogue, stock alerts & pricing',
+    subtitle: 'Spiritual products catalogue, stock alerts & pricing',
     icon: '📦',
     tab: 'products',
   },
@@ -70,7 +76,7 @@ const SEARCH_DATABASE: SearchItem[] = [
     id: 'screen-products-disc',
     category: 'Screen',
     title: 'Product Discounts & Sharing',
-    subtitle: 'Screen 09 • Promotional campaign dates, deep links & coupon stacking',
+    subtitle: 'Promotional discount rules & product pricing editor',
     icon: '🏷️',
     tab: 'products',
   },
@@ -78,7 +84,7 @@ const SEARCH_DATABASE: SearchItem[] = [
     id: 'screen-orders-unified',
     category: 'Screen',
     title: 'Orders & Bookings Overview',
-    subtitle: 'Screen 14 • 126 daily orders, ₹1.84L cashfree verified volume',
+    subtitle: 'All product orders and online puja bookings from database',
     icon: '📋',
     tab: 'orders_bookings',
     subView: 'overview',
@@ -87,7 +93,7 @@ const SEARCH_DATABASE: SearchItem[] = [
     id: 'screen-product-shipping',
     category: 'Screen',
     title: 'Product Order & Shipping Workflow',
-    subtitle: 'Screen 15 • Order #RPR-260841, packing slip, BlueDart courier dispatch',
+    subtitle: 'Packing status, courier partner & AWB dispatch tracking',
     icon: '🚚',
     tab: 'orders_bookings',
     subView: 'workflow',
@@ -96,7 +102,7 @@ const SEARCH_DATABASE: SearchItem[] = [
     id: 'screen-banners',
     category: 'Screen',
     title: 'Homepage Banners & Ribbon Manager',
-    subtitle: 'Screen 18 • Hero banners, crop/upload, placement map & live app simulation',
+    subtitle: 'Hero banners, crop/upload & placement manager',
     icon: '🖼️',
     tab: 'promotions',
     subView: 'banners',
@@ -105,7 +111,7 @@ const SEARCH_DATABASE: SearchItem[] = [
     id: 'screen-coupons',
     category: 'Screen',
     title: 'Homepage Sections, Offers & Coupons',
-    subtitle: 'Screen 19 • Reorder sections, RUDHVI10 coupon & server discount rules',
+    subtitle: 'Section toggles and active coupon rules',
     icon: '🎟️',
     tab: 'promotions',
     subView: 'sections_coupons',
@@ -114,15 +120,31 @@ const SEARCH_DATABASE: SearchItem[] = [
     id: 'screen-astrologers',
     category: 'Screen',
     title: 'Astrologers Management & KYC',
-    subtitle: 'Acharya applicants, calling rates, chat/call status & approvals',
+    subtitle: 'Acharya applicants, calling rates & approvals',
     icon: '🔮',
     tab: 'astrologers',
+  },
+  {
+    id: 'screen-calls',
+    category: 'Screen',
+    title: 'Call Consultations (Audio & Video)',
+    subtitle: 'Agora RTC audio & video call logs, durations, and billing',
+    icon: '📞',
+    tab: 'consultations',
+  },
+  {
+    id: 'screen-chats',
+    category: 'Screen',
+    title: 'Chat Consultations & Transcripts',
+    subtitle: 'Live chat sessions and full message conversation transcripts',
+    icon: '💬',
+    tab: 'chats',
   },
   {
     id: 'screen-transactions',
     category: 'Screen',
     title: 'Daily Financial Transactions',
-    subtitle: 'Escrow payouts, gateway reconciliations, and devotee receipt audits',
+    subtitle: 'Escrow payouts, gateway reconciliations & devotee receipts',
     icon: '💳',
     tab: 'transactions',
   },
@@ -130,188 +152,17 @@ const SEARCH_DATABASE: SearchItem[] = [
     id: 'screen-abandoned',
     category: 'Screen',
     title: 'Abandoned Cart Recovery',
-    subtitle: 'Devotees with incomplete bookings, automated WhatsApp triggers',
+    subtitle: 'Unconverted devotee carts & reminder triggers',
     icon: '🛒',
     tab: 'abandoned_carts',
   },
   {
     id: 'screen-users',
     category: 'Screen',
-    title: 'Devotees & User Management',
-    subtitle: 'Customer profiles, wallet balances, online activity, and status controls',
+    title: 'Devotees',
+    subtitle: 'Customer profiles, wallet balances, activity & status controls',
     icon: '👥',
     tab: 'users',
-  },
-
-  // ORDERS & BOOKINGS
-  {
-    id: 'order-1',
-    category: 'Order',
-    title: 'Booking #RPU-260842 (Special Blessings)',
-    subtitle: 'Devotee: Demo Customer • Couple package • ₹1,378 • Scheduled',
-    badge: 'Puja Paid',
-    icon: '🪔',
-    tab: 'orders_bookings',
-    subView: 'workflow',
-  },
-  {
-    id: 'order-2',
-    category: 'Order',
-    title: 'Order #RPR-260841 (Rudraksha Mala × 1)',
-    subtitle: 'Customer: Demo Customer B • ₹1,349 • Paid • Packing',
-    badge: 'Product Paid',
-    icon: '📿',
-    tab: 'orders_bookings',
-    subView: 'workflow',
-  },
-  {
-    id: 'order-3',
-    category: 'Order',
-    title: 'Order #RPR-260839 (Crystal Bracelet × 2)',
-    subtitle: 'Customer: Demo Customer C • ₹1,598 • Paid • Shipped',
-    badge: 'Shipped',
-    icon: '✨',
-    tab: 'orders_bookings',
-    subView: 'overview',
-  },
-  {
-    id: 'order-4',
-    category: 'Order',
-    title: 'Booking #RPU-260838 (Family Harmony)',
-    subtitle: 'Customer: Demo Customer D • ₹1,799 • Pending verification',
-    badge: 'Pending',
-    icon: '⏳',
-    tab: 'orders_bookings',
-    subView: 'overview',
-  },
-  {
-    id: 'order-5',
-    category: 'Order',
-    title: 'Order #RPR-260836 (Puja Samagri Kit)',
-    subtitle: 'Customer: Demo Customer E • ₹599 • Delivered',
-    badge: 'Fulfilled',
-    icon: '📦',
-    tab: 'orders_bookings',
-    subView: 'overview',
-  },
-
-  // PHYSICAL PRODUCTS
-  {
-    id: 'prod-1',
-    category: 'Product',
-    title: 'Natural Rudraksha Mala (SKU: RD-RD-104)',
-    subtitle: 'Price: ₹1,499 • Stock: 84 • 10% Discount active',
-    badge: 'In Stock',
-    icon: '📿',
-    tab: 'products',
-  },
-  {
-    id: 'prod-2',
-    category: 'Product',
-    title: 'Crystal Energy Bracelet (SKU: RD-BR-081)',
-    subtitle: 'Price: ₹799 • Stock: 12 • Bracelets category',
-    badge: 'Live',
-    icon: '✨',
-    tab: 'products',
-  },
-  {
-    id: 'prod-3',
-    category: 'Product',
-    title: 'Premium Sri Yantra (SKU: RD-YA-021)',
-    subtitle: 'Price: ₹2,499 • Stock: 5 (Low Stock alert) • 15% Discount',
-    badge: 'Low Stock',
-    icon: '☸️',
-    tab: 'products',
-  },
-  {
-    id: 'prod-4',
-    category: 'Product',
-    title: 'Amethyst Crystal (SKU: RD-CR-043)',
-    subtitle: 'Price: ₹1,799 • Stock: 32 • Crystals category',
-    badge: 'Live',
-    icon: '💎',
-    tab: 'products',
-  },
-  {
-    id: 'prod-5',
-    category: 'Product',
-    title: 'Complete Puja Samagri Kit (SKU: RD-PS-030)',
-    subtitle: 'Price: ₹599 • Stock: 0 • Needs Replenishment',
-    badge: 'Out of Stock',
-    icon: '📦',
-    tab: 'products',
-  },
-
-  // PUJA OFFERINGS
-  {
-    id: 'puja-1',
-    category: 'Puja',
-    title: 'Special Blessings Puja (PUJ-1042)',
-    subtitle: 'Starts: ₹799 • Next slot: 02 Nov 10:30 • 31 bookings',
-    badge: 'Published',
-    icon: '🪔',
-    tab: 'online_puja',
-    subView: 'catalogue',
-  },
-  {
-    id: 'puja-2',
-    category: 'Puja',
-    title: 'Navagraha Shanti Puja (PUJ-1021)',
-    subtitle: 'Starts: ₹1,299 • Next slot: 03 Nov 07:00 • 18 bookings',
-    badge: 'Featured',
-    icon: '🪐',
-    tab: 'online_puja',
-    subView: 'catalogue',
-  },
-  {
-    id: 'puja-3',
-    category: 'Puja',
-    title: 'Prosperity Sankalp Puja (PUJ-1037)',
-    subtitle: 'Starts: ₹999 • Next slot: 04 Nov 18:00 • 10 bookings',
-    badge: 'Scheduled',
-    icon: '🪙',
-    tab: 'online_puja',
-    subView: 'catalogue',
-  },
-  {
-    id: 'puja-4',
-    category: 'Puja',
-    title: 'Wellbeing Archana (PUJ-1018)',
-    subtitle: 'Starts: ₹699 • Awaiting completion • 0 bookings',
-    badge: 'Draft',
-    icon: '🌿',
-    tab: 'online_puja',
-    subView: 'catalogue',
-  },
-  {
-    id: 'puja-5',
-    category: 'Puja',
-    title: 'Family Harmony Puja (PUJ-1029)',
-    subtitle: 'Starts: ₹1,599 • Next slot: 05 Nov 08:15 • 27 bookings',
-    badge: 'Published',
-    icon: '🙏',
-    tab: 'online_puja',
-    subView: 'catalogue',
-  },
-
-  // ASTROLOGERS
-  {
-    id: 'astro-1',
-    category: 'Astrologer',
-    title: 'Acharya Somesh (Verified Astrologer)',
-    subtitle: '18 yrs exp • Hindi, Bengali, English • ₹20/min • 4.9 rating',
-    badge: 'Online',
-    icon: '🔮',
-    tab: 'astrologers',
-  },
-  {
-    id: 'astro-2',
-    category: 'Astrologer',
-    title: 'Jyotish Nandita (Love & Marriage Specialist)',
-    subtitle: '12 yrs exp • Matchmaking & Kundli Milan • ₹18/min',
-    badge: 'Verified',
-    icon: '🔮',
-    tab: 'astrologers',
   },
 ];
 
@@ -329,20 +180,120 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [liveDbItems, setLiveDbItems] = useState<SearchItem[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      setTimeout(() => inputRef.current?.focus(), 50);
-      setSelectedIndex(0);
-    } else {
+    if (!isOpen) {
       setQuery('');
+      return;
     }
+
+    setTimeout(() => inputRef.current?.focus(), 50);
+    setSelectedIndex(0);
+
+    let active = true;
+    async function loadLiveRecords() {
+      try {
+        const [ordersRes, invRes, pujaRes, astroRes, panditRes] = await Promise.all([
+          getAdminOrdersOverview().catch(() => null),
+          getProductInventory().catch(() => null),
+          getAdminPujaCatalogue().catch(() => null),
+          getAdminAstrologers().catch(() => null),
+          getPanditsDirectory().catch(() => null),
+        ]);
+        if (!active) return;
+
+        const dynamic: SearchItem[] = [];
+
+        if (Array.isArray(ordersRes?.data?.orders)) {
+          for (const o of ordersRes.data.orders.slice(0, 25)) {
+            dynamic.push({
+              id: `order-${o.id}`,
+              category: 'Order',
+              title: `${o.orderType}: ${o.id}`,
+              subtitle: `${o.customer} • ${o.itemService} • ${o.total} • ${o.fulfilment}`,
+              badge: o.fulfilment,
+              icon: o.workflowType === 'puja' ? '🪔' : '📦',
+              tab: 'orders_bookings',
+              subView: 'workflow',
+            });
+          }
+        }
+
+        if (Array.isArray(invRes?.data?.items)) {
+          for (const p of invRes.data.items.slice(0, 25)) {
+            dynamic.push({
+              id: `prod-${p.id}`,
+              category: 'Product',
+              title: `${p.name}${p.sku ? ` (SKU: ${p.sku})` : ''}`,
+              subtitle: `Price: ₹${p.price} • Stock: ${p.stock} • Discount: ${p.discount}`,
+              badge: p.status,
+              icon: '📿',
+              tab: 'products',
+            });
+          }
+        }
+
+        if (Array.isArray(pujaRes?.data?.pujas)) {
+          for (const puj of pujaRes.data.pujas.slice(0, 25)) {
+            dynamic.push({
+              id: `puja-${puj.id}`,
+              category: 'Puja',
+              title: `${puj.title} (${puj.id})`,
+              subtitle: `Starts: ₹${puj.startsFrom || 0} • ${puj.nextSlot || ''} • ${puj.bookings || 0} bookings`,
+              badge: puj.visibility,
+              icon: '🪔',
+              tab: 'online_puja',
+              subView: 'catalogue',
+            });
+          }
+        }
+
+        if (Array.isArray(astroRes?.data?.applicants)) {
+          for (const a of astroRes.data.applicants.slice(0, 25)) {
+            dynamic.push({
+              id: `astro-${a.rawId || a.id}`,
+              category: 'Astrologer',
+              title: `${a.displayName || a.name} (${a.id})`,
+              subtitle: `${a.specialisation || 'Astrologer'} • ${a.languages || ''} • Chat ₹${a.pricing?.chatRate ?? 0}/min`,
+              badge: a.applicationStatus,
+              icon: '🔮',
+              tab: 'astrologers',
+            });
+          }
+        }
+
+        if (Array.isArray(panditRes?.data?.pandits)) {
+          for (const pd of panditRes.data.pandits.slice(0, 25)) {
+            dynamic.push({
+              id: `pandit-${pd.rawId || pd.id}`,
+              category: 'Pandit',
+              title: `${pd.name} (${pd.id})`,
+              subtitle: `${pd.linkedTemples || ''} • ${pd.activeServices || ''}`,
+              badge: pd.kycStatus,
+              icon: '🙏',
+              tab: 'online_puja',
+            });
+          }
+        }
+
+        setLiveDbItems(dynamic);
+      } catch {
+        if (active) setLiveDbItems([]);
+      }
+    }
+
+    loadLiveRecords();
+    return () => {
+      active = false;
+    };
   }, [isOpen]);
 
   const categories = ['All', 'Screen', 'Order', 'Product', 'Puja', 'Pandit', 'Astrologer'];
+  const searchPool = [...STATIC_SCREEN_ITEMS, ...liveDbItems];
 
-  const filteredResults = SEARCH_DATABASE.filter((item) => {
+  const filteredResults = searchPool.filter((item) => {
     const matchesCat = selectedCategory === 'All' || item.category === selectedCategory;
     if (!matchesCat) return false;
     if (!query.trim()) return true;

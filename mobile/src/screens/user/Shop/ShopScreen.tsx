@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -96,6 +96,10 @@ export default function ShopScreen({
   const [selectedSort, setSelectedSort] = useState('rating');
   const [isSortModalOpen, setIsSortModalOpen] = useState(false);
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const cartItemsRef = useRef<CartItem[]>([]);
+  useEffect(() => {
+    cartItemsRef.current = cartItems;
+  }, [cartItems]);
   const [allDbProducts, setAllDbProducts] = useState<Product[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -127,20 +131,24 @@ export default function ShopScreen({
     message: '',
   });
 
-  const favouritesStorageKey = `@rudhvi_shop_favourites_${user?.userId || 'default_user'}`;
-  const addressesStorageKey = `@rudhvi_saved_addresses_${user?.userId || 'default_user'}`;
-  const selectedAddressStorageKey = `@rudhvi_selected_address_${user?.userId || 'default_user'}`;
-  const cartStorageKey = `@rudhvi_shop_cart_${user?.userId || 'default_user'}`;
+  const effectiveUserId = user?.userId || 'default_user';
+  const favouritesStorageKey = `@rudhvi_shop_favourites_${effectiveUserId}`;
+  const addressesStorageKey = `@rudhvi_saved_addresses_${effectiveUserId}`;
+  const selectedAddressStorageKey = `@rudhvi_selected_address_${effectiveUserId}`;
+  const cartStorageKey = `@rudhvi_shop_cart_${effectiveUserId}`;
 
   // Load cart from AsyncStorage and sync with backend on mount
   useEffect(() => {
     let isMounted = true;
     async function loadCartData() {
+      let hasLocalItems = false;
       try {
         const local = await AsyncStorage.getItem(cartStorageKey);
         if (local && isMounted) {
           const parsed = JSON.parse(local);
           if (Array.isArray(parsed) && parsed.length > 0) {
+            hasLocalItems = true;
+            cartItemsRef.current = parsed;
             setCartItems(parsed);
           }
         }
@@ -148,42 +156,49 @@ export default function ShopScreen({
         console.warn('Failed to load local cart:', e);
       }
 
-      // If user is authenticated, sync with server active cart
-      const uId = user?.userId;
-      if (uId) {
-        try {
-          const res = await fetchCartApi(uId);
-          if (isMounted && res?.data?.items && Array.isArray(res.data.items) && res.data.items.length > 0) {
-            const serverItems: CartItem[] = res.data.items.map((it: any) => ({
-              product: {
-                id: it.productId,
-                title: it.title,
-                price: it.price,
-                imageUrl: it.imageUrl || require('../../../../assets/shop/samagri.jpg'),
-                category: it.category || 'samagri',
-                inStock: true,
-                rating: 4.8,
-                reviewCount: 42,
-              } as any,
-              quantity: it.quantity || 1,
-            }));
-            setCartItems((prev) => (prev.length > 0 ? prev : serverItems));
+      // Sync with server unconverted cart for this user
+      try {
+        const res = await fetchCartApi(effectiveUserId);
+        if (!isMounted) return;
+        const serverList = res?.data?.items;
+        if (Array.isArray(serverList) && serverList.length > 0) {
+          const serverItems: CartItem[] = serverList.map((it: any) => ({
+            product: {
+              id: it.productId,
+              title: it.title,
+              price: Number(it.price) || 0,
+              imageUrl: resolveStoreImage(it.imageUrl, it.title, it.category),
+              category: it.category || 'samagri',
+              inStock: true,
+              rating: 4.8,
+              reviewCount: 42,
+            } as any,
+            quantity: Number(it.quantity) || 1,
+          }));
+          if (!hasLocalItems) {
+            cartItemsRef.current = serverItems;
+            setCartItems(serverItems);
+            AsyncStorage.setItem(cartStorageKey, JSON.stringify(serverItems)).catch(() => {});
           }
-        } catch {}
-      }
+        } else if (hasLocalItems && effectiveUserId !== 'default_user' && res?.success && res?.data && Array.isArray(res.data.items) && res.data.items.length === 0 && res.data.convertedToOrder) {
+          cartItemsRef.current = [];
+          setCartItems([]);
+          AsyncStorage.setItem(cartStorageKey, JSON.stringify([])).catch(() => {});
+        }
+      } catch {}
     }
 
     loadCartData();
     return () => {
       isMounted = false;
     };
-  }, [cartStorageKey, user?.userId]);
+  }, [cartStorageKey, effectiveUserId]);
 
   // Helper to persist cart locally and sync with backend
   const persistCart = (updatedCart: CartItem[]) => {
     AsyncStorage.setItem(cartStorageKey, JSON.stringify(updatedCart)).catch(() => {});
     const payload = {
-      userId: user?.userId || 'guest_user',
+      userId: effectiveUserId,
       customerName: user?.fullName || (user as any)?.name || selectedAddress?.fullName || 'Devotee Customer',
       customerPhone: user?.mobileNumber || selectedAddress?.phoneNumber || '',
       customerEmail: user?.email || '',
@@ -191,13 +206,19 @@ export default function ShopScreen({
       items: updatedCart.map((item) => ({
         productId: item.product.id || (item.product as any)._id || item.product.title,
         title: item.product.title,
-        price: item.product.price,
+        price: Number(item.product.price) || 0,
         quantity: item.quantity,
         imageUrl: typeof item.product.imageUrl === 'string' ? item.product.imageUrl : '',
         category: item.product.category || storeMode,
       })),
     };
     syncCartApi(payload).catch(() => {});
+  };
+
+  const commitCartUpdate = (next: CartItem[]) => {
+    cartItemsRef.current = next;
+    setCartItems(next);
+    persistCart(next);
   };
 
   useEffect(() => {
@@ -450,23 +471,21 @@ export default function ShopScreen({
 
   const handleAddToCart = (product: Product) => {
     const prodId = product.id || product._id || product.title;
-    setCartItems((prev) => {
-      const existingIdx = prev.findIndex(
-        (item) => (item.product.id || item.product._id || item.product.title) === prodId
-      );
-      let next: CartItem[];
-      if (existingIdx > -1) {
-        next = [...prev];
-        next[existingIdx] = {
-          ...next[existingIdx],
-          quantity: next[existingIdx].quantity + 1,
-        };
-      } else {
-        next = [...prev, { product, quantity: 1 }];
-      }
-      persistCart(next);
-      return next;
-    });
+    const prev = cartItemsRef.current;
+    const existingIdx = prev.findIndex(
+      (item) => (item.product.id || item.product._id || item.product.title) === prodId
+    );
+    let next: CartItem[];
+    if (existingIdx > -1) {
+      next = [...prev];
+      next[existingIdx] = {
+        ...next[existingIdx],
+        quantity: next[existingIdx].quantity + 1,
+      };
+    } else {
+      next = [...prev, { product, quantity: 1 }];
+    }
+    commitCartUpdate(next);
   };
 
   const handleIncrement = (product: Product) => {
@@ -475,32 +494,29 @@ export default function ShopScreen({
 
   const handleDecrement = (product: Product) => {
     const prodId = product.id || product._id || product.title;
-    const existing = cartItems.find(
+    const prev = cartItemsRef.current;
+    const existing = prev.find(
       (item) => (item.product.id || item.product._id || item.product.title) === prodId
     );
     if (existing && existing.quantity <= 1) {
       setRemoveTarget({ id: prodId, title: product.title });
       return;
     }
-    setCartItems((prev) => {
-      const existingIdx = prev.findIndex(
-        (item) => (item.product.id || item.product._id || item.product.title) === prodId
-      );
-      if (existingIdx > -1) {
-        const next = [...prev];
-        next[existingIdx] = {
-          ...next[existingIdx],
-          quantity: next[existingIdx].quantity - 1,
-        };
-        persistCart(next);
-        return next;
-      }
-      return prev;
-    });
+    const existingIdx = prev.findIndex(
+      (item) => (item.product.id || item.product._id || item.product.title) === prodId
+    );
+    if (existingIdx > -1) {
+      const next = [...prev];
+      next[existingIdx] = {
+        ...next[existingIdx],
+        quantity: next[existingIdx].quantity - 1,
+      };
+      commitCartUpdate(next);
+    }
   };
 
   const handleRemove = (productId: string) => {
-    const item = cartItems.find(
+    const item = cartItemsRef.current.find(
       (i) => (i.product.id || i.product._id || i.product.title) === productId
     );
     const title = item ? item.product.title : 'this item';
@@ -510,19 +526,15 @@ export default function ShopScreen({
   const confirmRemoveItem = () => {
     if (!removeTarget) return;
     const targetId = removeTarget.id;
-    setCartItems((prev) => {
-      const next = prev.filter(
-        (i) => (i.product.id || i.product._id || i.product.title) !== targetId
-      );
-      persistCart(next);
-      return next;
-    });
+    const next = cartItemsRef.current.filter(
+      (i) => (i.product.id || i.product._id || i.product.title) !== targetId
+    );
+    commitCartUpdate(next);
     setRemoveTarget(null);
   };
 
   const handleClearCart = () => {
-    setCartItems([]);
-    persistCart([]);
+    commitCartUpdate([]);
   };
 
   const handleCheckout = () => {
@@ -566,8 +578,8 @@ export default function ShopScreen({
     try {
       setIsPlacingOrder(true);
       const orderPayload = {
-        userId: user?.userId || 'default_user',
-        customerName: user?.fullName || 'Devotee Customer',
+        userId: effectiveUserId,
+        customerName: user?.fullName || (user as any)?.name || selectedAddress.fullName || 'Devotee Customer',
         customerPhone: selectedAddress.phoneNumber || user?.mobileNumber || '',
         customerEmail: user?.email || '',
         shippingAddress: {
@@ -592,6 +604,10 @@ export default function ShopScreen({
         totalAmount,
       };
       const res = await createOrderApi(orderPayload);
+      // Clear local cart immediately so converted items cannot be re-synced as abandoned
+      cartItemsRef.current = [];
+      setCartItems([]);
+      AsyncStorage.setItem(cartStorageKey, JSON.stringify([])).catch(() => {});
       try {
         const savedOrder = res?.data || {
           orderId: `ORD-${Date.now()}`,
@@ -599,7 +615,7 @@ export default function ShopScreen({
           status: 'confirmed',
           createdAt: new Date().toISOString(),
         };
-        const uId = user?.userId || 'default_user';
+        const uId = effectiveUserId;
         const key = `@rudhvi_orders_${uId}`;
         const existingStr = await AsyncStorage.getItem(key);
         const existingList = existingStr ? JSON.parse(existingStr) : [];
@@ -637,7 +653,9 @@ export default function ShopScreen({
 
   const handleCloseOrderSuccess = () => {
     setShowOrderSuccessModal(false);
-    handleClearCart();
+    cartItemsRef.current = [];
+    setCartItems([]);
+    AsyncStorage.setItem(cartStorageKey, JSON.stringify([])).catch(() => {});
     setCurrentView('store');
   };
 

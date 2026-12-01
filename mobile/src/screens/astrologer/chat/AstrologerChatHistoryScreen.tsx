@@ -8,7 +8,6 @@ import {
   StatusBar,
   TextInput,
   Image,
-  ActivityIndicator,
   Animated,
   Platform,
 } from 'react-native';
@@ -22,6 +21,7 @@ import { fetchAstrologerConsultationsApi } from '../../../api/apiClient';
 import { useSSE } from '../../../utils/useSSE';
 import SunLogo from '../../user/UserDashboard/components/SunLogo';
 import { formatLocalTime } from '../../../utils/timeUtils';
+import { AstrologerChatHistorySkeleton } from '../../user/common/Skeleton';
 
 export interface AstrologerChatHistoryScreenProps {
   onBackPress: () => void;
@@ -236,12 +236,7 @@ export const AstrologerChatHistoryScreen: React.FC<AstrologerChatHistoryScreenPr
 
       {/* Conversations List */}
       {isLoading ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={[styles.loadingText, { fontSize: scaleFont(13) }]}>
-            Loading devotee conversation history...
-          </Text>
-        </View>
+        <AstrologerChatHistorySkeleton />
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}

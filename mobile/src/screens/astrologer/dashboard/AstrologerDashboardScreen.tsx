@@ -43,6 +43,7 @@ import {
   fetchAstrologerApplicationStatusApi,
   fetchNotificationsApi,
 } from '../../../api/apiClient';
+import { getScheduleWindow, formatScheduledDisplay } from '../../../utils/timeUtils';
 import { isPortableImageUri } from '../../../utils/astrologerImageUtils';
 
 import { useSSE } from '../../../utils/useSSE';
@@ -520,36 +521,18 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
   };
 
 function getScheduledTimestampMs(item: any): number {
-  if (item?.scheduledDate) {
-    const [y, m, d] = String(item.scheduledDate).split('-').map(Number);
-    if (y && m && d) {
-      let hours = 0;
-      let mins = 0;
-      if (item.scheduledTimeSlot) {
-        const startPart = String(item.scheduledTimeSlot).split('-')[0].trim();
-        const match = startPart.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
-        if (match) {
-          hours = parseInt(match[1], 10);
-          mins = parseInt(match[2], 10);
-          const meridiem = match[3].toUpperCase();
-          if (meridiem === 'PM' && hours < 12) hours += 12;
-          if (meridiem === 'AM' && hours === 12) hours = 0;
-        }
-      }
-      return new Date(y, m - 1, d, hours, mins, 0, 0).getTime();
-    }
-  }
-  if (item?.scheduledFor) {
-    const t = new Date(item.scheduledFor).getTime();
-    if (!Number.isNaN(t)) return t;
-  }
+  const { startMs } = getScheduleWindow(item);
+  if (startMs > 0) return startMs;
   const fallback = new Date(item?.createdAt || 0).getTime();
   return Number.isNaN(fallback) ? 0 : fallback;
 }
 
 function sortAstrologerSessions(list: any[]): any[] {
+  const nowMs = Date.now();
   const isUpcoming = (s: any) =>
-    s?.status === 'scheduled' || s?.status === 'pending' || s?.status === 'active';
+    s?.status === 'pending' ||
+    s?.status === 'active' ||
+    (s?.status === 'scheduled' && getScheduleWindow(s, nowMs).state !== 'expired');
 
   return [...list].sort((a, b) => {
     const aUp = isUpcoming(a);
@@ -570,7 +553,7 @@ function sortAstrologerSessions(list: any[]): any[] {
       return new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime();
     }
 
-    // Past/completed sessions ordered by date (newest first)
+    // Past/completed/expired sessions ordered by date (newest first)
     const aTime = new Date(a?.endedAt || a?.updatedAt || a?.createdAt || 0).getTime();
     const bTime = new Date(b?.endedAt || b?.updatedAt || b?.createdAt || 0).getTime();
     return bTime - aTime;
@@ -677,12 +660,18 @@ function sortAstrologerSessions(list: any[]): any[] {
 
   const liveChatUnreadCount = Math.max(sseChatUnreadCount, sessionChatUnreadCount);
 
-  // Exclude live chats from Upcoming Consultation
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Exclude live chats from Upcoming Consultation, and skip expired scheduled slots
   const upcomingSession =
     sessions.find(
       (s: any) =>
-        (s.status === 'scheduled' || s.status === 'pending' || s.status === 'active') &&
-        s.channel !== 'chat'
+        (s.status === 'scheduled' && getScheduleWindow(s, nowTick).state !== 'expired') ||
+        ((s.status === 'pending' || s.status === 'active') && s.channel !== 'chat')
     ) || null;
 
   // Hardware Back button handling on mobile
@@ -736,14 +725,45 @@ function sortAstrologerSessions(list: any[]): any[] {
     });
   };
 
+  const handleJoinScheduledOrLiveSession = (sessionItem: any) => {
+    if (!sessionItem) return;
+
+    if (sessionItem.status === 'scheduled') {
+      const win = getScheduleWindow(sessionItem, nowTick);
+      if (win.state === 'expired') {
+        showDashboardPopup({
+          title: 'Consultation Time Expired',
+          badgeText: 'Time Expired',
+          message: `The scheduled consultation period (${win.formattedWindow}) has ended. Calling and chatting are no longer available for this slot.`,
+          type: 'info',
+        });
+        return;
+      }
+      if (win.state === 'upcoming') {
+        showDashboardPopup({
+          title: 'Scheduled Time Not Started',
+          badgeText: 'Upcoming Slot',
+          message: `This consultation is scheduled for ${win.formattedWindow}. You can join the call or chat only during the scheduled time period.`,
+          type: 'info',
+        });
+        return;
+      }
+    }
+
+    if ((sessionItem.channel === 'video' || sessionItem.channel === 'audio') && onJoinLiveCall) {
+      onJoinLiveCall(sessionItem);
+    } else if (sessionItem.channel === 'video' && onNavigateVideoCall) {
+      onNavigateVideoCall(sessionItem);
+    } else if (sessionItem.channel === 'audio' && onNavigateAudioCall) {
+      onNavigateAudioCall(sessionItem);
+    } else if (onNavigateConsultationChat) {
+      onNavigateConsultationChat(sessionItem.consultationId, sessionItem.userName);
+    }
+  };
+
   const handleActionClick = (actionName: string) => {
     if (actionName === 'Audio Call') {
-      const targetSess = sessions.find((s) => s.channel === 'audio' && (s.status === 'active' || s.status === 'pending')) || {
-        consultationId: 'CALL-88492',
-        userName: 'Priya Sharma',
-        channel: 'audio',
-        ratePerMin: Number(astrologerData?.pricing?.callRate) || 35,
-      };
+      const targetSess = sessions.find((s) => s.channel === 'audio' && (s.status === 'active' || s.status === 'pending'));
       if (onNavigateAudioCall) {
         onNavigateAudioCall(targetSess);
         return;
@@ -752,12 +772,7 @@ function sortAstrologerSessions(list: any[]): any[] {
       return;
     }
     if (actionName === 'Video Call') {
-      const targetSess = sessions.find((s) => s.channel === 'video' && (s.status === 'active' || s.status === 'pending')) || {
-        consultationId: 'VID-91042',
-        userName: 'Sunita Verma',
-        channel: 'video',
-        ratePerMin: Number(astrologerData?.pricing?.videoRate) || 50,
-      };
+      const targetSess = sessions.find((s) => s.channel === 'video' && (s.status === 'active' || s.status === 'pending'));
       if (onNavigateVideoCall) {
         onNavigateVideoCall(targetSess);
         return;
@@ -1640,29 +1655,43 @@ function sortAstrologerSessions(list: any[]): any[] {
                 </TouchableOpacity>
               </View>
 
-              {upcomingSession ? (
+              {upcomingSession ? (() => {
+                const isScheduled = upcomingSession.status === 'scheduled';
+                const win = isScheduled ? getScheduleWindow(upcomingSession, nowTick) : null;
+                const isWindowLive = !isScheduled || win?.state === 'active_window';
+                const modeLabel =
+                  upcomingSession?.channel === 'video'
+                    ? 'Video Call'
+                    : upcomingSession?.channel === 'chat'
+                    ? 'Chat'
+                    : 'Audio Call';
+                const dateTimeLabel =
+                  upcomingSession?.scheduledDate && upcomingSession?.scheduledTimeSlot
+                    ? formatScheduledDisplay(
+                        upcomingSession.scheduledDate,
+                        upcomingSession.scheduledTimeSlot,
+                        upcomingSession.scheduledFor
+                      )
+                    : upcomingSession?.time || 'Live Now';
+
+                return (
                 <TouchableOpacity
                   style={[
                     styles.consultationCard,
-                    { padding: scaleWidth(14), borderRadius: scaleWidth(10), marginBottom: scaleHeight(20) },
+                    {
+                      padding: scaleWidth(14),
+                      borderRadius: scaleWidth(12),
+                      marginBottom: scaleHeight(20),
+                      alignItems: 'flex-start',
+                    },
                   ]}
-                  onPress={() => {
-                    if ((upcomingSession.channel === 'video' || upcomingSession.channel === 'audio') && onJoinLiveCall) {
-                      onJoinLiveCall(upcomingSession);
-                    } else if (upcomingSession.channel === 'video' && onNavigateVideoCall) {
-                      onNavigateVideoCall(upcomingSession);
-                    } else if (upcomingSession.channel === 'audio' && onNavigateAudioCall) {
-                      onNavigateAudioCall(upcomingSession);
-                    } else if (onNavigateConsultationChat) {
-                      onNavigateConsultationChat(upcomingSession.consultationId, upcomingSession.userName);
-                    }
-                  }}
+                  onPress={() => handleJoinScheduledOrLiveSession(upcomingSession)}
                   activeOpacity={0.8}
                 >
                   <View
                     style={[
                       styles.consultationIconCircle,
-                      { width: scaleWidth(38), height: scaleWidth(38), borderRadius: scaleWidth(19) },
+                      { width: scaleWidth(42), height: scaleWidth(42), borderRadius: scaleWidth(21), marginTop: scaleHeight(2) },
                     ]}
                   >
                     <Ionicons
@@ -1673,28 +1702,79 @@ function sortAstrologerSessions(list: any[]): any[] {
                           ? 'chatbubbles'
                           : 'call'
                       }
-                      size={scaleFont(18)}
+                      size={scaleFont(19)}
                       color="#800000"
                     />
                   </View>
                   <View style={[styles.consultationDetails, { marginLeft: scaleWidth(12) }]}>
+                    {/* Top Row: Mode Tag + Schedule Status Pill */}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: scaleHeight(4) }}>
+                      <View
+                        style={{
+                          backgroundColor: '#FAF5ED',
+                          borderWidth: 1,
+                          borderColor: '#FDE68A',
+                          paddingHorizontal: scaleWidth(8),
+                          paddingVertical: scaleHeight(2),
+                          borderRadius: scaleWidth(6),
+                        }}
+                      >
+                        <Text style={{ fontSize: scaleFont(10.5), fontFamily: 'PlusJakartaSans_700Bold', color: '#800000' }}>
+                          {modeLabel}
+                        </Text>
+                      </View>
+                      <View
+                        style={{
+                          backgroundColor: isWindowLive ? '#F0FDF4' : '#EFF6FF',
+                          borderWidth: 1,
+                          borderColor: isWindowLive ? '#BBF7D0' : '#BFDBFE',
+                          paddingHorizontal: scaleWidth(8),
+                          paddingVertical: scaleHeight(2),
+                          borderRadius: scaleWidth(10),
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: scaleFont(10.5),
+                            fontFamily: 'PlusJakartaSans_700Bold',
+                            color: isWindowLive ? '#15803D' : '#1D4ED8',
+                          }}
+                        >
+                          {isScheduled ? (isWindowLive ? 'Live Slot' : 'Scheduled') : 'Live Now'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* Devotee Name */}
                     <Text style={[styles.consultationTimeMode, { fontSize: scaleFont(14.5) }]} numberOfLines={1} ellipsizeMode="tail">
-                      {upcomingSession?.scheduledDate && upcomingSession?.scheduledTimeSlot
-                        ? `${upcomingSession.scheduledDate} ${upcomingSession.scheduledTimeSlot}`
-                        : (upcomingSession?.time || 'Live Now')} • {upcomingSession?.channel === 'video' ? 'Video Call' : upcomingSession?.channel === 'chat' ? 'Live Chat' : 'Audio Call'}
-                    </Text>
-                    <Text style={[styles.consultationClient, { fontSize: scaleFont(12), marginTop: scaleHeight(2) }]} numberOfLines={1} ellipsizeMode="tail">
                       Consultation with {upcomingSession?.userName}
                     </Text>
+
+                    {/* Date & Time Row */}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: scaleHeight(4) }}>
+                      <Ionicons name="calendar-outline" size={scaleFont(13)} color="#800000" style={{ marginRight: scaleWidth(5) }} />
+                      <Text
+                        style={{
+                          fontSize: scaleFont(12.5),
+                          fontFamily: 'PlusJakartaSans_600SemiBold',
+                          color: '#334155',
+                          flexShrink: 1,
+                        }}
+                        numberOfLines={2}
+                      >
+                        {dateTimeLabel}
+                      </Text>
+                    </View>
+
                     {Boolean(upcomingSession?.topic && String(upcomingSession.topic).trim()) && (
-                      <Text style={{ fontSize: scaleFont(11.5), color: '#64748B', marginTop: scaleHeight(2) }} numberOfLines={1} ellipsizeMode="tail">
+                      <Text style={{ fontSize: scaleFont(11.5), color: '#64748B', marginTop: scaleHeight(3) }} numberOfLines={1} ellipsizeMode="tail">
                         Purpose: {String(upcomingSession.topic).trim()}
                       </Text>
                     )}
                   </View>
-                  <Ionicons name="chevron-forward" size={scaleFont(18)} color="#800000" />
                 </TouchableOpacity>
-              ) : (
+                );
+              })() : (
                 <TouchableOpacity
                   style={[
                     styles.consultationCard,
@@ -1851,12 +1931,52 @@ function sortAstrologerSessions(list: any[]): any[] {
                   sessions
                     .filter((item) => {
                       if (sessionFilter === 'upcoming') {
-                        return item.status === 'scheduled' || item.status === 'pending' || item.status === 'active';
+                        return (
+                          item.status === 'pending' ||
+                          item.status === 'active' ||
+                          (item.status === 'scheduled' && getScheduleWindow(item, nowTick).state !== 'expired')
+                        );
                       }
                       if (sessionFilter === 'completed') return item.status === 'completed';
                       return true;
                     })
-                    .map((item, idx) => (
+                    .map((item, idx) => {
+                      const schedWindow = item.status === 'scheduled' ? getScheduleWindow(item, nowTick) : null;
+                      const isSchedExpired = schedWindow?.state === 'expired';
+                      const isSchedUpcoming = schedWindow?.state === 'upcoming';
+                      const isSchedActive = schedWindow?.state === 'active_window';
+
+                      const badgeBg =
+                        item.status === 'completed' || isSchedActive
+                          ? '#F0FDF4'
+                          : isSchedExpired || item.status === 'cancelled' || item.status === 'rejected'
+                          ? '#FEE2E2'
+                          : item.status === 'pending'
+                          ? '#FEF3C7'
+                          : '#EFF6FF';
+                      const badgeBorder =
+                        item.status === 'completed' || isSchedActive
+                          ? '#BBF7D0'
+                          : isSchedExpired || item.status === 'cancelled' || item.status === 'rejected'
+                          ? '#FECACA'
+                          : item.status === 'pending'
+                          ? '#FCD34D'
+                          : '#BFDBFE';
+                      const badgeText =
+                        item.status === 'completed' || isSchedActive
+                          ? '#15803D'
+                          : isSchedExpired || item.status === 'cancelled' || item.status === 'rejected'
+                          ? '#DC2626'
+                          : item.status === 'pending'
+                          ? '#B45309'
+                          : '#1D4ED8';
+                      const statusLabel = isSchedExpired
+                        ? 'Time Expired'
+                        : isSchedActive
+                        ? 'Live Slot'
+                        : item.status || 'Active';
+
+                      return (
                       <View
                         key={item.consultationId || idx}
                         style={[
@@ -1929,20 +2049,20 @@ function sortAstrologerSessions(list: any[]): any[] {
                               style={[
                                 styles.sessionStatusBadge,
                                 {
-                                  backgroundColor: item.status === 'completed' ? '#F0FDF4' : item.status === 'pending' ? '#FEF3C7' : '#EFF6FF',
-                                  borderColor: item.status === 'completed' ? '#BBF7D0' : item.status === 'pending' ? '#FCD34D' : '#BFDBFE',
+                                  backgroundColor: badgeBg,
+                                  borderColor: badgeBorder,
                                 },
                               ]}
                             >
                               <Text
                                 style={{
                                   fontSize: scaleFont(11),
-                                  color: item.status === 'completed' ? '#15803D' : item.status === 'pending' ? '#B45309' : '#1D4ED8',
+                                  color: badgeText,
                                   fontWeight: '700',
                                   textTransform: 'capitalize',
                                 }}
                               >
-                                {item.status || 'Active'}
+                                {statusLabel}
                               </Text>
                             </View>
                           </View>
@@ -1974,7 +2094,7 @@ function sortAstrologerSessions(list: any[]): any[] {
                                       })
                                     : 'Ended')
                                 : (item.scheduledDate && item.scheduledTimeSlot
-                                    ? `${item.scheduledDate} ${item.scheduledTimeSlot}`
+                                    ? formatScheduledDisplay(item.scheduledDate, item.scheduledTimeSlot, item.scheduledFor)
                                     : item.time || 'Live')}
                             </Text>
                           </View>
@@ -2032,41 +2152,44 @@ function sortAstrologerSessions(list: any[]): any[] {
                                 <Text style={{ fontSize: scaleFont(12), fontWeight: '700', color: '#DC2626' }}>Decline</Text>
                               </TouchableOpacity>
                             </View>
-                          ) : item.status === 'completed' || item.status === 'cancelled' || item.status === 'rejected' ? (
+                          ) : item.status === 'completed' || item.status === 'cancelled' || item.status === 'rejected' || isSchedExpired ? (
                             <Text style={{ fontSize: scaleFont(12.5), fontWeight: '700', color: item.status === 'completed' ? '#15803D' : '#DC2626', flexShrink: 0, textTransform: 'capitalize' }}>
-                              {item.status === 'completed' ? `Completed (${item.totalMinutes ?? 0}m)` : item.status}
+                              {isSchedExpired
+                                ? 'Time Expired'
+                                : item.status === 'completed'
+                                ? `Completed (${item.totalMinutes ?? 0}m)`
+                                : item.status}
                             </Text>
                           ) : (
                             <TouchableOpacity
                               style={[
                                 styles.sessionActionBtn,
                                 {
-                                  backgroundColor: '#800000',
+                                  backgroundColor: isSchedUpcoming ? '#F1F5F9' : '#800000',
+                                  borderWidth: isSchedUpcoming ? 1 : 0,
+                                  borderColor: '#CBD5E1',
                                   paddingHorizontal: scaleWidth(12),
                                   paddingVertical: scaleHeight(6),
                                   borderRadius: scaleWidth(6),
                                 },
                               ]}
-                              onPress={() => {
-                                if ((item.channel === 'video' || item.channel === 'audio') && onJoinLiveCall) {
-                                  onJoinLiveCall(item);
-                                } else if (item.channel === 'video' && onNavigateVideoCall) {
-                                  onNavigateVideoCall(item);
-                                } else if (item.channel === 'audio' && onNavigateAudioCall) {
-                                  onNavigateAudioCall(item);
-                                } else if (onNavigateConsultationChat) {
-                                  onNavigateConsultationChat(item.consultationId, item.userName);
-                                }
-                              }}
+                              onPress={() => handleJoinScheduledOrLiveSession(item)}
                             >
-                              <Text style={{ fontSize: scaleFont(12), fontWeight: '700', color: '#FFFFFF' }}>
-                                {item.channel === 'video' ? 'Join Video →' : item.channel === 'audio' ? 'Join Call →' : 'Join Chat →'}
+                              <Text style={{ fontSize: scaleFont(12), fontWeight: '700', color: isSchedUpcoming ? '#64748B' : '#FFFFFF' }}>
+                                {isSchedUpcoming
+                                  ? 'Not Started'
+                                  : item.channel === 'video'
+                                  ? 'Join Video →'
+                                  : item.channel === 'audio'
+                                  ? 'Join Call →'
+                                  : 'Join Chat →'}
                               </Text>
                             </TouchableOpacity>
                           )}
                         </View>
                       </View>
-                    ))
+                      );
+                    })
                 )}
               </View>
             </>

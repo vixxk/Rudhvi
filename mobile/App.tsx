@@ -638,6 +638,7 @@ function AppContent(): React.JSX.Element {
           onNavigateRecharge={() => navigate('recharge')}
           onNavigatePuja={() => navigate('puja_booking', { initialStep: 'my_bookings' })}
           onNavigateShop={() => navigate('shop')}
+          onNavigateCart={() => navigate('shop', { initialView: 'cart' })}
           onNavigateOrders={() => navigate('shop', { initialView: 'my_orders' })}
           onNavigateAstrologers={() => navigate('verified_astrologers')}
           onNavigateRashifal={() => navigate('rashifal')}
@@ -794,15 +795,15 @@ function AppContent(): React.JSX.Element {
           onNavigateAudioCall={(session) => {
             navigate('astrologer_audio_call', {
               session,
-              sessionId: session?.consultationId || session?.id || 'CALL-88492',
-              devoteeName: session?.userName || session?.devoteeName || 'Priya Sharma',
+              sessionId: session?.consultationId || session?.id,
+              devoteeName: session?.userName || session?.devoteeName,
             });
           }}
           onNavigateVideoCall={(session) => {
             navigate('astrologer_video_call', {
               session,
-              sessionId: session?.consultationId || session?.id || 'VID-91042',
-              devoteeName: session?.userName || session?.devoteeName || 'Sunita Verma',
+              sessionId: session?.consultationId || session?.id,
+              devoteeName: session?.userName || session?.devoteeName,
             });
           }}
           onNavigateSupport={() => {
@@ -820,8 +821,8 @@ function AppContent(): React.JSX.Element {
       {screenName === 'astrologer_audio_call' && (
         <AstrologerAudioCallScreen
           onBackPress={() => goBack()}
-          sessionId={screenParams?.sessionId || screenParams?.session?.consultationId || 'CALL-88492'}
-          devoteeName={screenParams?.devoteeName || screenParams?.session?.userName || 'Priya Sharma'}
+          sessionId={screenParams?.sessionId || screenParams?.session?.consultationId}
+          devoteeName={screenParams?.devoteeName || screenParams?.session?.userName}
           ratePerMin={Number(screenParams?.session?.ratePerMin || astrologer?.pricing?.callRate) || 35}
           currentLanguage={selectedLanguage}
           astrologerData={astrologer || screenParams?.astrologerData}
@@ -831,8 +832,8 @@ function AppContent(): React.JSX.Element {
       {screenName === 'astrologer_video_call' && (
         <AstrologerVideoCallScreen
           onBackPress={() => goBack()}
-          sessionId={screenParams?.sessionId || screenParams?.session?.consultationId || 'VID-91042'}
-          devoteeName={screenParams?.devoteeName || screenParams?.session?.userName || 'Sunita Verma'}
+          sessionId={screenParams?.sessionId || screenParams?.session?.consultationId}
+          devoteeName={screenParams?.devoteeName || screenParams?.session?.userName}
           ratePerMin={Number(screenParams?.session?.ratePerMin || astrologer?.pricing?.videoRate) || 50}
           currentLanguage={selectedLanguage}
           astrologerData={astrologer || screenParams?.astrologerData}

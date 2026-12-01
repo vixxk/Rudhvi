@@ -17,10 +17,10 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [data, setData] = useState<any>({
     metrics: {
-      totalProducts: 12,
-      activeListings: 12,
+      totalProducts: 0,
+      activeListings: 0,
       lowStockSkus: 0,
-      discounted: 12,
+      discounted: 0,
     },
     items: [],
   });

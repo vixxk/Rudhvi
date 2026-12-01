@@ -123,6 +123,8 @@ export function configureForegroundNotificationHandler() {
 
         return {
           shouldShowAlert: !suppress,
+          shouldShowBanner: !suppress,
+          shouldShowList: !suppress,
           shouldPlaySound: !suppress,
           shouldSetBadge: !isCallPush && !isChatMsgForOpenScreen,
         };

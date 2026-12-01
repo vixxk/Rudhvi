@@ -873,6 +873,159 @@ export function AstrologerLandingSkeleton(): React.JSX.Element {
   );
 }
 
+/**
+ * Skeleton for Astrologer Audio & Video Call History Pages
+ */
+export function AstrologerCallHistorySkeleton(): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View>
+      {/* KPI Metrics Summary Strip */}
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginVertical: scaleHeight(12) }}>
+        {[0, 1, 2].map((idx) => (
+          <View
+            key={idx}
+            style={[
+              styles.cardSkeleton,
+              { flex: 1, padding: scaleWidth(10), borderRadius: scaleWidth(10), gap: scaleHeight(6) },
+            ]}
+          >
+            <Skeleton width="70%" height={scaleHeight(9)} borderRadius={3} />
+            <Skeleton width="50%" height={scaleHeight(18)} borderRadius={4} />
+            <Skeleton width="65%" height={scaleHeight(9)} borderRadius={3} />
+          </View>
+        ))}
+      </View>
+
+      {/* Search Bar Skeleton */}
+      <Skeleton
+        width="100%"
+        height={scaleHeight(40)}
+        borderRadius={scaleWidth(8)}
+        style={{ marginBottom: scaleHeight(12) }}
+      />
+
+      {/* Filter Pills */}
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: scaleHeight(14) }}>
+        {[72, 106, 88].map((w, idx) => (
+          <Skeleton key={idx} width={scaleWidth(w)} height={scaleHeight(30)} borderRadius={20} />
+        ))}
+      </View>
+
+      {/* Call Session Cards */}
+      {[0, 1, 2, 3].map((idx) => (
+        <View
+          key={idx}
+          style={[
+            styles.cardSkeleton,
+            { padding: scaleWidth(14), borderRadius: scaleWidth(10), marginBottom: scaleHeight(10) },
+          ]}
+        >
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+              <Skeleton width={scaleWidth(38)} height={scaleWidth(38)} circle />
+              <View style={{ marginLeft: scaleWidth(10), flex: 1, gap: scaleHeight(5) }}>
+                <Skeleton width="52%" height={scaleHeight(14)} borderRadius={4} />
+                <Skeleton width="72%" height={scaleHeight(11)} borderRadius={4} />
+              </View>
+            </View>
+            <Skeleton width={scaleWidth(64)} height={scaleHeight(22)} borderRadius={6} />
+          </View>
+
+          <View
+            style={{
+              height: 1,
+              backgroundColor: '#F1F5F9',
+              marginVertical: scaleHeight(10),
+            }}
+          />
+
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            {[0, 1, 2].map((col) => (
+              <View key={col} style={{ flex: 1, gap: scaleHeight(4) }}>
+                <Skeleton width="55%" height={scaleHeight(9)} borderRadius={3} />
+                <Skeleton width="70%" height={scaleHeight(12)} borderRadius={4} />
+              </View>
+            ))}
+            <Skeleton width={scaleWidth(66)} height={scaleHeight(26)} borderRadius={6} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Skeleton for Astrologer Chat History Screen
+ */
+export function AstrologerChatHistorySkeleton(): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View style={{ paddingHorizontal: scaleWidth(16), paddingTop: scaleHeight(10), gap: scaleHeight(10) }}>
+      {[0, 1, 2, 3, 4].map((idx) => (
+        <View
+          key={idx}
+          style={[
+            styles.cardSkeleton,
+            {
+              padding: scaleWidth(14),
+              borderRadius: scaleWidth(14),
+              flexDirection: 'row',
+              alignItems: 'center',
+            },
+          ]}
+        >
+          <Skeleton width={scaleWidth(48)} height={scaleWidth(48)} circle />
+          <View style={{ flex: 1, marginLeft: scaleWidth(12), gap: scaleHeight(6) }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Skeleton width="46%" height={scaleHeight(14)} borderRadius={4} />
+              <Skeleton width="18%" height={scaleHeight(11)} borderRadius={4} />
+            </View>
+            <Skeleton width="82%" height={scaleHeight(12)} borderRadius={4} />
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 }}>
+              <Skeleton width="32%" height={scaleHeight(10)} borderRadius={4} />
+              <Skeleton width={scaleWidth(52)} height={scaleHeight(16)} borderRadius={8} />
+            </View>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Compact Skeleton for Devotee Vedic Profile Details inside Call Modals
+ */
+export function DevoteeVedicDetailsSkeleton(): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View
+      style={[
+        styles.cardSkeleton,
+        {
+          padding: scaleWidth(12),
+          borderRadius: scaleWidth(10),
+          gap: scaleHeight(10),
+          marginBottom: scaleHeight(14),
+        },
+      ]}
+    >
+      {[0, 1, 2, 3, 4].map((idx) => (
+        <View
+          key={idx}
+          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+        >
+          <Skeleton width="38%" height={scaleHeight(12)} borderRadius={4} />
+          <Skeleton width="44%" height={scaleHeight(12)} borderRadius={4} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   skeletonBase: {
     backgroundColor: '#E8E2D9',

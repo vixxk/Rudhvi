@@ -46,10 +46,15 @@ export interface ConsultationMetrics {
   totalBilled: number;
 }
 
-export const ConsultationsView: React.FC = () => {
+export interface ConsultationsViewProps {
+  viewMode?: 'calls' | 'chats';
+}
+
+export const ConsultationsView: React.FC<ConsultationsViewProps> = ({ viewMode = 'calls' }) => {
+  const isChatMode = viewMode === 'chats';
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [consultations, setConsultations] = useState<ConsultationItem[]>([]);
-  const [metrics, setMetrics] = useState<ConsultationMetrics>({
+  const [, setMetrics] = useState<ConsultationMetrics>({
     totalConsultations: 0,
     activeSessions: 0,
     totalChats: 0,
@@ -59,20 +64,23 @@ export const ConsultationsView: React.FC = () => {
     totalBilled: 0,
   });
 
-  const [activeTab, setActiveTab] = useState<'all' | 'chat' | 'audio' | 'video' | 'active' | 'scheduled'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'audio' | 'video' | 'active' | 'scheduled' | 'completed'>('all');
   const [dateFilter, setDateFilter] = useState<'all' | 'today' | '7days' | 'month'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedConsultation, setSelectedConsultation] = useState<ConsultationItem | null>(null);
   const [loadingDetail, setLoadingDetail] = useState<boolean>(false);
 
   useEffect(() => {
+    setActiveTab('all');
+    setSearchQuery('');
+    setSelectedConsultation(null);
     fetchConsultations();
-  }, []);
+  }, [viewMode]);
 
   const fetchConsultations = async () => {
     setIsLoading(true);
     try {
-      const res = await getAdminConsultations();
+      const res = await getAdminConsultations(isChatMode ? { channel: 'chat' } : undefined);
       if (res && res.success && res.data) {
         const sorted = (res.data.consultations || []).sort(
           (a: any, b: any) =>
@@ -106,12 +114,24 @@ export const ConsultationsView: React.FC = () => {
     }
   };
 
-  const filteredItems = consultations.filter((it) => {
-    if (activeTab === 'chat' && it.channel !== 'chat') return false;
+  const scopedConsultations = consultations.filter((it) =>
+    isChatMode ? it.channel === 'chat' : it.channel === 'audio' || it.channel === 'video'
+  );
+
+  const activeCount = scopedConsultations.filter((c) => c.status === 'active').length;
+  const scheduledCount = scopedConsultations.filter((c) => c.status === 'scheduled').length;
+  const completedCount = scopedConsultations.filter((c) => c.status === 'completed').length;
+  const audioCount = scopedConsultations.filter((c) => c.channel === 'audio').length;
+  const videoCount = scopedConsultations.filter((c) => c.channel === 'video').length;
+  const scopedMinutes = scopedConsultations.reduce((acc, c) => acc + (Number(c.totalMinutes) || 0), 0);
+  const scopedBilled = scopedConsultations.reduce((acc, c) => acc + (Number(c.totalBilled) || 0), 0);
+
+  const filteredItems = scopedConsultations.filter((it) => {
     if (activeTab === 'audio' && it.channel !== 'audio') return false;
     if (activeTab === 'video' && it.channel !== 'video') return false;
     if (activeTab === 'active' && it.status !== 'active') return false;
     if (activeTab === 'scheduled' && it.status !== 'scheduled') return false;
+    if (activeTab === 'completed' && it.status !== 'completed') return false;
 
     // Date range filter
     if (dateFilter !== 'all') {
@@ -316,19 +336,38 @@ export const ConsultationsView: React.FC = () => {
           <Skeleton width="85%" height="0.9rem" />
         </div>
         <MetricsCardsSkeleton count={4} />
-        <TableSkeleton rows={6} columns={7} />
+        <TableSkeleton rows={6} columns={5} />
       </div>
     );
   }
+
+  const filterTabs = isChatMode
+    ? [
+        { key: 'all', label: 'All Chats', count: scopedConsultations.length },
+        { key: 'active', label: '🟢 Active Now', count: activeCount },
+        { key: 'scheduled', label: '📅 Scheduled', count: scheduledCount },
+        { key: 'completed', label: '✓ Completed', count: completedCount },
+      ]
+    : [
+        { key: 'all', label: 'All Calls', count: scopedConsultations.length },
+        { key: 'audio', label: '📞 Audio Calls', count: audioCount },
+        { key: 'video', label: '📹 Video Calls', count: videoCount },
+        { key: 'active', label: '🟢 Active Now', count: activeCount },
+        { key: 'scheduled', label: '📅 Scheduled', count: scheduledCount },
+      ];
 
   return (
     <div className="online-puja-view-container">
       {/* Title & Actions */}
       <div className="view-title-header">
         <div>
-          <h1 className="view-main-title">Consultations, Calls & Chat Transcripts</h1>
+          <h1 className="view-main-title">
+            {isChatMode ? 'Chat Consultations & Transcripts' : 'Call Consultations (Audio & Video)'}
+          </h1>
           <p className="view-main-subtitle">
-            Audit devotee consultations, inspect live audio/video call metrics, and read full chat conversations.
+            {isChatMode
+              ? 'Audit devotee chat sessions, inspect live messaging activity, and read full conversation transcripts.'
+              : 'Audit devotee audio and video consultations, inspect Agora RTC call durations, and review billing metrics.'}
           </p>
         </div>
 
@@ -336,7 +375,7 @@ export const ConsultationsView: React.FC = () => {
           <button
             className="secondary-outline-btn"
             onClick={fetchConsultations}
-            title="Refresh consultations"
+            title={isChatMode ? 'Refresh chat consultations' : 'Refresh call consultations'}
           >
             <span>🔄 Refresh Data</span>
           </button>
@@ -356,13 +395,13 @@ export const ConsultationsView: React.FC = () => {
           onClick={() => setActiveTab('all')}
         >
           <div className="metric-num" style={{ color: '#C2410C' }}>
-            {metrics.totalConsultations}
+            {scopedConsultations.length}
           </div>
           <div className="font-semibold text-dark" style={{ fontSize: '0.88rem' }}>
-            Total sessions
+            {isChatMode ? 'Total chats' : 'Total calls'}
           </div>
           <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '3px' }}>
-            {metrics.activeSessions} active now
+            {activeCount} active now
           </div>
         </div>
 
@@ -371,19 +410,19 @@ export const ConsultationsView: React.FC = () => {
           style={{
             cursor: 'pointer',
             transition: 'all 0.2s ease',
-            border: activeTab === 'chat' ? '1.5px solid #EA580C' : '1px solid #E2E8F0',
-            backgroundColor: activeTab === 'chat' ? '#FFFBF7' : '#FFFFFF',
+            border: activeTab === (isChatMode ? 'active' : 'audio') ? '1.5px solid #EA580C' : '1px solid #E2E8F0',
+            backgroundColor: activeTab === (isChatMode ? 'active' : 'audio') ? '#FFFBF7' : '#FFFFFF',
           }}
-          onClick={() => setActiveTab('chat')}
+          onClick={() => setActiveTab(isChatMode ? 'active' : 'audio')}
         >
           <div className="metric-num">
-            {metrics.totalChats}
+            {isChatMode ? activeCount : audioCount}
           </div>
           <div className="font-semibold text-dark" style={{ fontSize: '0.88rem' }}>
-            Chat sessions
+            {isChatMode ? 'Active chats' : 'Audio calls'}
           </div>
           <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '3px' }}>
-            Full message transcripts
+            {isChatMode ? 'Live messaging sessions' : 'Agora RTC voice consultations'}
           </div>
         </div>
 
@@ -392,40 +431,31 @@ export const ConsultationsView: React.FC = () => {
           style={{
             cursor: 'pointer',
             transition: 'all 0.2s ease',
-            border: activeTab === 'audio' ? '1.5px solid #EA580C' : '1px solid #E2E8F0',
-            backgroundColor: activeTab === 'audio' ? '#FFFBF7' : '#FFFFFF',
+            border: activeTab === (isChatMode ? 'completed' : 'video') ? '1.5px solid #EA580C' : '1px solid #E2E8F0',
+            backgroundColor: activeTab === (isChatMode ? 'completed' : 'video') ? '#FFFBF7' : '#FFFFFF',
           }}
-          onClick={() => setActiveTab('audio')}
+          onClick={() => setActiveTab(isChatMode ? 'completed' : 'video')}
         >
           <div className="metric-num">
-            {metrics.totalAudioCalls}
+            {isChatMode ? completedCount : videoCount}
           </div>
           <div className="font-semibold text-dark" style={{ fontSize: '0.88rem' }}>
-            Audio calls
+            {isChatMode ? 'Completed chats' : 'Video calls'}
           </div>
           <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '3px' }}>
-            Agora RTC voice consultations
+            {isChatMode ? 'Full message transcripts' : 'Agora RTC video consultations'}
           </div>
         </div>
 
-        <div
-          className="dashboard-card metric-box"
-          style={{
-            cursor: 'pointer',
-            transition: 'all 0.2s ease',
-            border: activeTab === 'video' ? '1.5px solid #EA580C' : '1px solid #E2E8F0',
-            backgroundColor: activeTab === 'video' ? '#FFFBF7' : '#FFFFFF',
-          }}
-          onClick={() => setActiveTab('video')}
-        >
+        <div className="dashboard-card metric-box" style={{ border: '1px solid #E2E8F0' }}>
           <div className="metric-num">
-            ₹{metrics.totalBilled.toLocaleString('en-IN')}
+            ₹{scopedBilled.toLocaleString('en-IN')}
           </div>
           <div className="font-semibold text-dark" style={{ fontSize: '0.88rem' }}>
-            Video calls & revenue
+            {isChatMode ? 'Chat revenue' : 'Call revenue'}
           </div>
           <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '3px' }}>
-            {metrics.totalMinutes} total minutes billed
+            {scopedMinutes} total minutes billed
           </div>
         </div>
       </div>
@@ -462,7 +492,7 @@ export const ConsultationsView: React.FC = () => {
             <input
               type="text"
               className="admin-text-input"
-              placeholder="Search devotee, astrologer, topic or ID..."
+              placeholder={isChatMode ? 'Search devotee, astrologer, message or ID...' : 'Search devotee, astrologer or call ID...'}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{ paddingLeft: '34px', height: '38px', fontSize: '0.84rem' }}
@@ -471,14 +501,7 @@ export const ConsultationsView: React.FC = () => {
 
           {/* Filter Pills & Date Range Filters */}
           <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            {[
-              { key: 'all', label: 'All Sessions', count: consultations.length },
-              { key: 'chat', label: '💬 Chats', count: consultations.filter((c) => c.channel === 'chat').length },
-              { key: 'audio', label: '📞 Audio Calls', count: consultations.filter((c) => c.channel === 'audio').length },
-              { key: 'video', label: '📹 Video Calls', count: consultations.filter((c) => c.channel === 'video').length },
-              { key: 'active', label: '🟢 Active Now', count: consultations.filter((c) => c.status === 'active').length },
-              { key: 'scheduled', label: '📅 Scheduled', count: consultations.filter((c) => c.status === 'scheduled').length },
-            ].map((tab) => {
+            {filterTabs.map((tab) => {
               const isSelected = activeTab === tab.key;
               return (
                 <button
@@ -536,16 +559,14 @@ export const ConsultationsView: React.FC = () => {
                 <th>DEVOTEE</th>
                 <th>ASTROLOGER</th>
                 <th>DURATION & BILLING (CREDITS)</th>
-                <th>TOPIC / QUERY</th>
                 <th>STATUS</th>
-                <th style={{ textAlign: 'right' }}>ACTION</th>
               </tr>
             </thead>
             <tbody>
               {filteredItems.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748B' }}>
-                    No consultations match the selected criteria.
+                  <td colSpan={5} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748B' }}>
+                    {isChatMode ? 'No chat sessions match the selected criteria.' : 'No call sessions match the selected criteria.'}
                   </td>
                 </tr>
               ) : (
@@ -554,7 +575,7 @@ export const ConsultationsView: React.FC = () => {
                     key={item.consultationId}
                     style={{ cursor: 'pointer' }}
                     onClick={() => openTranscriptModal(item)}
-                    title={`Click to inspect ${item.channel} consultation logs & telemetry`}
+                    title={isChatMode ? 'Click to read full chat transcript' : `Click to inspect ${item.channel} call logs & telemetry`}
                   >
                     {/* Channel & ID */}
                     <td>
@@ -565,6 +586,7 @@ export const ConsultationsView: React.FC = () => {
                         </div>
                         <div style={{ fontSize: '0.72rem', color: '#94A3B8' }}>
                           {formatDateTime(item.startedAt || item.createdAt)}
+                          {isChatMode ? ` • ${item.messages?.length || 0} msgs` : ''}
                         </div>
                       </div>
                     </td>
@@ -637,52 +659,8 @@ export const ConsultationsView: React.FC = () => {
                       </div>
                     </td>
 
-                    {/* Topic */}
-                    <td>
-                      <div
-                        style={{
-                          maxWidth: '220px',
-                          fontSize: '0.8rem',
-                          color: '#334155',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                        title={item.topic || 'General Kundli Consultation'}
-                      >
-                        {item.topic || 'General Kundli Consultation'}
-                      </div>
-                      <div style={{ fontSize: '0.72rem', color: '#94A3B8' }}>
-                        {item.messages?.length || 0} interaction entries
-                      </div>
-                    </td>
-
                     {/* Status */}
                     <td>{getStatusBadge(item.status)}</td>
-
-                    {/* Action */}
-                    <td style={{ textAlign: 'right' }}>
-                      <button
-                        type="button"
-                        className="secondary-outline-btn"
-                        style={{
-                          fontSize: '0.75rem',
-                          padding: '0.35rem 0.75rem',
-                          borderRadius: '6px',
-                          cursor: 'pointer',
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openTranscriptModal(item);
-                        }}
-                      >
-                        {item.channel === 'chat'
-                          ? 'Inspect Chat 💬'
-                          : item.channel === 'video'
-                          ? 'Call Details 📹'
-                          : 'Call Details 📞'}
-                      </button>
-                    </td>
                   </tr>
                 ))
               )}
@@ -950,7 +928,9 @@ export const ConsultationsView: React.FC = () => {
                 })
               ) : (
                 <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#94A3B8' }}>
-                  No written chat messages recorded for this session.
+                  {isChatMode
+                    ? 'No written chat messages recorded for this session.'
+                    : 'No call event notes recorded for this session.'}
                 </div>
               )}
             </div>
@@ -967,14 +947,16 @@ export const ConsultationsView: React.FC = () => {
               }}
             >
               <div style={{ fontSize: '0.74rem', color: '#64748B' }}>
-                Encrypted end-to-end conversation stored for compliance & Vedic audit guidelines.
+                {isChatMode
+                  ? 'Encrypted end-to-end conversation stored for compliance & audit guidelines.'
+                  : 'Verified Agora RTC call telemetry & billing record for compliance audit.'}
               </div>
               <button
                 type="button"
                 className="secondary-outline-btn"
                 onClick={() => setSelectedConsultation(null)}
               >
-                Close Transcript
+                {isChatMode ? 'Close Transcript' : 'Close Details'}
               </button>
             </div>
           </div>

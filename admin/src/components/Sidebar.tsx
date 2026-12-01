@@ -10,6 +10,7 @@ export type AdminTab =
   | 'users'
   | 'astrologers'
   | 'consultations'
+  | 'chats'
   | 'rashifal_cron'
   | 'kundlis'
   | 'orders_bookings'
@@ -101,6 +102,12 @@ const renderNavIcon = (id: AdminTab) => {
     case 'consultations':
       return (
         <svg {...commonProps}>
+          <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" />
+        </svg>
+      );
+    case 'chats':
+      return (
+        <svg {...commonProps}>
           <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
           <path d="M8 10h.01M12 10h.01M16 10h.01" />
         </svg>
@@ -177,10 +184,11 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'online_puja', label: 'Online Puja', icon: renderNavIcon('online_puja'), path: '/online-puja' },
   { id: 'puja_samagri', label: 'Puja Samagri', icon: renderNavIcon('puja_samagri'), path: '/puja-samagri' },
   { id: 'spiritual_store', label: 'Spiritual Store', icon: renderNavIcon('spiritual_store'), path: '/spiritual-store' },
-  { id: 'users', label: 'Devotees & Users', icon: renderNavIcon('users'), path: '/users' },
+  { id: 'users', label: 'Devotees', icon: renderNavIcon('users'), path: '/users' },
   { id: 'astrologers', label: 'Astrologers', icon: renderNavIcon('astrologers'), path: '/astrologers' },
-  { id: 'consultations', label: 'Calls & Chats', icon: renderNavIcon('consultations'), path: '/consultations' },
-  { id: 'rashifal_cron', label: 'Rashifal & Cron', icon: renderNavIcon('rashifal_cron'), path: '/rashifal' },
+  { id: 'consultations', label: 'Calls', icon: renderNavIcon('consultations'), path: '/consultations' },
+  { id: 'chats', label: 'Chats', icon: renderNavIcon('chats'), path: '/chats' },
+  { id: 'rashifal_cron', label: 'Rashifal', icon: renderNavIcon('rashifal_cron'), path: '/rashifal' },
   { id: 'kundlis', label: 'User Kundlis', icon: renderNavIcon('kundlis'), path: '/kundlis' },
   { id: 'orders_bookings', label: 'Orders & Bookings', icon: renderNavIcon('orders_bookings'), path: '/orders' },
   { id: 'transactions', label: 'Daily Transactions', icon: renderNavIcon('transactions'), path: '/transactions' },

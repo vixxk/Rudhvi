@@ -23,7 +23,7 @@ import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import DivineConfirmModal from '../user/common/DivineConfirmModal';
 import ActiveCallModal from '../user/VerifiedAstrologers/components/ActiveCallModal';
-import { formatLocalTime } from '../../utils/timeUtils';
+import { formatLocalTime, getScheduleWindow } from '../../utils/timeUtils';
 import * as ImagePicker from 'expo-image-picker';
 import { useSSE } from '../../utils/useSSE';
 import {
@@ -385,7 +385,10 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
             setMessages(res.data.messages || []);
             const sessionRate = Number(res.data.ratePerMin) || effectiveRatePerMin;
             setEffectiveRatePerMin(sessionRate);
-            const isActive = res.data.status === 'active';
+            const isActive =
+              res.data.status === 'active' ||
+              (res.data.status === 'scheduled' &&
+                getScheduleWindow(res.data).state === 'active_window');
             setIsSessionActive(isActive);
 
             if (isUserRole && res.data.astrologerAvatar) {

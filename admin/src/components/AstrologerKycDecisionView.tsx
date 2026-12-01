@@ -1537,24 +1537,31 @@ export const AstrologerKycDecisionView: React.FC<AstrologerKycDecisionViewProps>
               )}
 
               <div style={{ marginTop: '1rem' }}>
-                <img
-                  src={
-                    applicant.certificateUrl && !applicant.certificateUrl.startsWith('file:///')
-                      ? applicant.certificateUrl
-                      : '/assets/docs/sample_id_front.jpg'
-                  }
-                  alt="Certificate Document"
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).src = '/assets/docs/sample_id_front.jpg';
-                  }}
-                  style={{
-                    maxHeight: '220px',
-                    maxWidth: '100%',
-                    borderRadius: '6px',
-                    border: '1px solid #E2E8F0',
-                    objectFit: 'contain',
-                  }}
-                />
+                {applicant.certificateUrl && !applicant.certificateUrl.startsWith('file:///') ? (
+                  <img
+                    src={applicant.certificateUrl}
+                    alt="Certificate Document"
+                    style={{
+                      maxHeight: '220px',
+                      maxWidth: '100%',
+                      borderRadius: '6px',
+                      border: '1px solid #E2E8F0',
+                      objectFit: 'contain',
+                    }}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      padding: '1.5rem',
+                      borderRadius: '6px',
+                      border: '1px dashed #CBD5E1',
+                      color: '#64748B',
+                      fontSize: '0.85rem',
+                    }}
+                  >
+                    No certificate file uploaded by applicant.
+                  </div>
+                )}
               </div>
 
               <div

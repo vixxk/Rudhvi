@@ -323,14 +323,31 @@ export default function UserDashboardScreen({
 
       await AsyncStorage.setItem(cartKey, JSON.stringify(currentCart));
 
-      try {
-        await syncCartApi({ userId: user?.userId || 'default_user', items: currentCart });
-      } catch {}
-
       const categoryMode =
-        prodToCart.category === 'samagri' || prodToCart.category === 'puja_kits'
+        prodToCart.category === 'samagri' ||
+        prodToCart.category === 'puja_kits' ||
+        prodToCart.category === 'diyas' ||
+        prodToCart.category === 'gangajal'
           ? 'puja_samagri'
           : 'spiritual_store';
+
+      try {
+        await syncCartApi({
+          userId: user?.userId || 'default_user',
+          customerName: user?.fullName || (user as any)?.name || 'Devotee Customer',
+          customerPhone: user?.mobileNumber || '',
+          customerEmail: user?.email || '',
+          storeMode: categoryMode,
+          items: currentCart.map((ci: any) => ({
+            productId: ci.product?.id || ci.product?._id || ci.product?.title || 'prod_item',
+            title: ci.product?.title || 'Sacred Item',
+            price: Number(ci.product?.price) || 0,
+            quantity: Number(ci.quantity) || 1,
+            imageUrl: typeof ci.product?.imageUrl === 'string' ? ci.product.imageUrl : '',
+            category: ci.product?.category || categoryMode,
+          })),
+        });
+      } catch {}
       if (onNavigateShop) {
         onNavigateShop(categoryMode);
       }

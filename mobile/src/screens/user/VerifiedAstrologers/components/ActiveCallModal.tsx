@@ -18,6 +18,7 @@ import { useResponsive } from '../../../../theme/useResponsive';
 import SunLogo from '../../UserDashboard/components/SunLogo';
 import {
   startCallApi,
+  connectCallApi,
   endCallApi,
   getCallSessionApi,
   rechargeWalletApi,
@@ -77,6 +78,7 @@ export default function ActiveCallModal({
   const [liveBalance, setLiveBalance] = useState<number>(effectiveBalance);
   const [remoteUid, setRemoteUid] = useState<number | null>(null);
   const [remoteVideoActive, setRemoteVideoActive] = useState<boolean>(false);
+  const [hasPeerConnected, setHasPeerConnected] = useState<boolean>(false);
   const [isEngineReady, setIsEngineReady] = useState<boolean>(false);
   const [astroImgError, setAstroImgError] = useState<boolean>(false);
   const [devoteeImgError, setDevoteeImgError] = useState<boolean>(false);
@@ -105,6 +107,7 @@ export default function ActiveCallModal({
 
   const activeSessionIdRef = useRef<string>('');
   const wasConnectedRef = useRef<boolean>(false);
+  const hasPeerConnectedRef = useRef<boolean>(false);
   const agoraCtrlRef = useRef<AgoraSessionController | null>(null);
 
   useEffect(() => {
@@ -124,6 +127,7 @@ export default function ActiveCallModal({
       setCameraFacing('front');
       setRemoteUid(null);
       setRemoteVideoActive(false);
+      setHasPeerConnected(false);
       setIsEngineReady(false);
       setAstroImgError(false);
       setDevoteeImgError(false);
@@ -133,6 +137,7 @@ export default function ActiveCallModal({
       setAgoraSession(null);
       activeSessionIdRef.current = '';
       wasConnectedRef.current = false;
+      hasPeerConnectedRef.current = false;
     } else {
       setIsEngineReady(false);
       agoraCtrlRef.current?.destroy();
@@ -226,8 +231,22 @@ export default function ActiveCallModal({
           onRemoteJoined: (rUid) => {
             if (!isMounted) return;
             setRemoteUid(rUid);
+            hasPeerConnectedRef.current = true;
+            setHasPeerConnected(true);
+            wasConnectedRef.current = true;
+            clearTimeout(ringTimeout);
+            setCallState((prev) => {
+              if (prev !== 'connected') {
+                incomingCallNative.startCallService(astrologer.name, chosenCallType);
+                return 'connected';
+              }
+              return prev;
+            });
             if (chosenCallType === 'audio') {
               agoraCtrlRef.current?.ensureAudioActive?.();
+            }
+            if (activeSessionIdRef.current) {
+              connectCallApi({ sessionId: activeSessionIdRef.current }).catch(() => {});
             }
           },
           onRemoteLeft: () => {
@@ -279,17 +298,23 @@ export default function ActiveCallModal({
 
             if (sess.status === 'active' && sess.isAccepted) {
               clearTimeout(ringTimeout);
-              wasConnectedRef.current = true;
-              setCallState((prev) => {
-                if (prev !== 'connected') {
-                  incomingCallNative.startCallService(astrologer.name, chosenCallType);
-                  if (chosenCallType === 'audio') {
-                    agoraCtrlRef.current?.ensureAudioActive?.();
+              if (sess.connectedAt || hasPeerConnectedRef.current) {
+                hasPeerConnectedRef.current = true;
+                setHasPeerConnected(true);
+                wasConnectedRef.current = true;
+                setCallState((prev) => {
+                  if (prev !== 'connected') {
+                    incomingCallNative.startCallService(astrologer.name, chosenCallType);
+                    if (chosenCallType === 'audio') {
+                      agoraCtrlRef.current?.ensureAudioActive?.();
+                    }
+                    return 'connected';
                   }
-                  return 'connected';
-                }
-                return prev;
-              });
+                  return prev;
+                });
+              } else {
+                setCallState((prev) => (prev === 'ringing' ? 'connecting' : prev));
+              }
             } else if (sess.status === 'rejected') {
               clearTimeout(ringTimeout);
               clearInterval(pollTimer);
@@ -312,11 +337,11 @@ export default function ActiveCallModal({
               agoraCtrlRef.current?.destroy();
               agoraCtrlRef.current = null;
               incomingCallNative.stopCallService();
-              if (!wasConnectedRef.current && sess.status === 'cancelled') {
+              if (sess.status === 'cancelled' || (!wasConnectedRef.current && !sess.connectedAt && Number(sess.totalBilled || 0) === 0)) {
                 setStatusReason(
                   sess.callEndedReason === 'missed_timeout'
                     ? `${astrologer.name} did not answer. No amount was deducted.`
-                    : 'Call was cancelled before connecting.'
+                    : 'Call did not connect. No amount was deducted.'
                 );
                 setCallState('ended');
                 setCallOutcome('not_connected');
@@ -358,10 +383,10 @@ export default function ActiveCallModal({
     };
   }, [visible, astrologer?.id, initialCallType, retryKey]);
 
-  // Active call duration timer (backend 60s billing timer handles authoritative deductions)
+  // Active call duration timer — starts ONLY after both peers connect in Agora
   useEffect(() => {
     let interval: any = null;
-    if (visible && callState === 'connected') {
+    if (visible && callState === 'connected' && hasPeerConnected) {
       interval = setInterval(() => {
         setSecondsElapsed((prev) => {
           const next = prev + 1;
@@ -375,7 +400,7 @@ export default function ActiveCallModal({
     return () => {
       if (interval) clearInterval(interval);
     };
-  }, [visible, callState]);
+  }, [visible, callState, hasPeerConnected]);
 
   const handleQuickRecharge = async (amount: number) => {
     try {
@@ -581,12 +606,16 @@ export default function ActiveCallModal({
                   styles.agoraBadge,
                   {
                     fontSize: scaleFont(12),
-                    color: callState === 'connected' ? '#4ADE80' : '#E2E8F0',
+                    color: callState === 'connected' && hasPeerConnected ? '#4ADE80' : '#E2E8F0',
                     fontVariant: ['tabular-nums'],
                   },
                 ]}
               >
-                {formatTimer(secondsElapsed)}
+                {callState === 'connected' && hasPeerConnected
+                  ? formatTimer(secondsElapsed)
+                  : callState === 'ringing'
+                  ? 'Ringing...'
+                  : 'Connecting...'}
               </Text>
             </View>
           </View>

@@ -22,6 +22,10 @@ export interface ICart extends Document {
   convertedOrderId?: string;
   lastActiveAt: Date;
   status: 'active' | 'converted' | 'abandoned';
+  abandonedAt?: Date | null;
+  reminderSent: boolean;
+  reminderSentAt?: Date | null;
+  reminderCount: number;
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -62,6 +66,10 @@ const cartSchema = new Schema<ICart>(
       default: 'active',
       index: true,
     },
+    abandonedAt: { type: Date, default: null },
+    reminderSent: { type: Boolean, default: false, index: true },
+    reminderSentAt: { type: Date, default: null },
+    reminderCount: { type: Number, default: 0 },
     notes: { type: String, default: '' },
   },
   { timestamps: true }

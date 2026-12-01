@@ -14,7 +14,7 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
     ordersToday: 0,
     paidValueToday: '₹0',
     awaitingFulfilment: 0,
-    activeShipments: '12',
+    activeShipments: '0',
   });
 
   const [orders, setOrders] = useState<any[]>([]);

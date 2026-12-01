@@ -5,84 +5,7 @@ import UserProfile from '../models/userProfile.model';
 import AstrologerAccount from '../models/astrologerAccount.model';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 
-export const inMemoryFeedbacks: Map<string, any> = new Map([
-  [
-    'fb_init_1',
-    {
-      _id: 'fb_init_1',
-      id: 'fb_init_1',
-      userId: 'user_101',
-      userName: 'Aarav Sharma',
-      userPhone: '+91 98765 11029',
-      userEmail: 'aarav.sharma@example.com',
-      type: 'suggestion',
-      category: 'Puja Experience',
-      rating: 5,
-      message: 'It would be wonderful if we could receive high-definition recording download links for the Sankalp directly in the WhatsApp notifications.',
-      status: 'New',
-      adminNotes: '',
-      createdAt: new Date(Date.now() - 35 * 60 * 1000), // 35 mins ago
-      updatedAt: new Date(Date.now() - 35 * 60 * 1000),
-    },
-  ],
-  [
-    'fb_init_2',
-    {
-      _id: 'fb_init_2',
-      id: 'fb_init_2',
-      userId: 'user_102',
-      userName: 'Pooja Iyer',
-      userPhone: '+91 97654 88201',
-      userEmail: 'pooja.iyer@example.com',
-      type: 'feedback',
-      category: 'Astrologer Consultation',
-      rating: 5,
-      message: 'Acharya Rajesh Sharma gave extremely accurate insights about my career transition and remedial Rudraksha guidance. Immensely grateful!',
-      status: 'Reviewed',
-      adminNotes: 'Passed positive appreciation to Acharya Rajesh Sharma.',
-      createdAt: new Date(Date.now() - 3 * 3600 * 1000), // 3 hours ago
-      updatedAt: new Date(Date.now() - 2 * 3600 * 1000),
-    },
-  ],
-  [
-    'fb_init_3',
-    {
-      _id: 'fb_init_3',
-      id: 'fb_init_3',
-      userId: 'user_103',
-      userName: 'Vikramaditya Roy',
-      userPhone: '+91 98112 34509',
-      userEmail: 'vikram.roy@example.com',
-      type: 'suggestion',
-      category: 'Spiritual Store',
-      rating: 4,
-      message: 'Please add option for energizing copper puja thali sets with personal Gotra mantras prior to dispatch.',
-      status: 'New',
-      adminNotes: '',
-      createdAt: new Date(Date.now() - 14 * 3600 * 1000), // 14 hours ago
-      updatedAt: new Date(Date.now() - 14 * 3600 * 1000),
-    },
-  ],
-  [
-    'fb_init_4',
-    {
-      _id: 'fb_init_4',
-      id: 'fb_init_4',
-      userId: 'user_104',
-      userName: 'Ananya Deshmukh',
-      userPhone: '+91 99230 44910',
-      userEmail: 'ananya.d@example.com',
-      type: 'feedback',
-      category: 'Prasad Delivery',
-      rating: 5,
-      message: 'Received the Kashi Vishwanath holy Gangajal and Vibhuti prasad in sacred packaging on time in Pune. Jai Bhole Nath!',
-      status: 'Resolved',
-      adminNotes: 'Fulfillment completed satisfactorily.',
-      createdAt: new Date(Date.now() - 26 * 3600 * 1000), // 1 day ago
-      updatedAt: new Date(Date.now() - 24 * 3600 * 1000),
-    },
-  ],
-]);
+export const inMemoryFeedbacks: Map<string, any> = new Map();
 
 /**
  * POST /api/v1/feedback
@@ -189,24 +112,14 @@ export async function getAdminFeedbacks(req: Request, res: Response): Promise<vo
     let list: any[] = [];
 
     if (mongoose.connection.readyState === 1) {
-      try {
-        const query: any = {};
-        if (type && type !== 'All') query.type = type;
-        if (status && status !== 'All') query.status = status;
-        if (category && category !== 'All') query.category = category;
-        list = await Feedback.find(query).sort({ createdAt: -1 }).lean();
-      } catch {
-        list = [];
-      }
-    }
-
-    // Merge in-memory submissions
-    const memList = Array.from(inMemoryFeedbacks.values());
-    for (const mem of memList) {
-      const mId = String(mem._id || mem.id);
-      if (!list.some((it) => String(it._id || it.id) === mId)) {
-        list.push(mem);
-      }
+      const query: any = {};
+      if (type && type !== 'All') query.type = type;
+      if (status && status !== 'All') query.status = status;
+      if (category && category !== 'All') query.category = category;
+      list = await Feedback.find(query).sort({ createdAt: -1 }).lean();
+    } else {
+      sendError(res, 503, 'Database unavailable');
+      return;
     }
 
     // Normalize userRole on legacy records
@@ -253,7 +166,7 @@ export async function getAdminFeedbacks(req: Request, res: Response): Promise<vo
     const ratedItems = list.filter((it) => typeof it.rating === 'number' && it.rating > 0);
     const avgRating = ratedItems.length > 0
       ? (ratedItems.reduce((acc, it) => acc + it.rating, 0) / ratedItems.length).toFixed(1)
-      : '5.0';
+      : '0.0';
 
     const metrics = {
       totalSubmissions,

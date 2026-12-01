@@ -7,13 +7,13 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { typography } from '../../../../theme/typography';
 import { resolveRemoteAvatarUrl } from '../../../../utils/astrologerImageUtils';
+import { DevoteeVedicDetailsSkeleton } from '../../../user/common/Skeleton';
 
 export interface DevoteeCallDetailsModalProps {
   visible: boolean;
@@ -710,12 +710,7 @@ export default function DevoteeCallDetailsModal({
             </View>
 
             {isLoading && !devoteeDetails && !devoteeKundli ? (
-              <View style={{ paddingVertical: scaleHeight(24), alignItems: 'center' }}>
-                <ActivityIndicator size="small" color="#800000" />
-                <Text style={[styles.loadingText, { fontSize: scaleFont(12.5) }]}>
-                  {copy.loadingText}
-                </Text>
-              </View>
+              <DevoteeVedicDetailsSkeleton />
             ) : (
               <>
                 {/* Birth Details */}

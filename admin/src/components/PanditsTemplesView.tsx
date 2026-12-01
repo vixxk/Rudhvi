@@ -4,38 +4,7 @@ import { FormViewSkeleton } from './common/Skeleton';
 
 export const PanditsTemplesView: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [pandit, setPandit] = useState<any>({
-    panditId: 'PD-0084',
-    fullName: 'Pandit Sample B',
-    mobile: '+91 9XXXX 49211',
-    whatsapp: '+91 9XXXX 58023',
-    panMasked: 'AXXXX4118C',
-    aadhaarMasked: 'XXXX-XXXX-3802',
-    bankAccountMasked: 'XXXXXXXX5609',
-    accountHolder: 'Pandit Sample B',
-    ifsc: 'HDFC0XXXXX',
-    identityStatus: 'Uploaded',
-    bankDocumentStatus: 'Review Required',
-    applicationStatus: 'Awaiting Review',
-    allowedToReceiveBooking: false,
-    temples: [
-      {
-        id: 'temple-a',
-        name: 'Temple Listing A',
-        address: 'Registered temple address and contact stored securely',
-        status: 'Linked',
-        services: ['Special Blessings Puja', 'Prosperity Puja'],
-      },
-      {
-        id: 'temple-b',
-        name: 'Temple Listing B',
-        address: 'Secondary temple affiliation',
-        status: 'Linked',
-        services: ['Family Harmony Puja'],
-      },
-    ],
-  });
-
+  const [pandit, setPandit] = useState<any>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -43,14 +12,13 @@ export const PanditsTemplesView: React.FC = () => {
       try {
         const res = await getPanditDetails();
         if (res?.data) {
-          setPandit((prev: any) => ({
-            ...prev,
-            ...res.data,
-            applicationStatus: res.data.applicationStatus || res.data.status || prev.applicationStatus || 'Awaiting Review',
-          }));
+          setPandit(res.data);
+        } else {
+          setPandit(null);
         }
       } catch (err) {
-        console.warn('Pandit offline fallback:', err);
+        console.warn('Pandit API error:', err);
+        setPandit(null);
       } finally {
         setIsLoading(false);
       }
@@ -64,6 +32,7 @@ export const PanditsTemplesView: React.FC = () => {
   };
 
   const handleToggleBooking = async () => {
+    if (!pandit) return;
     const nextVal = !pandit.allowedToReceiveBooking;
     setPandit({ ...pandit, allowedToReceiveBooking: nextVal });
     try {
@@ -73,25 +42,27 @@ export const PanditsTemplesView: React.FC = () => {
       });
       showToast(nextVal ? 'Pandit enabled to receive live bookings.' : 'Booking intake paused.');
     } catch {
-      showToast('Status updated locally.');
+      setPandit({ ...pandit, allowedToReceiveBooking: !nextVal });
+      showToast('Failed to update status in database.');
     }
   };
 
   const handleApprove = async () => {
-    setPandit({
-      ...pandit,
-      applicationStatus: 'Approved & Verified',
-      allowedToReceiveBooking: true,
-      bankDocumentStatus: 'Verified',
-    });
+    if (!pandit) return;
     try {
       await updatePanditStatus({
         applicationStatus: 'Approved & Verified',
         allowedToReceiveBooking: true,
       });
+      setPandit({
+        ...pandit,
+        applicationStatus: 'Approved & Verified',
+        allowedToReceiveBooking: true,
+        bankDocumentStatus: 'Verified',
+      });
       showToast('✓ Pandit officially verified and activated on platform!');
     } catch {
-      showToast('Pandit approved locally.');
+      showToast('Failed to approve pandit in database.');
     }
   };
 
@@ -99,6 +70,16 @@ export const PanditsTemplesView: React.FC = () => {
     return (
       <div className="online-puja-view-container" style={{ padding: '1.75rem 2rem' }}>
         <FormViewSkeleton sections={2} />
+      </div>
+    );
+  }
+
+  if (!pandit) {
+    return (
+      <div className="online-puja-view-container">
+        <div className="dashboard-card" style={{ padding: '3rem', textAlign: 'center', color: '#64748B' }}>
+          No pandit records found in the database.
+        </div>
       </div>
     );
   }

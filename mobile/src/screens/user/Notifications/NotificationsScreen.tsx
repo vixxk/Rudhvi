@@ -24,6 +24,7 @@ interface NotificationsScreenProps {
   onNavigateRecharge?: () => void;
   onNavigatePuja?: () => void;
   onNavigateShop?: () => void;
+  onNavigateCart?: () => void;
   onNavigateOrders?: () => void;
   onNavigateAstrologers?: () => void;
   onNavigateRashifal?: () => void;
@@ -35,6 +36,7 @@ export default function NotificationsScreen({
   onNavigateRecharge,
   onNavigatePuja,
   onNavigateShop,
+  onNavigateCart,
   onNavigateOrders,
   onNavigateAstrologers,
   onNavigateRashifal,
@@ -77,12 +79,15 @@ export default function NotificationsScreen({
 
     if (item.actionRoute === 'recharge' && onNavigateRecharge) {
       onNavigateRecharge();
+    } else if ((item.actionRoute === 'cart' || item.actionRoute === 'shop_cart') && (onNavigateCart || onNavigateShop)) {
+      if (onNavigateCart) onNavigateCart();
+      else if (onNavigateShop) onNavigateShop();
     } else if ((item.actionRoute === 'puja_booking' || item.actionRoute === 'my_puja_bookings') && onNavigatePuja) {
       onNavigatePuja();
-    } else if ((item.actionRoute === 'orders' || item.actionRoute === 'my_orders' || item.type === 'order' || item.actionRoute === 'shop') && onNavigateOrders) {
-      onNavigateOrders();
     } else if (item.actionRoute === 'shop' && onNavigateShop) {
       onNavigateShop();
+    } else if ((item.actionRoute === 'orders' || item.actionRoute === 'my_orders' || item.type === 'order') && onNavigateOrders) {
+      onNavigateOrders();
     } else if (item.actionRoute === 'verified_astrologers' && onNavigateAstrologers) {
       onNavigateAstrologers();
     } else if (item.actionRoute === 'rashifal' && onNavigateRashifal) {
@@ -439,9 +444,13 @@ export default function NotificationsScreen({
                       <Text style={[styles.actionPillText, { fontSize: scaleFont(11) }]}>
                         {notif.actionRoute === 'recharge'
                           ? 'Recharge Wallet →'
+                          : (notif.actionRoute === 'cart' || notif.actionRoute === 'shop_cart')
+                          ? 'Complete Order →'
                           : notif.actionRoute === 'puja_booking'
                           ? 'View Puja Details →'
-                          : (notif.actionRoute === 'shop' || notif.actionRoute === 'orders' || notif.actionRoute === 'my_orders' || notif.type === 'order')
+                          : notif.actionRoute === 'shop'
+                          ? 'Explore Store →'
+                          : (notif.actionRoute === 'orders' || notif.actionRoute === 'my_orders' || notif.type === 'order')
                           ? 'View Order →'
                           : notif.actionRoute === 'rashifal'
                           ? 'View Rashifal →'

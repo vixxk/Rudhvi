@@ -42,6 +42,21 @@ export async function acceptCall(req: Request, res: Response): Promise<void> {
   }
 }
 
+export async function connectCall(req: Request, res: Response): Promise<void> {
+  try {
+    const sessionId = req.body.sessionId || req.body.callId;
+    if (!sessionId) {
+      sendError(res, 400, 'sessionId is required');
+      return;
+    }
+
+    const data = await CallService.connectCall(sessionId);
+    sendSuccess(res, 200, 'Call connected', data);
+  } catch (err: any) {
+    sendError(res, err.statusCode || 500, err.message || 'Failed to mark call connected');
+  }
+}
+
 export async function rejectCall(req: Request, res: Response): Promise<void> {
   try {
     const sessionId = req.body.sessionId || req.body.callId;

@@ -532,16 +532,10 @@ export const CallService = {
     }
 
     if (!session.isAccepted) {
-      const now = new Date();
       session.status = 'active';
       session.isAccepted = true;
-      session.startedAt = session.startedAt || now;
-      session.connectedAt = now;
-      session.lastDeductionTime = now;
+      session.startedAt = session.startedAt || new Date();
       await session.save();
-
-      // Start Mingo 60s billing timer
-      startCallBillingTimer(session.consultationId);
     }
 
     const agoraAstro = buildAgoraCredentials(session.agoraChannel || session.consultationId, ASTROLOGER_AGORA_UID);
@@ -562,7 +556,7 @@ export const CallService = {
       callType: session.channel,
       ratePerMin: session.ratePerMin,
       topic: session.topic || '',
-      connectedAt: session.connectedAt,
+      connectedAt: session.connectedAt || null,
       agoraAppId: agoraAstro.appId,
       agoraChannel: agoraAstro.channelName,
       agoraToken: agoraAstro.token,
@@ -584,7 +578,7 @@ export const CallService = {
       ratePerMin: session.ratePerMin,
       topic: session.topic || '',
       status: session.status,
-      connectedAt: session.connectedAt,
+      connectedAt: session.connectedAt || null,
       agoraAppId: agoraAstro.appId,
       agoraChannel: agoraAstro.channelName,
       agoraToken: agoraAstro.token,
@@ -594,6 +588,50 @@ export const CallService = {
       userAvatar: liveUserAvatar,
       astrologerName: session.astrologerName,
       astrologerAvatar: liveAstroAvatar,
+    };
+  },
+
+  connectCall: async (sessionId: string) => {
+    const session = await findSessionByAnyId(sessionId);
+    if (!session) {
+      throw Object.assign(new Error('Call session not found'), { statusCode: 404 });
+    }
+
+    if (session.status === 'cancelled' || session.status === 'rejected' || session.status === 'completed') {
+      return {
+        sessionId: session.consultationId,
+        status: session.status,
+        connectedAt: session.connectedAt || null,
+      };
+    }
+
+    if (!session.connectedAt) {
+      const now = new Date();
+      session.status = 'active';
+      session.isAccepted = true;
+      session.startedAt = session.startedAt || now;
+      session.connectedAt = now;
+      session.lastDeductionTime = now;
+      await session.save();
+
+      // Start 60s billing timer ONLY once both peers are connected in Agora
+      startCallBillingTimer(session.consultationId);
+
+      const astro = await findAstrologerByIdOrName(session.astrologerId || session.astrologerName);
+      const astroTargets = getAstroTargetIds(astro, session.astrologerId);
+      const connectedPayload = {
+        type: 'call_connected',
+        sessionId: session.consultationId,
+        connectedAt: session.connectedAt,
+      };
+      await sseService.notifyUser(session.userId, connectedPayload);
+      await sseService.notifyUser(session.astrologerId, { ...connectedPayload, targetIds: astroTargets });
+    }
+
+    return {
+      sessionId: session.consultationId,
+      status: session.status,
+      connectedAt: session.connectedAt,
     };
   },
 
@@ -679,7 +717,7 @@ export const CallService = {
       };
     }
 
-    const hasStarted = Boolean(session.connectedAt || session.lastDeductionTime || session.isAccepted);
+    const hasStarted = Boolean(session.connectedAt || session.lastDeductionTime);
 
     if (!hasStarted) {
       // Never connected -> mark cancelled, 0 billing, dismiss incoming notification

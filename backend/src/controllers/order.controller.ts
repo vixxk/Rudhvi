@@ -57,15 +57,22 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
         }
       }
 
-      // Mark user's active cart as converted to order
+      // Mark user's unconverted cart(s) as converted to order
       if (orderPayload.userId) {
+        const rawPhone = String(orderPayload.customerPhone || '').replace(/\D/g, '');
+        const last10 = rawPhone.length >= 10 ? rawPhone.slice(-10) : '';
+        const cartMatchOr: any[] = [{ userId: orderPayload.userId }];
+        if (last10) {
+          cartMatchOr.push({ customerPhone: new RegExp(`${last10}$`) });
+        }
         await Cart.updateMany(
-          { userId: orderPayload.userId, convertedToOrder: false },
+          { $or: cartMatchOr, convertedToOrder: false },
           {
             $set: {
               convertedToOrder: true,
               convertedOrderId: orderId,
               status: 'converted',
+              abandonedAt: null,
               updatedAt: new Date(),
             },
           }

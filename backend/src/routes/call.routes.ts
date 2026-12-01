@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   startCall,
   acceptCall,
+  connectCall,
   rejectCall,
   endCall,
   getCallSession,
@@ -14,6 +15,7 @@ const router = Router();
 
 router.post('/start', startCall);
 router.post('/accept', acceptCall);
+router.post('/connect', connectCall);
 router.post('/reject', rejectCall);
 router.post('/end', endCall);
 router.get('/session/:sessionId', getCallSession);

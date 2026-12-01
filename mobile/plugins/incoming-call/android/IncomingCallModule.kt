@@ -16,6 +16,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import com.facebook.react.bridge.Promise
+import com.facebook.react.common.LifecycleState
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import org.json.JSONObject
 
@@ -43,6 +44,7 @@ class IncomingCallModule(private val reactContext: ReactApplicationContext) :
         reactContext.addLifecycleEventListener(this)
         reactContext.addActivityEventListener(this)
         IncomingCallNotifications.reactInstanceAlive = reactContext.hasActiveReactInstance()
+        IncomingCallNotifications.setAppInForeground(reactContext.lifecycleState == LifecycleState.RESUMED)
         IncomingCallNotifications.emitActionToJs = { action, payloadJson ->
             emitCallAction(action, payloadJson)
         }

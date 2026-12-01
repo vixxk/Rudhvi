@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsive } from '../../../theme/useResponsive';
 import { typography } from '../../../theme/typography';
 import { colors } from '../../../theme/colors';
-import { endCallApi, getCallSessionApi, getUserProfile } from '../../../api/apiClient';
+import { connectCallApi, endCallApi, getCallSessionApi, getUserProfile } from '../../../api/apiClient';
 import {
   resolveAstrologerAvatar,
   resolveRemoteAvatarUrl,
@@ -254,6 +254,7 @@ export default function AstrologerLiveCallModal({
   const [isEngineReady, setIsEngineReady] = useState(false);
   const [remoteUid, setRemoteUid] = useState<number | null>(null);
   const [remoteVideoActive, setRemoteVideoActive] = useState(false);
+  const [hasPeerConnected, setHasPeerConnected] = useState(false);
   const [userImgError, setUserImgError] = useState(false);
   const [astroImgError, setAstroImgError] = useState(false);
   const [permissionPrompt, setPermissionPrompt] = useState<{
@@ -269,6 +270,7 @@ export default function AstrologerLiveCallModal({
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
 
   const secondsRef = useRef(0);
+  const hasPeerConnectedRef = useRef(false);
   const agoraCtrlRef = useRef<AgoraSessionController | null>(null);
 
   const applySessionDetails = (res: any) => {
@@ -311,6 +313,8 @@ export default function AstrologerLiveCallModal({
   useEffect(() => {
     if (!visible || !call) {
       setIsEngineReady(false);
+      setHasPeerConnected(false);
+      hasPeerConnectedRef.current = false;
       agoraCtrlRef.current?.destroy();
       agoraCtrlRef.current = null;
       incomingCallNative.stopCallService();
@@ -318,11 +322,12 @@ export default function AstrologerLiveCallModal({
     }
 
     let isMounted = true;
-    let timer: any = null;
     let poller: any = null;
 
     setSecondsElapsed(0);
     secondsRef.current = 0;
+    setHasPeerConnected(false);
+    hasPeerConnectedRef.current = false;
     setIsMuted(false);
     setIsSpeakerOn(call.callType === 'video');
     setIsCameraOff(false);
@@ -373,9 +378,12 @@ export default function AstrologerLiveCallModal({
           if (!isMounted) return;
           setIsChannelJoined(true);
           setRemoteUid(rUid);
+          hasPeerConnectedRef.current = true;
+          setHasPeerConnected(true);
           if (call.callType === 'audio') {
             agoraCtrlRef.current?.ensureAudioActive?.();
           }
+          connectCallApi({ sessionId: call.sessionId }).catch(() => {});
         },
         onRemoteLeft: () => {
           if (!isMounted) return;
@@ -396,30 +404,32 @@ export default function AstrologerLiveCallModal({
         setIsEngineReady(true);
       }
 
-      timer = setInterval(() => {
-        setSecondsElapsed((s) => {
-          const next = s + 1;
-          secondsRef.current = next;
-          return next;
-        });
-      }, 1000);
-
       // Poll session state every 2.5s so if devotee ends call or runs out of balance, astrologer updates cleanly
       poller = setInterval(async () => {
         try {
           const res = await getCallSessionApi(call.sessionId);
           const { sess } = applySessionDetails(res);
+          if (sess?.connectedAt && !hasPeerConnectedRef.current) {
+            hasPeerConnectedRef.current = true;
+            setHasPeerConnected(true);
+          }
           if (sess && (sess.status === 'completed' || sess.status === 'cancelled' || sess.status === 'rejected')) {
-            clearInterval(timer);
             clearInterval(poller);
             agoraCtrlRef.current?.destroy();
             agoraCtrlRef.current = null;
             incomingCallNative.stopCallService();
             setShowDevoteeDetails(false);
-            setEndedSummary({
-              mins: Number(sess.totalMinutes || Math.max(1, Math.ceil(secondsRef.current / 60))),
-              billed: Number(sess.totalBilled || 0),
-            });
+            const wasConnected = Boolean(
+              sess.connectedAt || Number(sess.totalBilled || 0) > 0 || hasPeerConnectedRef.current
+            );
+            if (!wasConnected || sess.status === 'cancelled' || sess.status === 'rejected') {
+              onClose();
+            } else {
+              setEndedSummary({
+                mins: Number(sess.totalMinutes || (secondsRef.current > 0 ? Math.max(1, Math.ceil(secondsRef.current / 60)) : 0)),
+                billed: Number(sess.totalBilled || 0),
+              });
+            }
           }
         } catch {}
       }, 2500);
@@ -429,12 +439,24 @@ export default function AstrologerLiveCallModal({
 
     return () => {
       isMounted = false;
-      if (timer) clearInterval(timer);
       if (poller) clearInterval(poller);
       agoraCtrlRef.current?.destroy();
       agoraCtrlRef.current = null;
     };
   }, [visible, call?.sessionId, permRetryKey]);
+
+  // Duration timer — starts ONLY after both peers are connected in Agora
+  useEffect(() => {
+    if (!visible || !hasPeerConnected || endedSummary) return;
+    const timer = setInterval(() => {
+      setSecondsElapsed((s) => {
+        const next = s + 1;
+        secondsRef.current = next;
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [visible, hasPeerConnected, endedSummary]);
 
   if (!visible || !call) return null;
 
@@ -454,12 +476,26 @@ export default function AstrologerLiveCallModal({
     try {
       const res = await endCallApi({ sessionId: call.sessionId, reason: 'astrologer_ended' });
       const data = res?.data;
+      const wasConnected = Boolean(
+        hasPeerConnectedRef.current || Number(data?.totalBilled || 0) > 0 || Number(data?.totalMinutes || 0) > 0
+      );
+      if (!wasConnected || data?.status === 'cancelled') {
+        onClose();
+        return;
+      }
       setEndedSummary({
-        mins: Number(data?.totalMinutes ?? Math.max(1, Math.ceil(secondsRef.current / 60))),
+        mins: Number(data?.totalMinutes ?? (secondsRef.current > 0 ? Math.max(1, Math.ceil(secondsRef.current / 60)) : 0)),
         billed: Number(data?.totalBilled ?? 0),
       });
     } catch {
-      setEndedSummary({ mins: Math.max(1, Math.ceil(secondsRef.current / 60)), billed: 0 });
+      if (!hasPeerConnectedRef.current) {
+        onClose();
+        return;
+      }
+      setEndedSummary({
+        mins: secondsRef.current > 0 ? Math.max(1, Math.ceil(secondsRef.current / 60)) : 0,
+        billed: 0,
+      });
     }
   };
 
@@ -582,12 +618,12 @@ export default function AstrologerLiveCallModal({
                   styles.subtitleText,
                   {
                     fontSize: scaleFont(12),
-                    color: isChannelJoined || remoteUid ? '#4ADE80' : '#E2E8F0',
+                    color: hasPeerConnected ? '#4ADE80' : '#E2E8F0',
                     fontVariant: ['tabular-nums'],
                   },
                 ]}
               >
-                {formatTimer(secondsElapsed)}
+                {hasPeerConnected ? formatTimer(secondsElapsed) : strings.ringing}
               </Text>
             </View>
           </View>
@@ -807,7 +843,7 @@ export default function AstrologerLiveCallModal({
           )}
 
           {/* Single Connection Status Pill — hidden once connected (name & duration live in header) */}
-          {!(isChannelJoined || remoteUid) && (
+          {!hasPeerConnected && (
             <View
               style={[
                 styles.statusBox,

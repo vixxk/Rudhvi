@@ -356,7 +356,7 @@ object IncomingCallNotifications {
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.mipmap.ic_launcher_monochrome)
             .setContentTitle(title)
             .setContentText("$callerName is calling you")
             .setCategory(NotificationCompat.CATEGORY_CALL)

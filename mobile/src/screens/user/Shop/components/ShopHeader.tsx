@@ -19,7 +19,7 @@ export default function ShopHeader({
   onBackPress,
   onNotificationPress,
   onCartPress,
-  cartCount = 2,
+  cartCount = 0,
   unreadCount = 0,
 }: ShopHeaderProps): React.JSX.Element {
   const { scaleFont, scaleWidth } = useResponsive();

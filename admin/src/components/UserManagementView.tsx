@@ -260,7 +260,7 @@ export const UserManagementView: React.FC = () => {
       <!DOCTYPE html>
       <html>
       <head>
-        <title>Rudhvi Devotees & Users Directory</title>
+        <title>Rudhvi Devotees Directory</title>
         <style>
           @page { size: A4 landscape; margin: 1.2cm; }
           * { box-sizing: border-box; }
@@ -279,7 +279,7 @@ export const UserManagementView: React.FC = () => {
         <div class="header">
           <div>
             <div class="brand">Rudhvi Admin</div>
-            <div class="title">Devotees & User Accounts Report</div>
+            <div class="title">Devotees Accounts Report</div>
           </div>
           <div style="text-align: right; font-size: 12px; color: #64748b;">
             <div><strong>Generated:</strong> ${new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</div>
@@ -369,7 +369,7 @@ export const UserManagementView: React.FC = () => {
       {/* Screen Title & Top Actions Header */}
       <div className="view-title-header">
         <div>
-          <h1 className="view-main-title">Devotees & User Accounts</h1>
+          <h1 className="view-main-title">Devotees</h1>
           <p className="view-main-subtitle">
             Complete management of consumer devotees: profile data, live activity, wallet balances, and account controls.
           </p>

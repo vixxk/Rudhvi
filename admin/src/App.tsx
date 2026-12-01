@@ -23,7 +23,7 @@ import HomepageBannersManagerView from './components/HomepageBannersManagerView'
 import HomepageSectionsCouponsView from './components/HomepageSectionsCouponsView';
 
 // Astrologers & Overview
-import AstrologersView, { DEFAULT_APPLICANTS } from './components/AstrologersView';
+import AstrologersView from './components/AstrologersView';
 import AstrologerKycDecisionView from './components/AstrologerKycDecisionView';
 import { ConsultationsView } from './components/ConsultationsView';
 import AdminRashifalCronView from './components/AdminRashifalCronView';
@@ -43,9 +43,8 @@ const AstrologerKycRoute: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const passedApplicant = (location.state as any)?.applicant;
-  const [applicant, setApplicant] = React.useState<any>(
-    passedApplicant || DEFAULT_APPLICANTS.find((a) => a.id === id) || null
-  );
+  const [applicant, setApplicant] = React.useState<any>(passedApplicant || null);
+  const [notFound, setNotFound] = React.useState<boolean>(false);
 
   React.useEffect(() => {
     let isMounted = true;
@@ -61,15 +60,14 @@ const AstrologerKycRoute: React.FC = () => {
           );
           if (found) {
             setApplicant(found);
-          } else if (!applicant) {
-            const fallback = DEFAULT_APPLICANTS.find((a) => a.id === id) || DEFAULT_APPLICANTS[0];
-            setApplicant(fallback);
+          } else if (!passedApplicant) {
+            setNotFound(true);
           }
         }
       } catch (err) {
         console.warn('Applicant fetch error:', err);
-        if (!applicant && isMounted) {
-          setApplicant(DEFAULT_APPLICANTS[0]);
+        if (!passedApplicant && isMounted) {
+          setNotFound(true);
         }
       }
     }
@@ -77,7 +75,23 @@ const AstrologerKycRoute: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [id]);
+  }, [id, passedApplicant]);
+
+  if (notFound && !applicant) {
+    return (
+      <div className="online-puja-view-container" style={{ padding: '2rem', textAlign: 'center' }}>
+        <div className="dashboard-card" style={{ padding: '2.5rem' }}>
+          <h2 className="card-heading">Astrologer record not found in database</h2>
+          <p className="text-muted" style={{ marginBottom: '1rem' }}>
+            The requested astrologer ({id}) was not found.
+          </p>
+          <button className="primary-publish-btn" onClick={() => navigate('/astrologers')}>
+            ← Back to Astrologers
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const handleDecision = async (applicantId: string, decision: 'approved' | 'rejected') => {
     try {
@@ -109,19 +123,7 @@ const ProductDiscountsRoute: React.FC<{ defaultStoreType?: 'puja_samagri' | 'spi
   const navigate = useNavigate();
   const locationState = location.state as any;
   const storeType = locationState?.storeType || defaultStoreType || 'spiritual_store';
-  const product = locationState?.product || {
-    id: 'prod-1',
-    name: 'Natural Rudraksha Mala',
-    subtitle: 'Certified listing',
-    category: 'Rudraksha',
-    sku: 'RD-RD-104',
-    image: '/products/rudraksha_mala.jpg',
-    price: 1499,
-    stock: 84,
-    discount: '10%',
-    status: 'Live',
-    action: 'Edit',
-  };
+  const product = locationState?.product || null;
 
   const backPath = storeType === 'puja_samagri' ? '/puja-samagri' : '/spiritual-store';
 
@@ -192,9 +194,11 @@ export function App(): React.JSX.Element {
     if (pathname.startsWith('/products')) return 'Physical Products';
     if (pathname.startsWith('/astrologers/')) return 'Astrologer KYC Decision';
     if (pathname.startsWith('/astrologers')) return 'Astrologers';
-    if (pathname.startsWith('/rashifal')) return 'Daily Rashifal & Cron Engine';
+    if (pathname.startsWith('/chats')) return 'Chat Consultations';
+    if (pathname.startsWith('/consultations')) return 'Call Consultations';
+    if (pathname.startsWith('/rashifal')) return 'Rashifal';
     if (pathname.startsWith('/kundlis')) return 'User Kundli Records';
-    if (pathname.startsWith('/users')) return 'Devotees & Users';
+    if (pathname.startsWith('/users')) return 'Devotees';
     if (pathname.startsWith('/orders/workflow')) return 'Fulfilment Workflow';
     if (pathname.startsWith('/orders')) return 'Orders & Bookings';
     if (pathname.startsWith('/transactions')) return 'Daily Transactions';
@@ -232,6 +236,12 @@ export function App(): React.JSX.Element {
       case 'astrologers':
         if (subView && subView !== 'list') navigate(`/astrologers/${subView}`);
         else navigate('/astrologers');
+        break;
+      case 'consultations':
+        navigate('/consultations');
+        break;
+      case 'chats':
+        navigate('/chats');
         break;
       case 'rashifal_cron':
       case 'rashifal':
@@ -406,8 +416,9 @@ export function App(): React.JSX.Element {
             <Route path="/astrologers" element={<AstrologersView />} />
             <Route path="/astrologers/:id" element={<AstrologerKycRoute />} />
 
-            {/* Consultations, Calls & Chat Transcripts */}
-            <Route path="/consultations" element={<ConsultationsView />} />
+            {/* Call & Chat Consultation Logs */}
+            <Route path="/consultations" element={<ConsultationsView viewMode="calls" />} />
+            <Route path="/chats" element={<ConsultationsView viewMode="chats" />} />
 
             {/* Daily Rashifal Cron & Predictions Engine */}
             <Route path="/rashifal" element={<AdminRashifalCronView />} />

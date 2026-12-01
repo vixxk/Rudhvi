@@ -9,56 +9,34 @@ interface OverviewViewProps {
 export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [metrics, setMetrics] = useState({
-    grossPaymentsToday: '₹1.84L',
-    grossPaymentsDelta: '↑ 12.4% vs. yesterday',
-    paidOrdersBookings: 126,
-    ordersBreakdown: '88 products • 38 pujas',
-    kycReviewsAwaiting: 18,
-    kycBreakdown: '12 pending applications',
-    activeShipments: '12',
-    activeShipmentsBreakdown: '8 shipped • 4 out for delivery',
-    weeklyRevenue: '₹9.62L',
-    weeklyGrowth: '↑ 16.8%',
+    grossPaymentsToday: '₹0',
+    grossPaymentsDelta: '₹0 recorded today',
+    paidOrdersBookings: 0,
+    ordersBreakdown: '0 orders • 0 pujas • 0 consultations',
+    kycReviewsAwaiting: 0,
+    kycBreakdown: '0 astrologers • 0 pandits',
+    activeShipments: '0',
+    activeShipmentsBreakdown: '0 shipped • 0 open orders',
+    weeklyRevenue: '₹0',
+    weeklyGrowth: '0 sessions/orders (7d)',
+    abandonedCartsCount: 0,
+    abandonedCartsLast24h: 0,
+    activeCouponsCount: 0,
+    openPujaSlots: 0,
+    dailyTrendBars: [] as Array<{ day: string; h1: number; h2: number; count?: number; amount?: number }>,
+    serviceActivities: [] as Array<{
+      service: string;
+      completed: number;
+      open: number;
+      attention: string;
+      pillClass: string;
+      tab: string;
+      subView?: string;
+    }>,
   });
 
-  const dailyTrendBars = [
-    { day: 'M', h1: 35, h2: 52 },
-    { day: 'T', h1: 42, h2: 58 },
-    { day: 'W', h1: 48, h2: 66 },
-    { day: 'T', h1: 64, h2: 80 },
-    { day: 'F', h1: 56, h2: 74 },
-    { day: 'S', h1: 78, h2: 92 },
-    { day: 'S', h1: 85, h2: 100 },
-  ];
-
-  const serviceActivities = [
-    {
-      service: 'Online puja',
-      completed: 22,
-      open: 16,
-      attention: '3 overdue',
-      pillClass: 'status-review',
-      tab: 'orders_bookings',
-      subView: 'workflow',
-    },
-    {
-      service: 'Product orders',
-      completed: 64,
-      open: 24,
-      attention: '5 unshipped',
-      pillClass: 'status-review',
-      tab: 'orders_bookings',
-      subView: 'workflow',
-    },
-    {
-      service: 'Astrology sessions',
-      completed: 49,
-      open: 7,
-      attention: 'Live',
-      pillClass: 'status-ready',
-      tab: 'astrologers',
-    },
-  ];
+  const dailyTrendBars = metrics.dailyTrendBars;
+  const serviceActivities = metrics.serviceActivities;
 
   const actionQueue: Array<{
     id: string;
@@ -77,7 +55,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
         </svg>
       ),
       title: 'Astrologer KYC',
-      sub: '12 pending applications',
+      sub: `${metrics.kycReviewsAwaiting} awaiting review (${metrics.kycBreakdown})`,
       action: 'Review →',
       tab: 'astrologers',
     },
@@ -90,7 +68,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
         </svg>
       ),
       title: 'Puja slots',
-      sub: '4 slots nearing full',
+      sub: `${metrics.openPujaSlots} open slot(s) configured`,
       action: 'Manage →',
       tab: 'online_puja',
       subView: 'configure',
@@ -104,7 +82,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
         </svg>
       ),
       title: 'Abandoned checkouts',
-      sub: '23 customers in last 24h',
+      sub: `${metrics.abandonedCartsLast24h} in last 24h • ${metrics.abandonedCartsCount} total`,
       action: 'Recover →',
       tab: 'abandoned_carts',
     },
@@ -116,7 +94,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
         </svg>
       ),
       title: 'Homepage offers',
-      sub: '2 campaigns ending soon',
+      sub: `${metrics.activeCouponsCount} active campaign(s)`,
       action: 'Review →',
       tab: 'promotions',
       subView: 'sections_coupons',
@@ -130,20 +108,26 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
         if (res?.data) {
           setMetrics((prev) => ({
             ...prev,
-            grossPaymentsToday: res.data.grossPaymentsToday || prev.grossPaymentsToday,
-            grossPaymentsDelta: res.data.grossPaymentsDelta || prev.grossPaymentsDelta,
-            paidOrdersBookings: res.data.paidOrdersBookings !== undefined ? res.data.paidOrdersBookings : prev.paidOrdersBookings,
-            ordersBreakdown: res.data.ordersBreakdown || prev.ordersBreakdown,
-            kycReviewsAwaiting: res.data.kycReviewsAwaiting !== undefined ? res.data.kycReviewsAwaiting : prev.kycReviewsAwaiting,
-            kycBreakdown: res.data.kycBreakdown || prev.kycBreakdown,
-            activeShipments: res.data.activeShipments || prev.activeShipments,
-            activeShipmentsBreakdown: res.data.activeShipmentsBreakdown || prev.activeShipmentsBreakdown,
-            weeklyRevenue: res.data.weeklyRevenue || prev.weeklyRevenue,
-            weeklyGrowth: res.data.weeklyGrowth || prev.weeklyGrowth,
+            grossPaymentsToday: res.data.grossPaymentsToday ?? prev.grossPaymentsToday,
+            grossPaymentsDelta: res.data.grossPaymentsDelta ?? prev.grossPaymentsDelta,
+            paidOrdersBookings: res.data.paidOrdersBookings ?? prev.paidOrdersBookings,
+            ordersBreakdown: res.data.ordersBreakdown ?? prev.ordersBreakdown,
+            kycReviewsAwaiting: res.data.kycReviewsAwaiting ?? prev.kycReviewsAwaiting,
+            kycBreakdown: res.data.kycBreakdown ?? prev.kycBreakdown,
+            activeShipments: res.data.activeShipments ?? prev.activeShipments,
+            activeShipmentsBreakdown: res.data.activeShipmentsBreakdown ?? prev.activeShipmentsBreakdown,
+            weeklyRevenue: res.data.weeklyRevenue ?? prev.weeklyRevenue,
+            weeklyGrowth: res.data.weeklyGrowth ?? prev.weeklyGrowth,
+            abandonedCartsCount: res.data.abandonedCartsCount ?? prev.abandonedCartsCount,
+            abandonedCartsLast24h: res.data.abandonedCartsLast24h ?? prev.abandonedCartsLast24h,
+            activeCouponsCount: res.data.activeCouponsCount ?? prev.activeCouponsCount,
+            openPujaSlots: res.data.openPujaSlots ?? prev.openPujaSlots,
+            dailyTrendBars: Array.isArray(res.data.dailyTrendBars) ? res.data.dailyTrendBars : prev.dailyTrendBars,
+            serviceActivities: Array.isArray(res.data.serviceActivities) ? res.data.serviceActivities : prev.serviceActivities,
           }));
         }
       } catch (err) {
-        console.warn('Overview metrics offline fallback:', err);
+        console.warn('Overview metrics load error:', err);
       } finally {
         setIsLoading(false);
       }

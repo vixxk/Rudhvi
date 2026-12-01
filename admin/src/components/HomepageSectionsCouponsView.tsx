@@ -69,7 +69,7 @@ export const HomepageSectionsCouponsView: React.FC = () => {
       });
       showToast('✓ Homepage merchandising layout and coupon rules published to backend.');
     } catch {
-      showToast('✓ Saved locally.');
+      showToast('✕ Failed to save campaign changes to database.');
     }
   };
 

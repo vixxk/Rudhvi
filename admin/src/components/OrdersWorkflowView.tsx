@@ -22,59 +22,11 @@ export const OrdersWorkflowView: React.FC = () => {
   const [uploadedProofUrl, setUploadedProofUrl] = useState<string>('');
   const proofInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Puja Booking State (Screenshot 1)
-  const [pujaBooking, setPujaBooking] = useState<any>({
-    bookingId: '#RPU-260842',
-    status: 'Paid • Confirmed',
-    currentStep: 3,
-    customer: 'Demo Customer • +91 9XXXX 22018',
-    pujaAndSlot: 'Special Blessings • 02 Nov 10:30',
-    devoteeType: 'Couple',
-    panditAssignment: 'Verified Pandit • PD-0083',
-    sankalpDetails:
-      'Devotee name(s): Sample A / Sample B • Gotra: As entered • Intention: Family wellbeing • Consent captured at checkout.',
-    billing: {
-      items: [
-        { name: 'Couple devotee package', qty: 1, value: '₹1,199' },
-        { name: 'Prasad delivery add-on', qty: 1, value: '₹299' },
-        { name: 'Coupon WELCOME10', qty: '—', value: '- ₹120' },
-      ],
-      grandTotal: '₹1,378',
-    },
-    payment: {
-      gatewayRef: 'cf_pay_****8241',
-      paymentTime: '29 Oct • 11:24',
-      orderStatus: 'Scheduled',
-      prasadShipping: 'Awaiting Dispatch',
-    },
-  });
+  // Puja Booking State (populated strictly from database)
+  const [pujaBooking, setPujaBooking] = useState<any>(null);
 
-  // Product Order State (Screenshot 3)
-  const [productOrder, setProductOrder] = useState<any>({
-    orderId: '#RPR-260841',
-    status: 'Paid • Packing',
-    currentStep: 3,
-    product: {
-      name: 'Natural Rudraksha Mala',
-      qty: 1,
-      sku: 'RD-RD-104',
-      inventoryStatus: 'Inventory reserved',
-      price: '₹1,349',
-    },
-    customer: 'Demo Customer B',
-    contact: '+91 9XXXX 55018',
-    address:
-      'Sample shipping address • City • State - PIN • Landmark. Complete address visible only to authorised fulfilment roles.',
-    courier: 'Choose courier',
-    awb: 'Pending dispatch',
-    payments: {
-      gatewayRef: 'cf_pay_****2068',
-      subtotal: '₹1,499',
-      discount: '- ₹150',
-      shipping: '₹0',
-      totalPaid: '₹1,349',
-    },
-  });
+  // Product Order State (populated strictly from database)
+  const [productOrder, setProductOrder] = useState<any>(null);
 
   const [selectedCourier, setSelectedCourier] = useState<string>('');
   const [enteredAwb, setEnteredAwb] = useState<string>('');
@@ -155,53 +107,50 @@ export const OrdersWorkflowView: React.FC = () => {
           getOperationalPujaBooking(selectedOrderFromNav?.workflowType === 'puja' ? targetId : undefined).catch(() => null),
           getProductOrderShipping(selectedOrderFromNav?.workflowType === 'product' ? targetId : undefined).catch(() => null),
         ]);
-        if (pujaRes?.data) {
-          setPujaBooking((prev: any) => ({
-            ...prev,
-            ...pujaRes.data,
-            billing: {
-              ...(prev.billing || {}),
-              ...(pujaRes.data.billing || {}),
-              items: pujaRes.data.billing?.items || prev.billing?.items || [],
-              grandTotal: pujaRes.data.billing?.grandTotal || prev.billing?.grandTotal || '₹1,378',
-            },
-            payment: {
-              ...(prev.payment || {}),
-              ...(pujaRes.data.payment || {}),
-            },
-          }));
+        if (pujaRes?.data && pujaRes.data.rawId) {
+          setPujaBooking(pujaRes.data);
+        } else {
+          setPujaBooking(null);
         }
         if (prodRes?.data) {
           const courierVal = prodRes.data.courier || prodRes.data.customerDetails?.courierPartner || '';
           const awbVal = prodRes.data.awb || prodRes.data.customerDetails?.awbTracking || '';
           const linkVal = prodRes.data.trackingLink || prodRes.data.customerDetails?.trackingLink || '';
-          setSelectedCourier(courierVal && courierVal !== 'Choose courier' ? courierVal : '');
-          setEnteredAwb(awbVal && awbVal !== 'Pending dispatch' ? awbVal : '');
+          setSelectedCourier(courierVal);
+          setEnteredAwb(awbVal);
           setEnteredTrackingLink(linkVal);
           const step = prodRes.data.status?.includes('Delivered') ? 5 : prodRes.data.status?.includes('Shipped') ? 4 : prodRes.data.status?.includes('Packing') ? 3 : 2;
           setFulfilmentStep(step);
-          setProductOrder((prev: any) => ({
-            ...prev,
+          setProductOrder({
             ...prodRes.data,
             product: {
-              ...(prev.product || {}),
               ...(prodRes.data.product || {}),
-              qty: prodRes.data.product?.qty || prodRes.data.product?.quantity || prev.product?.qty || 1,
+              qty: prodRes.data.product?.qty || prodRes.data.product?.quantity || 1,
             },
-            customer: typeof prodRes.data.customer === 'string' ? prodRes.data.customer : (prodRes.data.customer?.name || prev.customer),
-            contact: typeof prodRes.data.contact === 'string' ? prodRes.data.contact : (prodRes.data.customer?.contact || prev.contact),
-            address: typeof prodRes.data.address === 'string' ? prodRes.data.address : (prodRes.data.customer?.shippingAddress || prev.address),
-            awb: awbVal && awbVal !== 'Pending dispatch' ? awbVal : '',
-            courier: courierVal && courierVal !== 'Choose courier' ? courierVal : '',
+            customer:
+              typeof prodRes.data.customer === 'string'
+                ? prodRes.data.customer
+                : prodRes.data.customer?.name || 'Devotee',
+            contact:
+              typeof prodRes.data.contact === 'string'
+                ? prodRes.data.contact
+                : prodRes.data.customer?.contact || '—',
+            address:
+              typeof prodRes.data.address === 'string'
+                ? prodRes.data.address
+                : prodRes.data.customer?.shippingAddress || '—',
+            awb: awbVal,
+            courier: courierVal,
             payments: {
-              ...(prev.payments || {}),
               ...(prodRes.data.payments || {}),
-              subtotal: prodRes.data.payments?.subtotal || prodRes.data.payments?.orderSubtotal || prev.payments?.subtotal || '₹1,499',
-              discount: prodRes.data.payments?.discount || prodRes.data.payments?.shippingDiscount || prev.payments?.discount || '- ₹150',
-              shipping: prodRes.data.payments?.shipping || prev.payments?.shipping || '₹0',
-              totalPaid: prodRes.data.payments?.totalPaid || prev.payments?.totalPaid || '₹1,349',
+              subtotal: prodRes.data.payments?.subtotal || prodRes.data.payments?.orderSubtotal || '₹0',
+              discount: prodRes.data.payments?.discount || prodRes.data.payments?.shippingDiscount || '- ₹0',
+              shipping: prodRes.data.payments?.shipping || '₹0',
+              totalPaid: prodRes.data.payments?.totalPaid || '₹0',
             },
-          }));
+          });
+        } else {
+          setProductOrder(null);
         }
       } catch (err) {
         console.warn('Workflow API offline fallback:', err);
@@ -235,6 +184,11 @@ export const OrdersWorkflowView: React.FC = () => {
 
       {/* ================= VIEW 1: PUJA BOOKING WORKFLOW ================= */}
       {activeWorkflow === 'puja' && (
+        !pujaBooking ? (
+          <div className="dashboard-card" style={{ padding: '3rem', textAlign: 'center', color: '#64748B' }}>
+            No online puja bookings found in the database yet.
+          </div>
+        ) : (
         <>
           <div className="view-title-header">
             <div>
@@ -566,10 +520,16 @@ export const OrdersWorkflowView: React.FC = () => {
             </div>
           </div>
         </>
+        )
       )}
 
       {/* ================= VIEW 2: PRODUCT ORDER & SHIPPING ================= */}
       {activeWorkflow === 'product' && (
+        !productOrder ? (
+          <div className="dashboard-card" style={{ padding: '3rem', textAlign: 'center', color: '#64748B' }}>
+            No product orders found in the database yet.
+          </div>
+        ) : (
         <>
           <div className="view-title-header">
             <div>
@@ -716,17 +676,26 @@ export const OrdersWorkflowView: React.FC = () => {
 
                 {/* Product Banner Row */}
                 <div className="product-order-banner" style={{ display: 'flex', alignItems: 'center', padding: '0.85rem', backgroundColor: '#FAF8F5', borderRadius: '8px', border: '1px solid #EAE5DC', marginBottom: '1.25rem' }}>
-                  <img
-                    src="/products/rudraksha_mala.jpg"
-                    alt="Rudraksha Mala"
-                    style={{ width: '56px', height: '56px', borderRadius: '6px', objectFit: 'cover', marginRight: '14px', flexShrink: 0 }}
-                  />
+                  {productOrder?.product?.image ? (
+                    <img
+                      src={productOrder.product.image}
+                      alt={productOrder?.product?.name || 'Order Item'}
+                      style={{ width: '56px', height: '56px', borderRadius: '6px', objectFit: 'cover', marginRight: '14px', flexShrink: 0 }}
+                    />
+                  ) : (
+                    <div style={{ width: '56px', height: '56px', borderRadius: '6px', backgroundColor: '#EDE9FE', display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: '14px', flexShrink: 0 }}>
+                      📦
+                    </div>
+                  )}
                   <div style={{ flex: 1 }}>
-                    <div className="font-semibold text-dark">{productOrder?.product?.name || 'Natural Rudraksha Mala'} × {productOrder?.product?.qty || productOrder?.product?.quantity || 1}</div>
-                    <div className="text-muted" style={{ fontSize: '0.78rem' }}>SKU: {productOrder?.product?.sku || 'RD-RD-104'} • {productOrder?.product?.inventoryStatus || 'Inventory reserved'}</div>
+                    <div className="font-semibold text-dark">{productOrder?.product?.name || 'Store Order'} × {productOrder?.product?.qty || productOrder?.product?.quantity || 1}</div>
+                    <div className="text-muted" style={{ fontSize: '0.78rem' }}>
+                      {productOrder?.product?.sku ? `SKU: ${productOrder.product.sku} • ` : ''}
+                      {productOrder?.product?.inventoryStatus || 'Database verified'}
+                    </div>
                   </div>
                   <div className="font-semibold text-dark" style={{ fontSize: '1.1rem' }}>
-                    {productOrder?.product?.price || '₹1,349'}
+                    {productOrder?.product?.price || '₹0'}
                   </div>
                 </div>
 
@@ -734,18 +703,18 @@ export const OrdersWorkflowView: React.FC = () => {
                 <div className="form-fields-grid" style={{ marginBottom: '1rem' }}>
                   <div className="field-group">
                     <label className="field-label-text">Customer</label>
-                    <div className="field-value-box">{typeof productOrder?.customer === 'string' ? productOrder.customer : productOrder?.customer?.name || 'Demo Customer B'}</div>
+                    <div className="field-value-box">{typeof productOrder?.customer === 'string' ? productOrder.customer : productOrder?.customer?.name || '—'}</div>
                   </div>
                   <div className="field-group">
                     <label className="field-label-text">Contact</label>
-                    <div className="field-value-box">{typeof productOrder?.contact === 'string' ? productOrder.contact : productOrder?.customer?.contact || '+91 9XXXX 55018'}</div>
+                    <div className="field-value-box">{typeof productOrder?.contact === 'string' ? productOrder.contact : productOrder?.customer?.contact || '—'}</div>
                   </div>
                 </div>
 
                 <div className="field-group" style={{ marginBottom: '0.25rem' }}>
                   <label className="field-label-text">Delivery address</label>
                   <div className="field-value-box" style={{ minHeight: '55px', lineHeight: '1.4' }}>
-                    {typeof productOrder?.address === 'string' ? productOrder.address : productOrder?.customer?.shippingAddress || 'Sample shipping address • City • State - PIN'}
+                    {typeof productOrder?.address === 'string' ? productOrder.address : productOrder?.customer?.shippingAddress || '—'}
                   </div>
                 </div>
               </div>
@@ -926,12 +895,13 @@ export const OrdersWorkflowView: React.FC = () => {
                   <div className="audit-activity-list">
                     {(Array.isArray(productOrder.auditActivity) && productOrder.auditActivity.length > 0
                       ? productOrder.auditActivity
-                      : [
-                          { title: 'Payment confirmed', time: formatAuditNow() },
-                          { title: 'Stock reserved', time: formatAuditNow() },
-                          { title: 'Packing started', time: formatAuditNow() },
-                        ]
-                    ).map((entry: any, idx: number) => (
+                      : []
+                    ).length === 0 ? (
+                      <div className="text-muted" style={{ fontSize: '0.82rem', padding: '0.4rem 0' }}>
+                        No audit activity logged yet.
+                      </div>
+                    ) : (
+                      (productOrder.auditActivity || []).map((entry: any, idx: number) => (
                       <div
                         key={idx}
                         className="audit-activity-item"
@@ -942,13 +912,15 @@ export const OrdersWorkflowView: React.FC = () => {
                           {entry.time || (entry.timestamp ? new Date(entry.timestamp).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }) : '')}
                         </span>
                       </div>
-                    ))}
+                      ))
+                    )}
                   </div>
                 </div>
               </div>
             </div>
           </div>
         </>
+        )
       )}
 
       {/* Confirmation Popup Modal */}

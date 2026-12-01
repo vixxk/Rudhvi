@@ -8,36 +8,14 @@ export const OrdersBookingsView: React.FC = () => {
     async function load() {
       try {
         const res = await getPujaBookings();
-        if (res?.data && res.data.length > 0) {
+        if (res?.data && Array.isArray(res.data)) {
           setBookings(res.data);
         } else {
-          setBookings([
-            {
-              _id: 'RUD-BK-10928',
-              pujaTitle: 'Maa Tara Puja Online',
-              templeLocation: 'Tarapith Temple, West Bengal',
-              pujaDate: '02 Nov 2026',
-              selectedPackage: { name: 'Couple devotees', price: 1199 },
-              devotees: [{ name: 'Anil Verma', gotra: 'Kashyap' }, { name: 'Sunita Verma', gotra: 'Kashyap' }],
-              totalAmount: 1498,
-              status: 'confirmed',
-              createdAt: '2026-11-01T14:30:00Z',
-            },
-            {
-              _id: 'RUD-BK-10927',
-              pujaTitle: 'Maa Tara Puja Online',
-              templeLocation: 'Tarapith Temple, West Bengal',
-              pujaDate: '03 Nov 2026',
-              selectedPackage: { name: 'Single devotee', price: 699 },
-              devotees: [{ name: 'Rohan Deshmukh', gotra: 'Bharadwaj' }],
-              totalAmount: 998,
-              status: 'confirmed',
-              createdAt: '2026-11-01T11:15:00Z',
-            },
-          ]);
+          setBookings([]);
         }
       } catch (err) {
-        console.warn('Puja bookings fallback:', err);
+        console.warn('Puja bookings fetch error:', err);
+        setBookings([]);
       }
     }
     load();

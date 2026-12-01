@@ -163,7 +163,9 @@ export default function IncomingCallOverlay({
     setIsBusyAction(false);
     setImgError(false);
 
-    // Play loud looping ringtone + vibration for both incoming audio & video calls
+    // Clear any native heads-up/full-screen call notification when the in-app overlay is active,
+    // then play loud looping ringtone + vibration for both incoming audio & video calls
+    dismissNativeIncomingCall();
     incomingCallNative.startRingtone((call as any).customRingtoneUrl);
 
     const pulse = Animated.loop(

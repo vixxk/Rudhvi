@@ -92,7 +92,7 @@ export async function generateAgoraToken(req: Request, res: Response): Promise<v
 
 export async function getAgoraConfig(req: Request, res: Response): Promise<void> {
   try {
-    const appId = env.AGORA_APP_ID || 'e336b9c9f0ef460ba8c9197e415f3cb1';
+    const appId = env.AGORA_APP_ID || '8834c7bd129d4aba90bc322fdba03b4b';
     sendSuccess(res, 200, 'Agora configuration retrieved', {
       appId,
       hasCertificate: Boolean(env.AGORA_APP_CERTIFICATE),
