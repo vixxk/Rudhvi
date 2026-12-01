@@ -365,11 +365,17 @@ export default function AstrologerLiveCallModal({
         onJoined: () => {
           if (!isMounted) return;
           setIsChannelJoined(true);
+          if (call.callType === 'audio') {
+            agoraCtrlRef.current?.ensureAudioActive?.();
+          }
         },
         onRemoteJoined: (rUid) => {
           if (!isMounted) return;
           setIsChannelJoined(true);
           setRemoteUid(rUid);
+          if (call.callType === 'audio') {
+            agoraCtrlRef.current?.ensureAudioActive?.();
+          }
         },
         onRemoteLeft: () => {
           if (!isMounted) return;
@@ -380,6 +386,9 @@ export default function AstrologerLiveCallModal({
           if (!isMounted) return;
           setRemoteUid(rUid);
           setRemoteVideoActive(active);
+        },
+        onError: (code, msg) => {
+          console.warn(`[AstrologerLiveCallModal] Agora error ${code}:`, msg);
         },
       });
       agoraCtrlRef.current = ctrl;
@@ -468,7 +477,7 @@ export default function AstrologerLiveCallModal({
   const devoteeInitial = resolvedDevoteeName.trim().charAt(0).toUpperCase() || 'D';
 
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={handleEndCall}>
+    <Modal visible={visible} transparent={false} animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={handleEndCall}>
       <View style={styles.overlay}>
         <StatusBar barStyle="light-content" />
 
@@ -629,20 +638,19 @@ export default function AstrologerLiveCallModal({
           isLoading={isLoadingDetails}
         />
 
-        {/* ================= PERMISSION REQUIRED MODAL ================= */}
+        {/* ================= PERMISSION REQUIRED OVERLAY ================= */}
         {permissionPrompt && (
-          <Modal visible transparent animationType="fade">
-            <View style={styles.concludedOverlay}>
-              <View
-                style={[
-                  styles.concludedCard,
-                  {
-                    width: Math.min(width - scaleWidth(36), 400),
-                    borderRadius: scaleWidth(20),
-                    padding: scaleWidth(24),
-                  },
-                ]}
-              >
+          <View style={[StyleSheet.absoluteFill, styles.concludedOverlay, { zIndex: 100, elevation: 30 }]}>
+            <View
+              style={[
+                styles.concludedCard,
+                {
+                  width: Math.min(width - scaleWidth(36), 400),
+                  borderRadius: scaleWidth(20),
+                  padding: scaleWidth(24),
+                },
+              ]}
+            >
                 <View style={[styles.concludedIconCircle, { backgroundColor: '#FEF3C7' }]}>
                   <Ionicons name={isVideo ? 'videocam-outline' : 'mic-outline'} size={scaleFont(32)} color="#D97706" />
                 </View>
@@ -697,23 +705,21 @@ export default function AstrologerLiveCallModal({
                 </View>
               </View>
             </View>
-          </Modal>
         )}
 
-        {/* ================= CONCLUDED SUMMARY MODAL ================= */}
+        {/* ================= CONCLUDED SUMMARY OVERLAY ================= */}
         {endedSummary ? (
-          <Modal visible transparent animationType="fade">
-            <View style={styles.concludedOverlay}>
-              <View
-                style={[
-                  styles.concludedCard,
-                  {
-                    width: Math.min(width - scaleWidth(36), 400),
-                    borderRadius: scaleWidth(20),
-                    padding: scaleWidth(24),
-                  },
-                ]}
-              >
+          <View style={[StyleSheet.absoluteFill, styles.concludedOverlay, { zIndex: 100, elevation: 30 }]}>
+            <View
+              style={[
+                styles.concludedCard,
+                {
+                  width: Math.min(width - scaleWidth(36), 400),
+                  borderRadius: scaleWidth(20),
+                  padding: scaleWidth(24),
+                },
+              ]}
+            >
                 <View style={styles.concludedIconCircle}>
                   <Ionicons name="checkmark-done" size={scaleFont(34)} color="#16A34A" />
                 </View>
@@ -745,7 +751,6 @@ export default function AstrologerLiveCallModal({
                 </TouchableOpacity>
               </View>
             </View>
-          </Modal>
         ) : null}
 
         {/* ================= CENTER DEVOTEE HERO & SINGLE STATUS ================= */}
@@ -801,36 +806,28 @@ export default function AstrologerLiveCallModal({
             </>
           )}
 
-          {/* Single Connection Status / Timer Pill */}
-          <View
-            style={[
-              styles.statusBox,
-              {
-                marginTop: showRemoteVideo ? scaleHeight(10) : scaleHeight(16),
-                borderRadius: scaleWidth(20),
-                paddingHorizontal: scaleWidth(18),
-                paddingVertical: scaleHeight(7),
-                backgroundColor: isVideo ? 'rgba(0, 0, 0, 0.65)' : 'rgba(255, 255, 255, 0.10)',
-              },
-            ]}
-          >
-            {isChannelJoined || remoteUid ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <View style={styles.greenPulse} />
-                <Text style={[styles.statusText, { fontSize: scaleFont(14), color: '#4ADE80', marginLeft: 8 }]}>
-                  {showRemoteVideo ? `${resolvedDevoteeName} • ` : `${strings.connected} • `}
-                  {formatTimer(secondsElapsed)}
-                </Text>
-              </View>
-            ) : (
+          {/* Single Connection Status Pill — hidden once connected (name & duration live in header) */}
+          {!(isChannelJoined || remoteUid) && (
+            <View
+              style={[
+                styles.statusBox,
+                {
+                  marginTop: showRemoteVideo ? scaleHeight(10) : scaleHeight(16),
+                  borderRadius: scaleWidth(20),
+                  paddingHorizontal: scaleWidth(18),
+                  paddingVertical: scaleHeight(7),
+                  backgroundColor: isVideo ? 'rgba(0, 0, 0, 0.65)' : 'rgba(255, 255, 255, 0.10)',
+                },
+              ]}
+            >
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <ActivityIndicator size="small" color="#FCD34D" style={{ marginRight: 8 }} />
                 <Text style={[styles.statusText, { fontSize: scaleFont(13), color: '#FCD34D' }]}>
                   {strings.ringing}
                 </Text>
               </View>
-            )}
-          </View>
+            </View>
+          )}
         </View>
 
         {/* ================= BOTTOM CONTROL ACTIONS ================= */}

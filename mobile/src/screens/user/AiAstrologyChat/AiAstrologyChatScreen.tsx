@@ -23,6 +23,7 @@ import { typography } from '../../../theme/typography';
 import { useResponsive } from '../../../theme/useResponsive';
 import { getTranslation } from '../../../i18n/translations';
 import { useWallet } from '../../../context/WalletContext';
+import { formatLocalTime } from '../../../utils/timeUtils';
 import {
   fetchAiChatSession,
   unlockAiChatSession,
@@ -205,7 +206,10 @@ export default function AiAstrologyChatScreen({
           id: String(res.data.reply.id || Date.now() + 1),
           sender: 'ai',
           text: res.data.reply.text,
-          time: res.data.reply.time || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          time: formatLocalTime(
+            res.data.reply.timestamp,
+            res.data.reply.time || formatLocalTime(new Date())
+          ),
         };
         setMessages((prev) => [...prev, aiReply]);
         flatListRef.current?.scrollToEnd({ animated: true });

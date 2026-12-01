@@ -871,6 +871,17 @@ export const CallService = {
     return findSessionByAnyId(sessionId);
   },
 
+  getAstrologerJoinCredentials: (session: IConsultationSession) => {
+    const channelName = session.agoraChannel || session.consultationId;
+    const creds = buildAgoraCredentials(channelName, ASTROLOGER_AGORA_UID);
+    return {
+      agoraAppId: creds.appId,
+      agoraChannel: creds.channelName,
+      agoraToken: creds.token,
+      agoraUid: creds.uid,
+    };
+  },
+
   getDevoteeDetails: async (
     userId?: string
   ): Promise<{

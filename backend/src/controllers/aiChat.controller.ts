@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { AiChatSession } from '../models/aiChatSession.model';
 import { sendSuccess, sendError } from '../utils/apiResponse';
+import { formatISTTime } from '../utils/timeUtils';
 
 const INITIAL_MESSAGES = [
   {
@@ -111,7 +112,7 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
     }
 
     const now = new Date();
-    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const timeStr = formatISTTime(now);
 
     // Check trial expiration
     const trialExpired = !session.isUnlocked && session.secondsUsed >= session.freeTrialDurationSeconds;

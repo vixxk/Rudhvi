@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import { DailyRashifal } from '../models/dailyRashifal.model';
 import { AstrologyApiService } from '../services/astrologyApi.service';
+import { getISTDateKey } from '../utils/timeUtils';
 
 export interface ZodiacSignDef {
   id: string;
@@ -28,9 +29,8 @@ export const ALL_ZODIAC_SIGNS: ZodiacSignDef[] = [
 ];
 
 function getFormattedDate(offsetDays = 0): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return d.toISOString().split('T')[0];
+  const d = new Date(Date.now() + offsetDays * 86400000);
+  return getISTDateKey(d);
 }
 
 /**

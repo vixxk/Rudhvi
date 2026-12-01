@@ -87,9 +87,14 @@ export async function getCallSession(req: Request, res: Response): Promise<void>
       CallService.getUserWalletBalance(session.userId),
     ]);
     const plain = typeof (session as any).toObject === 'function' ? (session as any).toObject() : session;
+    const isLiveCall =
+      (plain.channel === 'audio' || plain.channel === 'video') &&
+      (plain.status === 'pending' || plain.status === 'active');
+    const joinCreds = isLiveCall ? CallService.getAstrologerJoinCredentials(session) : {};
     sendSuccess(res, 200, 'Call session fetched', {
       session: {
         ...plain,
+        ...joinCreds,
         userAvatar: devoteeDetails?.avatarUrl || plain.userAvatar || '',
         userWalletBalance,
         devoteeDetails,

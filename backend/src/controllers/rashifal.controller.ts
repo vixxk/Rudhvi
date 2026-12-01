@@ -4,6 +4,7 @@ import { Rashifal } from '../models/rashifal.model';
 import { DailyRashifal } from '../models/dailyRashifal.model';
 import { AstrologyApiService } from '../services/astrologyApi.service';
 import { sendSuccess, sendError } from '../utils/apiResponse';
+import { getISTDateKey } from '../utils/timeUtils';
 import { ALL_ZODIAC_SIGNS, generatePredictionForSign, runDailyRashifalJob } from '../jobs/rashifalCron';
 
 export async function generateRashifal(req: Request, res: Response): Promise<void> {
@@ -132,7 +133,7 @@ export async function getRashifalBySign(req: Request, res: Response): Promise<vo
       (s) => s.id === normalizedSlug || s.name.toLowerCase().includes(normalizedSlug)
     ) || ALL_ZODIAC_SIGNS[0];
 
-    const targetDate = (req.query.date as string) || new Date().toISOString().split('T')[0];
+    const targetDate = (req.query.date as string) || getISTDateKey();
     const offset = parseInt((req.query.offset as string) || '0', 10);
 
     // 1. Check if DailyRashifal exists in MongoDB (seeded by midnight cron)

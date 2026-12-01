@@ -21,6 +21,7 @@ import { getAstrologerPortalTranslation } from '../../../i18n/astrologerPortalTr
 import { fetchAstrologerConsultationsApi } from '../../../api/apiClient';
 import { useSSE } from '../../../utils/useSSE';
 import SunLogo from '../../user/UserDashboard/components/SunLogo';
+import { formatLocalTime } from '../../../utils/timeUtils';
 
 export interface AstrologerChatHistoryScreenProps {
   onBackPress: () => void;
@@ -99,7 +100,10 @@ export const AstrologerChatHistoryScreen: React.FC<AstrologerChatHistoryScreenPr
           const msgs = Array.isArray(s.messages) ? s.messages : [];
           const lastMsgObj = msgs.length > 0 ? msgs[msgs.length - 1] : null;
           const previewText = lastMsgObj?.text || 'Consultation session established.';
-          const timeFormatted = lastMsgObj?.time || (s.startedAt ? new Date(s.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recent');
+          const timeFormatted = formatLocalTime(
+            lastMsgObj?.timestamp || s.startedAt || s.updatedAt || s.createdAt,
+            lastMsgObj?.time || 'Recent'
+          );
 
           // Count devotee unread messages only if explicitly unread
           const devoteeUnreadMsgs = msgs.filter((m: any) => m.senderRole === 'user' && m.isRead === false);

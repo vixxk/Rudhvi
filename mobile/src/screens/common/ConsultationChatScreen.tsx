@@ -17,12 +17,13 @@ import {
   AppState,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useResponsive } from '../../theme/useResponsive';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import DivineConfirmModal from '../user/common/DivineConfirmModal';
 import ActiveCallModal from '../user/VerifiedAstrologers/components/ActiveCallModal';
+import { formatLocalTime } from '../../utils/timeUtils';
 import * as ImagePicker from 'expo-image-picker';
 import { useSSE } from '../../utils/useSSE';
 import {
@@ -515,7 +516,8 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
               senderRole: 'user',
               senderName: 'System',
               text: `Consultation session connected with ${targetAstrologerName}. Ask your question below — timer and Dakshina deduction will start once ${targetAstrologerName} replies.`,
-              time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              time: formatLocalTime(new Date()),
+              timestamp: new Date(),
             },
           ]);
         }
@@ -829,7 +831,7 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
             </Text>
             {isUserRole && (
               <View style={styles.verifiedBadge}>
-                <Ionicons name="checkmark-circle" size={scaleFont(14)} color="#D99426" />
+                <MaterialCommunityIcons name="check-decagram" size={scaleFont(16)} color="#1D9BF0" />
               </View>
             )}
           </View>
@@ -965,7 +967,7 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
                           {item.text}
                         </Text>
                         <Text style={[styles.systemMessageTime, { fontSize: scaleFont(10), marginTop: scaleHeight(4) }]}>
-                          {item.time}
+                          {formatLocalTime(item.timestamp, item.time)}
                         </Text>
                       </View>
                     </View>
@@ -1002,7 +1004,7 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
                             setFullScreenImage({
                               url: item.imageUrl!,
                               senderName: item.senderName,
-                              time: item.time,
+                              time: formatLocalTime(item.timestamp, item.time),
                             });
                           }}
                           accessibilityLabel="View image full screen"
@@ -1050,7 +1052,7 @@ export const ConsultationChatScreen: React.FC<ConsultationChatScreenProps> = ({
                           { fontSize: scaleFont(10), marginTop: scaleHeight(4) },
                         ]}
                       >
-                        {item.time}
+                        {formatLocalTime(item.timestamp, item.time)}
                       </Text>
                     </View>
                   </View>

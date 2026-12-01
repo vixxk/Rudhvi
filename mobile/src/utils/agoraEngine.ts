@@ -179,6 +179,7 @@ export interface AgoraSessionController {
   setCameraEnabled: (enabled: boolean) => void;
   switchCamera: () => void;
   setSpeakerphone: (enabled: boolean) => void;
+  ensureAudioActive?: () => void;
   destroy: () => void;
 }
 
@@ -191,6 +192,7 @@ export function startAgoraSession(config: AgoraSessionConfig): AgoraSessionContr
       setCameraEnabled: () => {},
       switchCamera: () => {},
       setSpeakerphone: () => {},
+      ensureAudioActive: () => {},
       destroy: () => {},
     };
   }
@@ -198,27 +200,75 @@ export function startAgoraSession(config: AgoraSessionConfig): AgoraSessionContr
   let engine: any = null;
   let handler: any = null;
   let destroyed = false;
+  const isVideoCall = config.callType === 'video';
+  let desiredMuted = false;
+  let desiredSpeakerOn = isVideoCall;
+  let localAudioActive = false;
+  let audioSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clientRole =
+    sdk.ClientRoleType?.ClientRoleBroadcaster ?? 1;
+  const channelProfile =
+    sdk.ChannelProfileType?.ChannelProfileCommunication ?? 0;
+
+  // Audio-only calls require explicit post-join capture, publish, subscribe & routing enforcement.
+  // Avoid calling enableAudio() inside a channel because Agora v4 warns it resets local/remote streams.
+  // Video call behavior is kept strictly untouched.
+  const syncAudioCallSession = () => {
+    if (destroyed || !engine || isVideoCall) return;
+    try {
+      if (!localAudioActive && !desiredMuted) {
+        engine.enableLocalAudio?.(true);
+      }
+      engine.muteLocalAudioStream?.(desiredMuted);
+      engine.muteAllRemoteAudioStreams?.(false);
+      engine.adjustRecordingSignalVolume?.(100);
+      engine.adjustPlaybackSignalVolume?.(100);
+      engine.updateChannelMediaOptions?.({
+        clientRoleType: clientRole,
+        publishMicrophoneTrack: !desiredMuted,
+        publishCameraTrack: false,
+        autoSubscribeAudio: true,
+        autoSubscribeVideo: false,
+        enableAudioRecordingOrPlayout: true,
+      });
+      engine.setDefaultAudioRouteToSpeakerphone?.(desiredSpeakerOn);
+      engine.setEnableSpeakerphone?.(desiredSpeakerOn);
+    } catch {}
+  };
 
   try {
     engine = sdk.createAgoraRtcEngine();
 
-    const channelProfile =
-      sdk.ChannelProfileType?.ChannelProfileCommunication ?? 0;
-    const clientRole =
-      sdk.ClientRoleType?.ClientRoleBroadcaster ?? 1;
-
     engine.initialize({
       appId: config.appId,
       channelProfile,
+      ...(!isVideoCall && sdk.AudioScenarioType
+        ? { audioScenario: sdk.AudioScenarioType.AudioScenarioDefault ?? 0 }
+        : {}),
     });
 
     handler = {
       onJoinChannelSuccess: (connection: any) => {
         if (destroyed) return;
+        if (!isVideoCall) {
+          syncAudioCallSession();
+          // Re-confirm after OS AudioManager transitions out of incoming-call ringtone focus
+          if (audioSyncTimer) clearTimeout(audioSyncTimer);
+          audioSyncTimer = setTimeout(() => {
+            syncAudioCallSession();
+          }, 300);
+        }
         config.onJoined?.(Number(connection?.localUid || config.uid || 0));
       },
       onUserJoined: (_connection: any, remoteUid: number) => {
         if (destroyed) return;
+        if (!isVideoCall) {
+          try {
+            engine?.muteRemoteAudioStream?.(remoteUid, false);
+          } catch {}
+          syncAudioCallSession();
+        }
         config.onRemoteJoined?.(remoteUid);
       },
       onUserOffline: (_connection: any, remoteUid: number) => {
@@ -234,6 +284,33 @@ export function startAgoraSession(config: AgoraSessionConfig): AgoraSessionContr
         // RemoteVideoStateStopped = 0, Starting = 1, Decoding = 2
         config.onRemoteVideoChanged?.(remoteUid, state === 1 || state === 2);
       },
+      onRemoteAudioStateChanged: (
+        _connection: any,
+        remoteUid: number,
+        state: number
+      ) => {
+        if (destroyed || isVideoCall) return;
+        if (state === 1 || state === 2) {
+          try {
+            engine?.muteRemoteAudioStream?.(remoteUid, false);
+            engine?.setEnableSpeakerphone?.(desiredSpeakerOn);
+          } catch {}
+        }
+      },
+      onLocalAudioStateChanged: (
+        _connection: any,
+        state: number
+      ) => {
+        if (destroyed || isVideoCall) return;
+        // Recording = 1, Encoding = 2, Failed = 3
+        localAudioActive = state === 1 || state === 2;
+        if (state === 3 && !desiredMuted) {
+          try {
+            engine?.enableLocalAudio?.(true);
+            engine?.muteLocalAudioStream?.(false);
+          } catch {}
+        }
+      },
       onError: (err: number, msg: string) => {
         if (destroyed) return;
         config.onError?.(err, msg);
@@ -241,25 +318,51 @@ export function startAgoraSession(config: AgoraSessionConfig): AgoraSessionContr
     };
 
     engine.registerEventHandler(handler);
-    engine.enableAudio();
-    engine.setDefaultAudioRouteToSpeakerphone?.(config.callType === 'video');
-    engine.setEnableSpeakerphone?.(config.callType === 'video');
 
-    if (config.callType === 'video') {
+    if (isVideoCall) {
+      engine.enableAudio();
+      engine.setDefaultAudioRouteToSpeakerphone?.(true);
+      engine.setEnableSpeakerphone?.(true);
       engine.enableVideo();
       engine.enableLocalVideo(true);
       engine.startPreview();
-    } else {
-      engine.disableVideo();
-    }
 
-    engine.joinChannel(config.token || '', config.channel, config.uid || 0, {
-      clientRoleType: clientRole,
-      publishMicrophoneTrack: true,
-      publishCameraTrack: config.callType === 'video',
-      autoSubscribeAudio: true,
-      autoSubscribeVideo: config.callType === 'video',
-    });
+      engine.joinChannel(config.token || '', config.channel, config.uid || 0, {
+        clientRoleType: clientRole,
+        publishMicrophoneTrack: true,
+        publishCameraTrack: true,
+        autoSubscribeAudio: true,
+        autoSubscribeVideo: true,
+      });
+    } else {
+      // Do NOT call disableVideo() here — it resets the entire engine in Agora v4.x
+      // right before joinChannel(), which breaks audio capture/routing. Video is off by default.
+      engine.setChannelProfile?.(channelProfile);
+      engine.setClientRole?.(clientRole);
+      engine.enableAudio();
+      engine.setAudioProfile?.(
+        sdk.AudioProfileType?.AudioProfileSpeechStandard ?? 1,
+        sdk.AudioScenarioType?.AudioScenarioDefault ?? 0
+      );
+      engine.setAudioScenario?.(sdk.AudioScenarioType?.AudioScenarioDefault ?? 0);
+      engine.enableLocalAudio?.(true);
+      engine.muteLocalAudioStream?.(false);
+      engine.muteAllRemoteAudioStreams?.(false);
+      engine.adjustRecordingSignalVolume?.(100);
+      engine.adjustPlaybackSignalVolume?.(100);
+      engine.enableAudioVolumeIndication?.(300, 3, true);
+      engine.setDefaultAudioRouteToSpeakerphone?.(desiredSpeakerOn);
+
+      engine.joinChannel(config.token || '', config.channel, config.uid || 0, {
+        channelProfile,
+        clientRoleType: clientRole,
+        publishMicrophoneTrack: true,
+        publishCameraTrack: false,
+        autoSubscribeAudio: true,
+        autoSubscribeVideo: false,
+        enableAudioRecordingOrPlayout: true,
+      });
+    }
   } catch (err: any) {
     console.warn('[AgoraEngine] Engine start failed:', err?.message);
     return {
@@ -268,6 +371,7 @@ export function startAgoraSession(config: AgoraSessionConfig): AgoraSessionContr
       setCameraEnabled: () => {},
       switchCamera: () => {},
       setSpeakerphone: () => {},
+      ensureAudioActive: () => {},
       destroy: () => {},
     };
   }
@@ -275,9 +379,20 @@ export function startAgoraSession(config: AgoraSessionConfig): AgoraSessionContr
   return {
     isNativeReady: true,
     setMuted: (muted: boolean) => {
+      desiredMuted = muted;
       if (destroyed || !engine) return;
       try {
-        engine.muteLocalAudioStream(muted);
+        if (!isVideoCall) {
+          if (!muted) {
+            engine.enableLocalAudio?.(true);
+          }
+          engine.muteLocalAudioStream?.(muted);
+          engine.updateChannelMediaOptions?.({
+            publishMicrophoneTrack: !muted,
+          });
+        } else {
+          engine.muteLocalAudioStream(muted);
+        }
       } catch {}
     },
     setCameraEnabled: (enabled: boolean) => {
@@ -299,20 +414,33 @@ export function startAgoraSession(config: AgoraSessionConfig): AgoraSessionContr
       } catch {}
     },
     setSpeakerphone: (enabled: boolean) => {
+      desiredSpeakerOn = enabled;
       if (destroyed || !engine) return;
       try {
+        if (!isVideoCall) {
+          engine.setDefaultAudioRouteToSpeakerphone?.(enabled);
+        }
         engine.setEnableSpeakerphone(enabled);
       } catch {}
+    },
+    ensureAudioActive: () => {
+      syncAudioCallSession();
     },
     destroy: () => {
       if (destroyed) return;
       destroyed = true;
+      if (audioSyncTimer) {
+        clearTimeout(audioSyncTimer);
+        audioSyncTimer = null;
+      }
       try {
         if (engine) {
           if (handler && engine.unregisterEventHandler) {
             engine.unregisterEventHandler(handler);
           }
-          engine.stopPreview?.();
+          if (isVideoCall) {
+            engine.stopPreview?.();
+          }
           engine.leaveChannel?.();
           engine.release?.();
         }

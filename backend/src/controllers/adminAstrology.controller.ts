@@ -4,10 +4,11 @@ import { DailyRashifal } from '../models/dailyRashifal.model';
 import { Kundli } from '../models/kundli.model';
 import { runDailyRashifalJob, ALL_ZODIAC_SIGNS } from '../jobs/rashifalCron';
 import { sendSuccess, sendError } from '../utils/apiResponse';
+import { getISTDateKey } from '../utils/timeUtils';
 
 export async function getAdminRashifalCronStatus(req: Request, res: Response): Promise<void> {
   try {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getISTDateKey();
     let totalCached = 0;
     let todayCached = 0;
     let lastRecord: any = null;

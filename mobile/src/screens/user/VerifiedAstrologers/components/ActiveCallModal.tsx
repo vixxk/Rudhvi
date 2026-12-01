@@ -217,9 +217,18 @@ export default function ActiveCallModal({
           token: sessionMeta.token,
           uid: sessionMeta.uid,
           callType: chosenCallType,
+          onJoined: () => {
+            if (!isMounted) return;
+            if (chosenCallType === 'audio') {
+              agoraCtrlRef.current?.ensureAudioActive?.();
+            }
+          },
           onRemoteJoined: (rUid) => {
             if (!isMounted) return;
             setRemoteUid(rUid);
+            if (chosenCallType === 'audio') {
+              agoraCtrlRef.current?.ensureAudioActive?.();
+            }
           },
           onRemoteLeft: () => {
             if (!isMounted) return;
@@ -230,6 +239,9 @@ export default function ActiveCallModal({
             if (!isMounted) return;
             setRemoteUid(rUid);
             setRemoteVideoActive(active);
+          },
+          onError: (code, msg) => {
+            console.warn(`[ActiveCallModal] Agora error ${code}:`, msg);
           },
         });
         agoraCtrlRef.current = ctrl;
@@ -271,6 +283,9 @@ export default function ActiveCallModal({
               setCallState((prev) => {
                 if (prev !== 'connected') {
                   incomingCallNative.startCallService(astrologer.name, chosenCallType);
+                  if (chosenCallType === 'audio') {
+                    agoraCtrlRef.current?.ensureAudioActive?.();
+                  }
                   return 'connected';
                 }
                 return prev;
@@ -454,10 +469,11 @@ export default function ActiveCallModal({
   return (
     <Modal
       visible={visible}
-      transparent
+      transparent={false}
       animationType="fade"
       onRequestClose={handleEndCall}
       statusBarTranslucent
+      navigationBarTranslucent
     >
       <View style={styles.overlay}>
         <StatusBar barStyle="light-content" />
@@ -648,16 +664,9 @@ export default function ActiveCallModal({
           </View>
         )}
 
-        {/* In-Call Quick Recharge Modal */}
-        <Modal
-          visible={showQuickRechargeModal}
-          transparent
-          statusBarTranslucent={true}
-          navigationBarTranslucent={true}
-          animationType="fade"
-          onRequestClose={() => setShowQuickRechargeModal(false)}
-        >
-          <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center', padding: scaleWidth(20) }}>
+        {/* In-Call Quick Recharge Overlay */}
+        {showQuickRechargeModal && (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'center', alignItems: 'center', padding: scaleWidth(20), zIndex: 100, elevation: 30 }]}>
             <View style={{ backgroundColor: '#FFFFFF', borderRadius: scaleWidth(16), padding: scaleWidth(20), width: '100%', maxWidth: 360 }}>
               <Text style={{ fontSize: scaleFont(16), fontWeight: '700', color: '#1E293B', marginBottom: scaleHeight(4) }}>
                 Quick Call Top-up
@@ -695,7 +704,7 @@ export default function ActiveCallModal({
               </TouchableOpacity>
             </View>
           </View>
-        </Modal>
+        )}
 
         {/* ================= CENTER ASTROLOGER HERO & SINGLE STATUS ================= */}
         <View style={styles.centerContainer}>
@@ -741,8 +750,8 @@ export default function ActiveCallModal({
             </>
           )}
 
-          {/* Single Connection State / Timer Pill — hidden during ringing (shown above header) */}
-          {callState !== 'ringing' && (
+          {/* Single Connection State Pill — hidden during ringing (above) & connected (in header) */}
+          {(callState === 'connecting' || callState === 'securing_agora') && (
           <View
             style={[
               styles.statusBox,
@@ -755,24 +764,12 @@ export default function ActiveCallModal({
               },
             ]}
           >
-            {(callState === 'connecting' || callState === 'securing_agora') && (
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <ActivityIndicator size="small" color="#FCD34D" style={{ marginRight: 8 }} />
-                <Text style={[styles.statusText, { fontSize: scaleFont(13), color: '#FCD34D' }]}>
-                  Connecting...
-                </Text>
-              </View>
-            )}
-
-            {callState === 'connected' && (
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <View style={styles.greenPulse} />
-                <Text style={[styles.statusText, { fontSize: scaleFont(14), color: '#4ADE80', marginLeft: 8 }]}>
-                  {showRemoteVideo ? `${astrologer.name} • ` : 'Connected • '}
-                  {formatTimer(secondsElapsed)}
-                </Text>
-              </View>
-            )}
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <ActivityIndicator size="small" color="#FCD34D" style={{ marginRight: 8 }} />
+              <Text style={[styles.statusText, { fontSize: scaleFont(13), color: '#FCD34D' }]}>
+                Connecting...
+              </Text>
+            </View>
           </View>
           )}
         </View>
@@ -901,20 +898,19 @@ export default function ActiveCallModal({
           </View>
         </View>
 
-        {/* ================= PERMISSION REQUIRED MODAL ================= */}
+        {/* ================= PERMISSION REQUIRED OVERLAY ================= */}
         {permissionPrompt && (
-          <Modal visible transparent animationType="fade">
-            <View style={styles.concludedOverlay}>
-              <View
-                style={[
-                  styles.concludedCard,
-                  {
-                    width: Math.min(width - scaleWidth(36), 400),
-                    borderRadius: scaleWidth(20),
-                    padding: scaleWidth(24),
-                  },
-                ]}
-              >
+          <View style={[StyleSheet.absoluteFill, styles.concludedOverlay, { zIndex: 100, elevation: 30 }]}>
+            <View
+              style={[
+                styles.concludedCard,
+                {
+                  width: Math.min(width - scaleWidth(36), 400),
+                  borderRadius: scaleWidth(20),
+                  padding: scaleWidth(24),
+                },
+              ]}
+            >
                 <View style={[styles.concludedIconCircle, { backgroundColor: '#FEF3C7' }]}>
                   <Ionicons name={isVideo ? 'videocam-outline' : 'mic-outline'} size={scaleFont(32)} color="#D97706" />
                 </View>
@@ -966,26 +962,24 @@ export default function ActiveCallModal({
                       {permissionPrompt.canAskAgain ? 'Grant Access' : 'Open Settings'}
                     </Text>
                   </TouchableOpacity>
-                </View>
               </View>
             </View>
-          </Modal>
+          </View>
         )}
 
-        {/* ================= CALL DECLINED / NOT CONNECTED MODAL ================= */}
+        {/* ================= CALL DECLINED / NOT CONNECTED OVERLAY ================= */}
         {(callOutcome === 'rejected' || callOutcome === 'not_connected') && (
-          <Modal visible transparent animationType="fade">
-            <View style={styles.concludedOverlay}>
-              <View
-                style={[
-                  styles.concludedCard,
-                  {
-                    width: Math.min(width - scaleWidth(36), 400),
-                    borderRadius: scaleWidth(20),
-                    padding: scaleWidth(24),
-                  },
-                ]}
-              >
+          <View style={[StyleSheet.absoluteFill, styles.concludedOverlay, { zIndex: 100, elevation: 30 }]}>
+            <View
+              style={[
+                styles.concludedCard,
+                {
+                  width: Math.min(width - scaleWidth(36), 400),
+                  borderRadius: scaleWidth(20),
+                  padding: scaleWidth(24),
+                },
+              ]}
+            >
                 <View
                   style={[
                     styles.concludedIconCircle,
@@ -1039,26 +1033,24 @@ export default function ActiveCallModal({
                       Try Again
                     </Text>
                   </TouchableOpacity>
-                </View>
               </View>
             </View>
-          </Modal>
+          </View>
         )}
 
-        {/* ================= CONSULTATION CONCLUDED MODAL ================= */}
+        {/* ================= CONSULTATION CONCLUDED OVERLAY ================= */}
         {callOutcome === 'connected_ended' && concludedData && (
-          <Modal visible transparent animationType="fade">
-            <View style={styles.concludedOverlay}>
-              <View
-                style={[
-                  styles.concludedCard,
-                  {
-                    width: Math.min(width - scaleWidth(36), 400),
-                    borderRadius: scaleWidth(20),
-                    padding: scaleWidth(24),
-                  },
-                ]}
-              >
+          <View style={[StyleSheet.absoluteFill, styles.concludedOverlay, { zIndex: 100, elevation: 30 }]}>
+            <View
+              style={[
+                styles.concludedCard,
+                {
+                  width: Math.min(width - scaleWidth(36), 400),
+                  borderRadius: scaleWidth(20),
+                  padding: scaleWidth(24),
+                },
+              ]}
+            >
                 <View style={styles.concludedIconCircle}>
                   <Ionicons name="checkmark-done" size={scaleFont(34)} color="#16A34A" />
                 </View>
@@ -1101,7 +1093,6 @@ export default function ActiveCallModal({
                 </TouchableOpacity>
               </View>
             </View>
-          </Modal>
         )}
       </View>
     </Modal>

@@ -1,4 +1,5 @@
 import { env } from '../config/env';
+import { getISTDateKey } from '../utils/timeUtils';
 
 export interface AstrologyBirthParams {
   day: number;
@@ -362,7 +363,7 @@ export class AstrologyApiService {
     if (apiRes && apiRes.prediction) {
       return {
         zodiac: rashiName,
-        predictionDate: new Date().toISOString().split('T')[0],
+        predictionDate: getISTDateKey(),
         love: apiRes.prediction.personal_life || 'Venus blesses your relationships with warmth and harmony today.',
         career: apiRes.prediction.profession || 'Favorable transits support career expansion and clear decision making.',
         health: apiRes.prediction.health || 'High vitality and balanced energy support your spiritual wellness.',
@@ -407,7 +408,7 @@ export class AstrologyApiService {
 
     return {
       zodiac: VEDIC_RASHIS[rashiIdx]?.name || rashiName,
-      predictionDate: new Date().toISOString().split('T')[0],
+      predictionDate: getISTDateKey(),
       love: lovePredictions[combinedHash % lovePredictions.length],
       career: careerPredictions[(combinedHash + 1) % careerPredictions.length],
       health: healthPredictions[(combinedHash + 2) % healthPredictions.length],

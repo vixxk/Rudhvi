@@ -9,6 +9,7 @@ import AstrologerAccount from '../models/astrologerAccount.model';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 import sseService from '../services/sseService';
 import PushService from '../services/pushService';
+import { formatISTTime, getISTDateKey } from '../utils/timeUtils';
 
 const ACTIVE_CHAT_VIEWER_TTL_MS = 12_000;
 const activeChatViewers = new Map<string, { userLastActiveAt?: number; astroLastActiveAt?: number }>();
@@ -563,7 +564,7 @@ export async function startOrGetConsultation(req: Request, res: Response): Promi
         senderRole: 'system' as any,
         senderName: 'System',
         text: `Consultation session connected with ${astrologerName}. Ask your question below — timer and billing will begin once ${astrologerName} sends the first reply.`,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        time: formatISTTime(),
         timestamp: new Date(),
       };
 
@@ -673,7 +674,7 @@ export async function requestConsultation(req: Request, res: Response): Promise<
       senderRole: 'user' as const,
       senderName: devoteeProfile.fullName || userName,
       text: `Namaste Acharya ji 🙏\nI have requested a ${channel} consultation on "${topic}". Please accept to begin.`,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      time: formatISTTime(),
       timestamp: new Date(),
     };
 
@@ -801,7 +802,7 @@ export async function scheduleConsultation(req: Request, res: Response): Promise
     }
 
     const consultationId = 'SCHED-' + Math.floor(10000 + Math.random() * 90000);
-    const resolvedDate = scheduledDate || new Date().toISOString().split('T')[0];
+    const resolvedDate = scheduledDate || getISTDateKey();
     const resolvedSlot = scheduledTimeSlot || '10:00 AM - 10:30 AM';
     const cleanTopic = typeof topic === 'string' ? topic.trim() : '';
     const resolvedUserName = devoteeProfile.fullName || userName;
@@ -831,7 +832,7 @@ export async function scheduleConsultation(req: Request, res: Response): Promise
           senderRole: 'astrologer' as const,
           senderName: 'System',
           text: `Sacred ${channel} consultation successfully scheduled for ${resolvedDate} at ${resolvedSlot}.${cleanTopic ? ` Purpose: ${cleanTopic}` : ''}`,
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          time: formatISTTime(),
           timestamp: new Date(),
         },
       ],
@@ -976,7 +977,7 @@ export async function respondToConsultation(req: Request, res: Response): Promis
     }
 
     const now = new Date();
-    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const timeStr = formatISTTime(now);
 
     if (decision === 'accepted') {
       session.status = 'active';
@@ -1143,7 +1144,7 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
     }
 
     const now = new Date();
-    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const timeStr = formatISTTime(now);
 
     const newMsg = {
       id: 'msg_' + Date.now(),
