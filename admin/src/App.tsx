@@ -28,6 +28,8 @@ import AstrologerKycDecisionView from './components/AstrologerKycDecisionView';
 import { ConsultationsView } from './components/ConsultationsView';
 import AdminRashifalCronView from './components/AdminRashifalCronView';
 import AdminKundliView from './components/AdminKundliView';
+import AdminAiChatsView from './components/AdminAiChatsView';
+import AdminPalmReadingsView from './components/AdminPalmReadingsView';
 import OverviewView from './components/OverviewView';
 import GenericSectionView from './components/GenericSectionView';
 import DailyTransactionsView from './components/DailyTransactionsView';
@@ -196,6 +198,8 @@ export function App(): React.JSX.Element {
     if (pathname.startsWith('/astrologers')) return 'Astrologers';
     if (pathname.startsWith('/chats')) return 'Chat Consultations';
     if (pathname.startsWith('/consultations')) return 'Call Consultations';
+    if (pathname.startsWith('/ai-chats')) return 'AI Astrology Chats';
+    if (pathname.startsWith('/palm-readings')) return 'Hastarekha Palm Readings';
     if (pathname.startsWith('/rashifal')) return 'Rashifal';
     if (pathname.startsWith('/kundlis')) return 'User Kundli Records';
     if (pathname.startsWith('/users')) return 'Devotees';
@@ -242,6 +246,14 @@ export function App(): React.JSX.Element {
         break;
       case 'chats':
         navigate('/chats');
+        break;
+      case 'ai_chats':
+      case 'ai-chats':
+        navigate('/ai-chats');
+        break;
+      case 'palm_readings':
+      case 'palm-readings':
+        navigate('/palm-readings');
         break;
       case 'rashifal_cron':
       case 'rashifal':
@@ -425,6 +437,10 @@ export function App(): React.JSX.Element {
 
             {/* User Kundli Records */}
             <Route path="/kundlis" element={<AdminKundliView />} />
+
+            {/* AI Astrology Chats & Palm Readings */}
+            <Route path="/ai-chats" element={<AdminAiChatsView />} />
+            <Route path="/palm-readings" element={<AdminPalmReadingsView />} />
 
             {/* Redirect /pandits to dashboard */}
             <Route path="/pandits/*" element={<Navigate to="/" replace />} />

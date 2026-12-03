@@ -110,14 +110,107 @@ export async function fetchProducts(params: ProductQueryParams = {}): Promise<an
   return apiRequest(endpoint);
 }
 
-export async function fetchAiChatSession(userId = 'default_user'): Promise<any> {
-  return apiRequest(`/ai-chat/session?userId=${encodeURIComponent(userId)}`);
+export async function fetchAiChatSession(
+  userId = 'default_user',
+  astrologerName = 'Rishi Vedant',
+  language = 'English',
+  ratePerMin?: number
+): Promise<any> {
+  const params = new URLSearchParams({
+    userId,
+    astrologerName,
+    language,
+  });
+  if (typeof ratePerMin === 'number') {
+    params.append('ratePerMin', String(ratePerMin));
+  }
+  return apiRequest(`/ai-chat/session?${params.toString()}`);
 }
 
-export async function unlockAiChatSession(userId = 'default_user'): Promise<any> {
+export async function unlockAiChatSession(
+  userId = 'default_user',
+  astrologerName = 'Rishi Vedant',
+  deductFromWallet = false
+): Promise<any> {
   return apiRequest('/ai-chat/unlock', {
     method: 'POST',
-    body: JSON.stringify({ userId }),
+    body: JSON.stringify({ userId, astrologerName, deductFromWallet }),
+  });
+}
+
+export async function syncAiChatTrialApi(
+  userId = 'default_user',
+  astrologerName = 'Rishi Vedant',
+  freeSecondsUsed = 0,
+  ratePerMin?: number,
+  language = 'English',
+  astrologerSpecialty = 'Vedic Astrology & Kundli AI'
+): Promise<any> {
+  return apiRequest('/ai-chat/trial-progress', {
+    method: 'POST',
+    body: JSON.stringify({
+      userId,
+      astrologerName,
+      freeSecondsUsed,
+      ratePerMin,
+      language,
+      astrologerSpecialty,
+    }),
+  });
+}
+
+export async function startPaidAiChatSessionApi(
+  userId = 'default_user',
+  astrologerName = 'Rishi Vedant',
+  ratePerMin?: number,
+  language = 'English',
+  astrologerSpecialty = 'Vedic Astrology & Kundli AI'
+): Promise<any> {
+  return apiRequest('/ai-chat/start-paid', {
+    method: 'POST',
+    body: JSON.stringify({
+      userId,
+      astrologerName,
+      ratePerMin,
+      language,
+      astrologerSpecialty,
+    }),
+  });
+}
+
+export async function deductAiChatMinuteApi(
+  userId = 'default_user',
+  astrologerName = 'Rishi Vedant',
+  paidSeconds = 60,
+  ratePerMin?: number
+): Promise<any> {
+  return apiRequest('/ai-chat/deduct-minute', {
+    method: 'POST',
+    body: JSON.stringify({ userId, astrologerName, paidSeconds, ratePerMin }),
+  });
+}
+
+export async function endAiChatSessionApi(
+  userId = 'default_user',
+  astrologerName = 'Rishi Vedant',
+  freeSecondsUsed = 0,
+  paidSecondsUsed = 0,
+  ratePerMin?: number
+): Promise<any> {
+  return apiRequest('/ai-chat/end', {
+    method: 'POST',
+    body: JSON.stringify({ userId, astrologerName, freeSecondsUsed, paidSecondsUsed, ratePerMin }),
+  });
+}
+
+export async function clearAiChatSessionApi(
+  userId = 'default_user',
+  astrologerName = 'Rishi Vedant',
+  language = 'English'
+): Promise<any> {
+  return apiRequest('/ai-chat/clear', {
+    method: 'POST',
+    body: JSON.stringify({ userId, astrologerName, language }),
   });
 }
 
@@ -145,6 +238,18 @@ export async function fetchLatestKundliApi(userId = 'default_user'): Promise<any
   return apiRequest(`/kundli/latest?userId=${encodeURIComponent(userId)}`);
 }
 
+export async function fetchUserKundlisApi(userId = 'default_user'): Promise<any> {
+  return apiRequest(`/kundli/list?userId=${encodeURIComponent(userId)}`);
+}
+
+export async function fetchUserKundliMatchesApi(userId = 'default_user'): Promise<any> {
+  return apiRequest(`/kundli/matches?userId=${encodeURIComponent(userId)}`);
+}
+
+export async function deleteKundliApi(id: string): Promise<any> {
+  return apiRequest(`/kundli/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
 export async function generateRashifalApi(data: any): Promise<any> {
   return apiRequest('/rashifal/generate', {
     method: 'POST',
@@ -152,14 +257,47 @@ export async function generateRashifalApi(data: any): Promise<any> {
   });
 }
 
-export async function fetchLatestRashifalApi(userId = 'default_user'): Promise<any> {
-  return apiRequest(`/rashifal/latest?userId=${encodeURIComponent(userId)}`);
+export async function fetchLatestRashifalApi(userId = 'default_user', language = 'English'): Promise<any> {
+  return apiRequest(`/rashifal/latest?userId=${encodeURIComponent(userId)}&language=${encodeURIComponent(language)}`);
 }
 
-export async function fetchDailyRashifalBySignApi(sign: string, offset = 0, date?: string): Promise<any> {
-  const params = new URLSearchParams({ offset: String(offset) });
+export async function fetchUserRashifalsApi(userId = 'default_user'): Promise<any> {
+  return apiRequest(`/rashifal/list?userId=${encodeURIComponent(userId)}`);
+}
+
+export async function fetchDailyRashifalBySignApi(
+  sign: string,
+  offset = 0,
+  date?: string,
+  language = 'English'
+): Promise<any> {
+  const params = new URLSearchParams({ offset: String(offset), language });
   if (date) params.append('date', date);
   return apiRequest(`/rashifal/sign/${encodeURIComponent(sign)}?${params.toString()}`);
+}
+
+export async function analyzePalmReadingApi(payload: {
+  userId?: string;
+  userName?: string;
+  userPhone?: string;
+  handSide?: 'left' | 'right';
+  imageBase64?: string;
+  imageUrl?: string;
+  mimeType?: string;
+  language?: string;
+}): Promise<any> {
+  return apiRequest('/palm-reading/analyze', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchPalmReadingHistoryApi(userId = 'default_user'): Promise<any> {
+  return apiRequest(`/palm-reading/history?userId=${encodeURIComponent(userId)}`);
+}
+
+export async function fetchLatestPalmReadingApi(userId = 'default_user'): Promise<any> {
+  return apiRequest(`/palm-reading/latest?userId=${encodeURIComponent(userId)}`);
 }
 
 export async function loginAstrologerApi(credentials: { email: string; password: string; rememberMe?: boolean }): Promise<any> {
@@ -243,29 +381,10 @@ export async function signupUserOtpApi(payload: {
   otp: string;
   preferredLanguage?: string;
 }): Promise<any> {
-  try {
-    return await apiRequest('/auth/user/signup', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  } catch (err) {
-    // Graceful offline fallback
-    return {
-      success: true,
-      message: 'Account created successfully',
-      data: {
-        token: `mock_user_token_${Date.now()}`,
-        user: {
-          userId: `user_${payload.mobileNumber.replace(/[^0-9]/g, '')}`,
-          fullName: payload.fullName,
-          mobileNumber: payload.mobileNumber,
-          gender: payload.gender || '',
-          dateOfBirth: payload.dateOfBirth || '',
-          isMobileVerified: true,
-        },
-      },
-    };
-  }
+  return apiRequest('/auth/user/signup', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function createOrderApi(orderData: any): Promise<any> {
@@ -281,10 +400,28 @@ export async function fetchUserOrdersApi(userId = 'default_user', phone?: string
   return apiRequest(`/orders?${params.toString()}`);
 }
 
-export async function sendAiChatMessageApi(message: string, userId = 'default_user'): Promise<any> {
+export async function sendAiChatMessageApi(
+  message: string,
+  userId = 'default_user',
+  options?: {
+    astrologerName?: string;
+    astrologerSpecialty?: string;
+    language?: string;
+    userName?: string;
+    birthDetails?: any;
+    elapsedSeconds?: number;
+    paidSeconds?: number;
+    paidSessionConfirmed?: boolean;
+    ratePerMin?: number;
+  }
+): Promise<any> {
   return apiRequest('/ai-chat/message', {
     method: 'POST',
-    body: JSON.stringify({ message, userId }),
+    body: JSON.stringify({
+      message,
+      userId,
+      ...(options || {}),
+    }),
   });
 }
 
@@ -302,10 +439,14 @@ export async function updateAstrologerProfileApi(data: any): Promise<any> {
   });
 }
 
-export async function matchKundliApi(male: any, female: any): Promise<any> {
+export async function matchKundliApi(
+  male: any,
+  female: any,
+  meta?: { userId?: string; userName?: string; language?: string }
+): Promise<any> {
   return apiRequest('/kundli/match', {
     method: 'POST',
-    body: JSON.stringify({ male, female }),
+    body: JSON.stringify({ male, female, ...(meta || {}) }),
   });
 }
 

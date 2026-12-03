@@ -71,11 +71,6 @@ export const getProfile = async (req: Request, res: Response, next: NextFunction
     if (!profile) {
       profile = getDefaultProfile(userId);
       inMemoryProfiles.set(userId, profile);
-      if (mongoose.connection.readyState === 1) {
-        try {
-          await UserProfile.create(profile);
-        } catch {}
-      }
     }
 
     const safeProfile = profile

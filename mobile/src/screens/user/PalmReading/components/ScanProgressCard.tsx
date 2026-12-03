@@ -5,113 +5,166 @@ import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { TranslationDictionary } from '../../../../i18n/translations';
+import { AiFeatureTranslation } from '../../../../i18n/aiFeatureTranslations';
 
 interface ScanProgressCardProps {
-  progress?: number; // 76
-  onUploadPhotoPress?: () => void;
+  progress: number;
+  isScanning: boolean;
+  hasResult?: boolean;
+  onCaptureCameraPress: () => void;
+  onUploadPhotoPress: () => void;
   strings: TranslationDictionary;
+  aiStrings: AiFeatureTranslation;
 }
 
 export default function ScanProgressCard({
-  progress = 76,
+  progress,
+  isScanning,
+  hasResult = false,
+  onCaptureCameraPress,
   onUploadPhotoPress,
   strings,
+  aiStrings,
 }: ScanProgressCardProps): React.JSX.Element {
-  const { scaleFont } = useResponsive();
+  const { scaleFont, scaleWidth, scaleHeight } = useResponsive();
+
+  const heartDone = progress >= 45 || hasResult;
+  const headDone = progress >= 75 || hasResult;
+  const lifeDone = progress >= 100 || hasResult;
 
   return (
-    <View style={styles.container}>
-      {/* Scanning status and percentage */}
-      <View style={styles.statusCard}>
-        <View style={styles.topStatusRow}>
-          <Text style={[styles.scanTitle, { fontSize: scaleFont(16.5) }]}>
-            {strings.scanningYourPalm}
-          </Text>
-          <Text style={[styles.percentText, { fontSize: scaleFont(18) }]}>
-            {progress}%
-          </Text>
-        </View>
-
-        {/* Progress bar */}
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressBar, { width: `${progress}%` }]} />
-        </View>
-
-        {/* Line Detection Checklist */}
-        <View style={styles.detectionRow}>
-          {/* Heart Line */}
-          <View style={styles.lineItem}>
-            <Ionicons name="heart-outline" size={scaleFont(15)} color="#8B4513" style={{ marginRight: 4 }} />
-            <Text style={[styles.lineName, { fontSize: scaleFont(11.5) }]}>
-              {strings.heartLine}
+    <View style={[styles.container, { marginVertical: scaleHeight(4) }]}>
+      {(isScanning || hasResult) && (
+        <View
+          style={[
+            styles.statusCard,
+            {
+              borderRadius: scaleWidth(14),
+              padding: scaleWidth(14),
+              marginBottom: scaleHeight(8),
+            },
+          ]}
+        >
+          <View style={styles.topStatusRow}>
+            <Text
+              numberOfLines={1}
+              style={[styles.scanTitle, { fontSize: scaleFont(15.5), flex: 1, marginRight: scaleWidth(8) }]}
+            >
+              {isScanning ? aiStrings.analyzingPalm : aiStrings.analysisComplete}
             </Text>
-            <Ionicons name="checkmark-circle" size={scaleFont(14)} color="#2E7D32" style={{ marginLeft: 4 }} />
+            <Text style={[styles.percentText, { fontSize: scaleFont(17) }]}>
+              {progress}%
+            </Text>
           </View>
 
-          <View style={styles.separator} />
-
-          {/* Head Line */}
-          <View style={styles.lineItem}>
-            <Ionicons name="bulb-outline" size={scaleFont(15)} color="#8B4513" style={{ marginRight: 4 }} />
-            <Text style={[styles.lineName, { fontSize: scaleFont(11.5) }]}>
-              {strings.headLine}
-            </Text>
-            <Ionicons name="checkmark-circle" size={scaleFont(14)} color="#2E7D32" style={{ marginLeft: 4 }} />
+          <View
+            style={[
+              styles.progressTrack,
+              {
+                height: scaleHeight(7),
+                borderRadius: scaleWidth(4),
+                marginVertical: scaleHeight(10),
+              },
+            ]}
+          >
+            <View style={[styles.progressBar, { width: `${progress}%`, borderRadius: scaleWidth(4) }]} />
           </View>
 
-          <View style={styles.separator} />
-
-          {/* Life Line */}
-          <View style={styles.lineItem}>
-            <Ionicons name="leaf-outline" size={scaleFont(15)} color="#8B4513" style={{ marginRight: 4 }} />
-            <Text style={[styles.lineName, { fontSize: scaleFont(11.5) }]}>
-              {strings.lifeLine}
-            </Text>
-            <Ionicons name="radio-button-off" size={scaleFont(14)} color="#C62828" style={{ marginLeft: 4 }} />
+          <View style={styles.detectionRow}>
+            {[
+              { key: 'heart', icon: 'heart-outline' as const, label: strings.heartLine, done: heartDone },
+              { key: 'head', icon: 'bulb-outline' as const, label: strings.headLine, done: headDone },
+              { key: 'life', icon: 'leaf-outline' as const, label: strings.lifeLine, done: lifeDone },
+            ].map((item, idx) => (
+              <React.Fragment key={item.key}>
+                {idx > 0 && <View style={[styles.separator, { height: scaleHeight(16), marginHorizontal: scaleWidth(4) }]} />}
+                <View style={[styles.lineItem, { flex: 1, justifyContent: 'center' }]}>
+                  <Ionicons name={item.icon} size={scaleFont(13)} color="#8B4513" style={{ marginRight: scaleWidth(3) }} />
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.75}
+                    style={[styles.lineName, { fontSize: scaleFont(11), flexShrink: 1 }]}
+                  >
+                    {item.label}
+                  </Text>
+                  <Ionicons
+                    name={item.done ? 'checkmark-circle' : 'ellipse-outline'}
+                    size={scaleFont(13)}
+                    color={item.done ? '#2E7D32' : '#9CA3AF'}
+                    style={{ marginLeft: scaleWidth(3) }}
+                  />
+                </View>
+              </React.Fragment>
+            ))}
           </View>
         </View>
-      </View>
+      )}
 
-      {/* Privacy Shield Box */}
-      <View style={styles.privacyBox}>
-        <Ionicons name="lock-closed-outline" size={scaleFont(15)} color="#8B5E3C" style={{ marginRight: 6 }} />
-        <Text style={[styles.privacyText, { fontSize: scaleFont(11.5) }]}>
+      <View
+        style={[
+          styles.privacyBox,
+          {
+            borderRadius: scaleWidth(10),
+            paddingVertical: scaleHeight(8),
+            paddingHorizontal: scaleWidth(10),
+            marginVertical: scaleHeight(8),
+          },
+        ]}
+      >
+        <Ionicons name="lock-closed-outline" size={scaleFont(15)} color="#8B5E3C" style={{ marginRight: scaleWidth(6) }} />
+        <Text style={[styles.privacyText, { fontSize: scaleFont(11.5), flexShrink: 1 }]}>
           {strings.palmPrivate}
         </Text>
       </View>
 
-      {/* Scanning In Progress Button */}
-      <View style={styles.actionBtn}>
-        <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 8 }} />
-        <Text style={[styles.actionBtnText, { fontSize: scaleFont(14) }]}>
-          {strings.scanningInProgress}
-        </Text>
-      </View>
+      {isScanning ? (
+        <View style={[styles.actionBtn, { paddingVertical: scaleHeight(13), borderRadius: scaleWidth(24) }]}>
+          <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: scaleWidth(8) }} />
+          <Text style={[styles.actionBtnText, { fontSize: scaleFont(14) }]}>
+            {aiStrings.analyzingPalm}
+          </Text>
+        </View>
+      ) : (
+        <>
+          <TouchableOpacity
+            activeOpacity={0.88}
+            onPress={onCaptureCameraPress}
+            style={[styles.actionBtn, { paddingVertical: scaleHeight(13), borderRadius: scaleWidth(24) }]}
+          >
+            <Ionicons name="camera" size={scaleFont(18)} color="#FFFFFF" style={{ marginRight: scaleWidth(8) }} />
+            <Text style={[styles.actionBtnText, { fontSize: scaleFont(14.5) }]}>
+              {aiStrings.takePalmPhoto}
+            </Text>
+          </TouchableOpacity>
 
-      {/* Upload photo link */}
-      <TouchableOpacity
-        activeOpacity={0.7}
-        onPress={onUploadPhotoPress}
-        style={styles.uploadLink}
-      >
-        <Text style={[styles.uploadLinkText, { fontSize: scaleFont(12) }]}>
-          {strings.uploadPhotoInstead}
-        </Text>
-      </TouchableOpacity>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={onUploadPhotoPress}
+            style={[
+              styles.galleryBtn,
+              { paddingVertical: scaleHeight(11), marginTop: scaleHeight(8), borderRadius: scaleWidth(24) },
+            ]}
+          >
+            <Ionicons name="images-outline" size={scaleFont(17)} color={colors.primary} style={{ marginRight: scaleWidth(8) }} />
+            <Text style={[styles.galleryBtnText, { fontSize: scaleFont(13.5) }]}>
+              {aiStrings.chooseFromGallery}
+            </Text>
+          </TouchableOpacity>
+        </>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    marginVertical: 4,
+    width: '100%',
   },
   statusCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#F0ECE4',
-    padding: 14,
+    borderColor: '#EFE7DA',
     shadowColor: '#C49774',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,
@@ -128,20 +181,17 @@ const styles = StyleSheet.create({
     color: '#1C1C1E',
   },
   percentText: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     color: colors.primary,
   },
   progressTrack: {
-    height: 7,
     backgroundColor: '#F3EFE8',
-    borderRadius: 4,
-    marginVertical: 10,
     overflow: 'hidden',
   },
   progressBar: {
     height: '100%',
     backgroundColor: colors.primary,
-    borderRadius: 4,
   },
   detectionRow: {
     flexDirection: 'row',
@@ -159,7 +209,6 @@ const styles = StyleSheet.create({
   },
   separator: {
     width: 1,
-    height: 16,
     backgroundColor: '#EBE5DA',
   },
   privacyBox: {
@@ -169,21 +218,17 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFF5EB',
     borderWidth: 1,
     borderColor: '#F5E4CE',
-    borderRadius: 10,
-    paddingVertical: 7,
-    marginVertical: 10,
   },
   privacyText: {
     fontFamily: typography.sansRegular,
     color: '#6B4E38',
+    textAlign: 'center',
   },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,
-    borderRadius: 24,
-    paddingVertical: 12,
     shadowColor: colors.primary,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
@@ -195,15 +240,17 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '700',
   },
-  uploadLink: {
+  galleryBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 8,
-    marginTop: 2,
+    backgroundColor: '#FFF8F6',
+    borderWidth: 1.2,
+    borderColor: '#E9C5C8',
   },
-  uploadLinkText: {
-    fontFamily: typography.sansMedium,
+  galleryBtnText: {
+    fontFamily: typography.sansBold,
     color: colors.primary,
-    textDecorationLine: 'underline',
+    fontWeight: '700',
   },
 });

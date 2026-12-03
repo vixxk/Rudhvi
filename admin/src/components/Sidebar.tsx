@@ -11,6 +11,8 @@ export type AdminTab =
   | 'astrologers'
   | 'consultations'
   | 'chats'
+  | 'ai_chats'
+  | 'palm_readings'
   | 'rashifal_cron'
   | 'kundlis'
   | 'orders_bookings'
@@ -176,6 +178,25 @@ const renderNavIcon = (id: AdminTab) => {
           <path d="M9 10h.01M12 10h.01M15 10h.01" />
         </svg>
       );
+    case 'ai_chats':
+      return (
+        <svg {...commonProps}>
+          <rect x="4" y="6" width="16" height="12" rx="3" />
+          <path d="M9 11h.01M15 11h.01" />
+          <path d="M9 15h6" />
+          <path d="M12 6V3" />
+          <circle cx="12" cy="2.5" r="1" />
+        </svg>
+      );
+    case 'palm_readings':
+      return (
+        <svg {...commonProps}>
+          <path d="M18 11V6a1.5 1.5 0 0 0-3 0v4" />
+          <path d="M15 10V4.5a1.5 1.5 0 0 0-3 0V10" />
+          <path d="M12 10V5.5a1.5 1.5 0 0 0-3 0V12" />
+          <path d="M9 12v-1.5a1.5 1.5 0 0 0-3 0V14a6 6 0 0 0 12 0v-3z" />
+        </svg>
+      );
   }
 };
 
@@ -188,6 +209,8 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'astrologers', label: 'Astrologers', icon: renderNavIcon('astrologers'), path: '/astrologers' },
   { id: 'consultations', label: 'Calls', icon: renderNavIcon('consultations'), path: '/consultations' },
   { id: 'chats', label: 'Chats', icon: renderNavIcon('chats'), path: '/chats' },
+  { id: 'ai_chats', label: 'AI Astro Chats', icon: renderNavIcon('ai_chats'), path: '/ai-chats' },
+  { id: 'palm_readings', label: 'Palm Readings', icon: renderNavIcon('palm_readings'), path: '/palm-readings' },
   { id: 'rashifal_cron', label: 'Rashifal', icon: renderNavIcon('rashifal_cron'), path: '/rashifal' },
   { id: 'kundlis', label: 'User Kundlis', icon: renderNavIcon('kundlis'), path: '/kundlis' },
   { id: 'orders_bookings', label: 'Orders & Bookings', icon: renderNavIcon('orders_bookings'), path: '/orders' },

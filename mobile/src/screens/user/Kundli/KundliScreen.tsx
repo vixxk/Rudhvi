@@ -7,21 +7,24 @@ import {
   StatusBar,
   Modal,
   TouchableOpacity,
-  Alert,
+  TextInput,
+  ActivityIndicator,
   BackHandler,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsive } from '../../../theme/useResponsive';
 import { useAuth } from '../../../context/AuthContext';
 import { getAstrologyTranslation } from '../../../i18n/astrologyTranslations';
-import { generateKundliApi } from '../../../api/apiClient';
+import { getAiFeatureTranslation } from '../../../i18n/aiFeatureTranslations';
+import { generateKundliApi, matchKundliApi } from '../../../api/apiClient';
 
 import { KundliHeader } from './components/KundliHeader';
 import { KundliHeroBanner } from './components/KundliHeroBanner';
 import { KundliBirthForm } from './components/KundliBirthForm';
+import { KundliResultModal } from './components/KundliResultModal';
 import PageExplanationModal from '../common/PageExplanationModal';
 import DivineConfirmModal from '../common/DivineConfirmModal';
-import { isValidDateOfBirth } from '../../../utils/dateValidationUtils';
+import { isValidDateOfBirth, formatDateInput } from '../../../utils/dateValidationUtils';
 
 interface KundliScreenProps {
   onBackPress: () => void;
@@ -40,7 +43,10 @@ export default function KundliScreen({
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
 
   const strings = useMemo(() => getAstrologyTranslation(currentLanguage), [currentLanguage]);
+  const aiStrings = useMemo(() => getAiFeatureTranslation(currentLanguage), [currentLanguage]);
   const { user } = useAuth();
+
+  const [mode, setMode] = useState<'kundli' | 'matching'>('kundli');
 
   // Form State initialized with user profile & birth details
   const [name, setName] = useState(user?.fullName || '');
@@ -53,7 +59,22 @@ export default function KundliScreen({
   const [pincode, setPincode] = useState(user?.birthPlace?.pincode || '');
   const [country, setCountry] = useState(user?.birthPlace?.country || 'India');
 
-  // Keep form synced with user profile
+  // Kundli Matching State
+  const [maleName, setMaleName] = useState('');
+  const [maleDob, setMaleDob] = useState('');
+  const [maleTime, setMaleTime] = useState('10:30');
+  const [malePeriod, setMalePeriod] = useState<'AM' | 'PM'>('AM');
+  const [maleCity, setMaleCity] = useState('Delhi');
+
+  const [femaleName, setFemaleName] = useState('');
+  const [femaleDob, setFemaleDob] = useState('');
+  const [femaleTime, setFemaleTime] = useState('10:30');
+  const [femalePeriod, setFemalePeriod] = useState<'AM' | 'PM'>('AM');
+  const [femaleCity, setFemaleCity] = useState('Mumbai');
+
+  const [matchResult, setMatchResult] = useState<any | null>(null);
+  const [isMatchModalOpen, setIsMatchModalOpen] = useState(false);
+
   useEffect(() => {
     if (user) {
       if (user.fullName && !name) setName(user.fullName);
@@ -68,7 +89,6 @@ export default function KundliScreen({
     }
   }, [user]);
 
-  // Submission & Result Modal
   const [isLoading, setIsLoading] = useState(false);
   const [generatedChart, setGeneratedChart] = useState<any | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -79,11 +99,14 @@ export default function KundliScreen({
     message: '',
   });
 
-  // Hardware Back button handling on mobile
   useEffect(() => {
     const handleHardwareBack = () => {
       if (isModalOpen) {
         setIsModalOpen(false);
+        return true;
+      }
+      if (isMatchModalOpen) {
+        setIsMatchModalOpen(false);
         return true;
       }
       onBackPress();
@@ -92,7 +115,7 @@ export default function KundliScreen({
 
     const backSub = BackHandler.addEventListener('hardwareBackPress', handleHardwareBack);
     return () => backSub.remove();
-  }, [isModalOpen, onBackPress]);
+  }, [isModalOpen, isMatchModalOpen, onBackPress]);
 
   const handleSubmit = async () => {
     if (!name.trim()) {
@@ -115,50 +138,84 @@ export default function KundliScreen({
 
     try {
       setIsLoading(true);
-      const payload = {
-        name,
+      const res = await generateKundliApi({
+        userId: user?.userId || 'default_user',
+        userPhone: user?.mobileNumber || '',
+        language: currentLanguage,
+        name: name.trim(),
         dateOfBirth: dob,
         birthTime: birthTime || '10:30',
         birthPeriod,
-        birthPlace: {
-          city,
-          district,
-          state,
-          pincode,
-          country,
-        },
-      };
-
-      const res = await generateKundliApi(payload);
-      const chartData = res?.data || {
-        name,
-        lagna: 'Mesha (Aries)',
-        rashi: 'Vrishabha (Taurus)',
-        nakshatra: 'Rohini',
-        houses: [
-          { houseNumber: 1, sign: 'Mesha', planets: ['Sun', 'Mercury'] },
-          { houseNumber: 4, sign: 'Karka', planets: ['Jupiter'] },
-          { houseNumber: 7, sign: 'Tula', planets: ['Venus'] },
-          { houseNumber: 9, sign: 'Dhanu', planets: ['Moon'] },
-        ],
-      };
-      setGeneratedChart(chartData);
-      setIsModalOpen(true);
-    } catch {
-      // Offline fallback
-      setGeneratedChart({
-        name,
-        lagna: 'Mesha (Aries)',
-        rashi: 'Vrishabha (Taurus)',
-        nakshatra: 'Rohini',
-        houses: [
-          { houseNumber: 1, sign: 'Mesha', planets: ['Sun', 'Mercury'] },
-          { houseNumber: 4, sign: 'Karka', planets: ['Jupiter'] },
-          { houseNumber: 7, sign: 'Tula', planets: ['Venus'] },
-          { houseNumber: 9, sign: 'Dhanu', planets: ['Moon'] },
-        ],
+        birthPlace: { city, district, state, pincode, country },
       });
-      setIsModalOpen(true);
+
+      if (res?.data) {
+        setGeneratedChart(res.data);
+        setIsModalOpen(true);
+      } else {
+        setValidationModal({
+          visible: true,
+          title: 'Generation Failed',
+          message: 'Unable to calculate Kundli right now. Please try again.',
+        });
+      }
+    } catch (err: any) {
+      setValidationModal({
+        visible: true,
+        title: 'Connection Error',
+        message: err?.message || 'Unable to connect to Astrology API service. Please try again.',
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleMatchSubmit = async () => {
+    const mDobVal = isValidDateOfBirth(maleDob);
+    const fDobVal = isValidDateOfBirth(femaleDob);
+    if (!maleName.trim() || !femaleName.trim() || !mDobVal.isValid || !fDobVal.isValid) {
+      setValidationModal({
+        visible: true,
+        title: 'Complete Both Profiles',
+        message: 'Please enter valid names and Dates of Birth (DD / MM / YYYY) for both partners.',
+      });
+      return;
+    }
+
+    try {
+      setIsLoading(true);
+      const res = await matchKundliApi(
+        {
+          name: maleName.trim(),
+          dateOfBirth: maleDob,
+          birthTime: maleTime || '10:30',
+          birthPeriod: malePeriod,
+          birthPlace: { city: maleCity || 'Delhi', country: 'India' },
+        },
+        {
+          name: femaleName.trim(),
+          dateOfBirth: femaleDob,
+          birthTime: femaleTime || '10:30',
+          birthPeriod: femalePeriod,
+          birthPlace: { city: femaleCity || 'Mumbai', country: 'India' },
+        },
+        {
+          userId: user?.userId || 'default_user',
+          userName: user?.fullName || 'Devotee',
+          language: currentLanguage,
+        }
+      );
+
+      if (res?.data) {
+        setMatchResult(res.data);
+        setIsMatchModalOpen(true);
+      }
+    } catch (err: any) {
+      setValidationModal({
+        visible: true,
+        title: 'Matching Failed',
+        message: err?.message || 'Unable to compute Ashtakoot matching right now.',
+      });
     } finally {
       setIsLoading(false);
     }
@@ -168,7 +225,6 @@ export default function KundliScreen({
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <StatusBar barStyle="dark-content" />
 
-      {/* Top Header */}
       <KundliHeader
         onBack={onBackPress}
         onHelp={() => setShowHelpModal(true)}
@@ -182,94 +238,234 @@ export default function KundliScreen({
           { paddingHorizontal: horizontalPadding, paddingBottom: Math.max(insets.bottom, 20) + 40 },
         ]}
       >
-        {/* Hero Banner */}
         <View style={{ marginTop: scaleHeight(12) }}>
           <KundliHeroBanner strings={strings} />
         </View>
 
-        {/* Birth Details Form */}
-        <KundliBirthForm
-          strings={strings}
-          name={name}
-          onChangeName={setName}
-          dob={dob}
-          onChangeDob={setDob}
-          birthTime={birthTime}
-          onChangeBirthTime={setBirthTime}
-          birthPeriod={birthPeriod}
-          onChangeBirthPeriod={setBirthPeriod}
-          city={city}
-          onChangeCity={setCity}
-          district={district}
-          onChangeDistrict={setDistrict}
-          state={state}
-          onChangeState={setState}
-          pincode={pincode}
-          onChangePincode={setPincode}
-          country={country}
-          onChangeCountry={setCountry}
-          onSubmit={handleSubmit}
-          isLoading={isLoading}
-        />
-      </ScrollView>
-
-      {/* Generated Kundli Chart Modal */}
-      <Modal
-        visible={isModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setIsModalOpen(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.chartModalCard, { borderRadius: scaleWidth(18), padding: scaleWidth(20) }]}>
-            <Text style={[styles.chartModalTitle, { fontSize: scaleFont(20) }]}>
-              {strings.kundliResultTitle}
+        {/* Mode Switcher: Janam Kundli vs Kundli Milan */}
+        <View style={[styles.modeSwitchRow, { marginTop: scaleHeight(14), borderRadius: scaleWidth(12), padding: 4 }]}>
+          <TouchableOpacity
+            onPress={() => setMode('kundli')}
+            style={[styles.modeBtn, mode === 'kundli' && styles.modeBtnActive, { borderRadius: scaleWidth(9), paddingVertical: scaleHeight(9) }]}
+          >
+            <Text style={[styles.modeText, mode === 'kundli' && styles.modeTextActive, { fontSize: scaleFont(13) }]}>
+              {aiStrings.generateKundliTab}
             </Text>
-            <Text style={[styles.chartModalSubtitle, { fontSize: scaleFont(13), marginVertical: scaleHeight(4) }]}>
-              {generatedChart?.name} • {dob || '18/11/1998'}
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setMode('matching')}
+            style={[styles.modeBtn, mode === 'matching' && styles.modeBtnActive, { borderRadius: scaleWidth(9), paddingVertical: scaleHeight(9) }]}
+          >
+            <Text style={[styles.modeText, mode === 'matching' && styles.modeTextActive, { fontSize: scaleFont(13) }]}>
+              {aiStrings.kundliMatchingTab}
             </Text>
+          </TouchableOpacity>
+        </View>
 
-            {/* 3 Main Astrological Badges */}
-            <View style={[styles.triBadgeRow, { marginVertical: scaleHeight(12) }]}>
-              <View style={[styles.triBadge, { padding: scaleWidth(8), borderRadius: scaleWidth(8) }]}>
-                <Text style={[styles.triBadgeLabel, { fontSize: scaleFont(10) }]}>{strings.tagLagna}</Text>
-                <Text style={[styles.triBadgeValue, { fontSize: scaleFont(12) }]}>{generatedChart?.lagna}</Text>
+        {mode === 'kundli' ? (
+          <KundliBirthForm
+            strings={strings}
+            name={name}
+            onChangeName={setName}
+            dob={dob}
+            onChangeDob={setDob}
+            birthTime={birthTime}
+            onChangeBirthTime={setBirthTime}
+            birthPeriod={birthPeriod}
+            onChangeBirthPeriod={setBirthPeriod}
+            city={city}
+            onChangeCity={setCity}
+            district={district}
+            onChangeDistrict={setDistrict}
+            state={state}
+            onChangeState={setState}
+            pincode={pincode}
+            onChangePincode={setPincode}
+            country={country}
+            onChangeCountry={setCountry}
+            onSubmit={handleSubmit}
+            isLoading={isLoading}
+          />
+        ) : (
+          <View style={{ marginTop: scaleHeight(16) }}>
+            {/* Groom Card */}
+            <View style={[styles.matchCard, { borderRadius: scaleWidth(14), padding: scaleWidth(14), marginBottom: scaleHeight(14) }]}>
+              <Text style={[styles.matchSectionTitle, { fontSize: scaleFont(15.5) }]}>{aiStrings.groomDetails}</Text>
+              <TextInput
+                style={[styles.matchInput, { fontSize: scaleFont(13), height: scaleHeight(42) }]}
+                placeholder={strings.namePlaceholder}
+                placeholderTextColor="#A0AAB8"
+                value={maleName}
+                onChangeText={setMaleName}
+              />
+              <TextInput
+                style={[styles.matchInput, { fontSize: scaleFont(13), height: scaleHeight(42) }]}
+                placeholder={strings.dobPlaceholder}
+                placeholderTextColor="#A0AAB8"
+                keyboardType="number-pad"
+                maxLength={10}
+                value={maleDob}
+                onChangeText={(t) => setMaleDob(formatDateInput(t))}
+              />
+              <View style={{ flexDirection: 'row', gap: scaleWidth(8) }}>
+                <TextInput
+                  style={[styles.matchInput, { flex: 1, fontSize: scaleFont(13), height: scaleHeight(42) }]}
+                  placeholder="HH:MM"
+                  placeholderTextColor="#A0AAB8"
+                  value={maleTime}
+                  onChangeText={setMaleTime}
+                />
+                <TouchableOpacity
+                  onPress={() => setMalePeriod((p) => (p === 'AM' ? 'PM' : 'AM'))}
+                  style={[styles.periodPill, { height: scaleHeight(42), paddingHorizontal: scaleWidth(16) }]}
+                >
+                  <Text style={{ color: '#800000', fontWeight: '700', fontSize: scaleFont(13) }}>{malePeriod}</Text>
+                </TouchableOpacity>
               </View>
-              <View style={[styles.triBadge, { padding: scaleWidth(8), borderRadius: scaleWidth(8), marginHorizontal: scaleWidth(6) }]}>
-                <Text style={[styles.triBadgeLabel, { fontSize: scaleFont(10) }]}>{strings.tagRashi}</Text>
-                <Text style={[styles.triBadgeValue, { fontSize: scaleFont(12) }]}>{generatedChart?.rashi}</Text>
-              </View>
-              <View style={[styles.triBadge, { padding: scaleWidth(8), borderRadius: scaleWidth(8) }]}>
-                <Text style={[styles.triBadgeLabel, { fontSize: scaleFont(10) }]}>{strings.tagNakshatra}</Text>
-                <Text style={[styles.triBadgeValue, { fontSize: scaleFont(12) }]}>{generatedChart?.nakshatra}</Text>
-              </View>
+              <TextInput
+                style={[styles.matchInput, { fontSize: scaleFont(13), height: scaleHeight(42), marginBottom: 0 }]}
+                placeholder={strings.cityPlaceholder}
+                placeholderTextColor="#A0AAB8"
+                value={maleCity}
+                onChangeText={setMaleCity}
+              />
             </View>
 
-            {/* Vedic Kundli Chart Visual Box */}
-            <View style={[styles.vedicChartBox, { height: scaleWidth(200), width: scaleWidth(200), borderRadius: scaleWidth(8) }]}>
-              <View style={styles.diamondOuter}>
-                <View style={styles.centerOm}>
-                  <Text style={[styles.omSymbol, { fontSize: scaleFont(24) }]}>ॐ</Text>
-                </View>
-                <Text style={[styles.houseNumber1, { fontSize: scaleFont(11) }]}>1 (Lagna)</Text>
-                <Text style={[styles.houseNumber4, { fontSize: scaleFont(11) }]}>4 (Sukha)</Text>
-                <Text style={[styles.houseNumber7, { fontSize: scaleFont(11) }]}>7 (Kama)</Text>
-                <Text style={[styles.houseNumber10, { fontSize: scaleFont(11) }]}>10 (Karma)</Text>
+            {/* Bride Card */}
+            <View style={[styles.matchCard, { borderRadius: scaleWidth(14), padding: scaleWidth(14), marginBottom: scaleHeight(16) }]}>
+              <Text style={[styles.matchSectionTitle, { fontSize: scaleFont(15.5) }]}>{aiStrings.brideDetails}</Text>
+              <TextInput
+                style={[styles.matchInput, { fontSize: scaleFont(13), height: scaleHeight(42) }]}
+                placeholder={strings.namePlaceholder}
+                placeholderTextColor="#A0AAB8"
+                value={femaleName}
+                onChangeText={setFemaleName}
+              />
+              <TextInput
+                style={[styles.matchInput, { fontSize: scaleFont(13), height: scaleHeight(42) }]}
+                placeholder={strings.dobPlaceholder}
+                placeholderTextColor="#A0AAB8"
+                keyboardType="number-pad"
+                maxLength={10}
+                value={femaleDob}
+                onChangeText={(t) => setFemaleDob(formatDateInput(t))}
+              />
+              <View style={{ flexDirection: 'row', gap: scaleWidth(8) }}>
+                <TextInput
+                  style={[styles.matchInput, { flex: 1, fontSize: scaleFont(13), height: scaleHeight(42) }]}
+                  placeholder="HH:MM"
+                  placeholderTextColor="#A0AAB8"
+                  value={femaleTime}
+                  onChangeText={setFemaleTime}
+                />
+                <TouchableOpacity
+                  onPress={() => setFemalePeriod((p) => (p === 'AM' ? 'PM' : 'AM'))}
+                  style={[styles.periodPill, { height: scaleHeight(42), paddingHorizontal: scaleWidth(16) }]}
+                >
+                  <Text style={{ color: '#800000', fontWeight: '700', fontSize: scaleFont(13) }}>{femalePeriod}</Text>
+                </TouchableOpacity>
               </View>
+              <TextInput
+                style={[styles.matchInput, { fontSize: scaleFont(13), height: scaleHeight(42), marginBottom: 0 }]}
+                placeholder={strings.cityPlaceholder}
+                placeholderTextColor="#A0AAB8"
+                value={femaleCity}
+                onChangeText={setFemaleCity}
+              />
             </View>
 
             <TouchableOpacity
-              style={[styles.closeModalBtn, { height: scaleHeight(44), borderRadius: scaleWidth(22), marginTop: scaleHeight(18) }]}
-              onPress={() => setIsModalOpen(false)}
-              activeOpacity={0.88}
+              onPress={handleMatchSubmit}
+              disabled={isLoading}
+              style={[styles.matchSubmitBtn, { height: scaleHeight(48), borderRadius: scaleWidth(12) }]}
             >
-              <Text style={[styles.closeModalBtnText, { fontSize: scaleFont(14) }]}>{strings.close}</Text>
+              {isLoading ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={[styles.matchSubmitText, { fontSize: scaleFont(15) }]}>
+                  {aiStrings.checkCompatibilityBtn} →
+                </Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        )}
+      </ScrollView>
+
+      {/* Full Tabbed Kundli Result Modal */}
+      <KundliResultModal
+        visible={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        chart={generatedChart}
+        strings={strings}
+        currentLanguage={currentLanguage}
+      />
+
+      {/* Kundli Matching Result Modal */}
+      <Modal
+        visible={isMatchModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsMatchModalOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.matchResultCard, { borderRadius: scaleWidth(18), padding: scaleWidth(18), maxHeight: '85%' }]}>
+            <Text style={[styles.matchResultTitle, { fontSize: scaleFont(19) }]}>
+              {aiStrings.ashtakootScore}
+            </Text>
+            <Text style={[styles.matchScoreHero, { fontSize: scaleFont(32) }]}>
+              {matchResult?.totalPoints ?? 0} / {matchResult?.maxPoints ?? 36}
+            </Text>
+            <View
+              style={[
+                styles.compatPill,
+                { backgroundColor: matchResult?.isCompatible ? '#DCFCE7' : '#FEF3C7' },
+              ]}
+            >
+              <Text
+                style={{
+                  fontWeight: '700',
+                  fontSize: scaleFont(12),
+                  color: matchResult?.isCompatible ? '#166534' : '#B45309',
+                }}
+              >
+                {matchResult?.isCompatible ? aiStrings.compatibleLabel : aiStrings.cautionLabel}
+              </Text>
+            </View>
+            {matchResult?.report ? (
+              <Text style={[styles.matchReportText, { fontSize: scaleFont(13), marginVertical: scaleHeight(10) }]}>
+                {matchResult.report}
+              </Text>
+            ) : null}
+
+            <ScrollView showsVerticalScrollIndicator={false} style={{ width: '100%', marginVertical: scaleHeight(6) }}>
+              {matchResult?.gunas &&
+                Object.entries(matchResult.gunas).map(([koot, val]: [string, any]) => (
+                  <View key={koot} style={styles.kootRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontWeight: '700', color: '#800000', fontSize: scaleFont(13), textTransform: 'capitalize' }}>
+                        {koot}
+                      </Text>
+                      <Text style={{ color: '#64748B', fontSize: scaleFont(11) }}>
+                        {val.description}
+                      </Text>
+                    </View>
+                    <Text style={{ fontWeight: '800', color: '#1C1917', fontSize: scaleFont(13.5) }}>
+                      {val.obtained} / {val.max}
+                    </Text>
+                  </View>
+                ))}
+            </ScrollView>
+
+            <TouchableOpacity
+              onPress={() => setIsMatchModalOpen(false)}
+              style={[styles.matchSubmitBtn, { width: '100%', height: scaleHeight(44), borderRadius: scaleWidth(22), marginTop: scaleHeight(10) }]}
+            >
+              <Text style={[styles.matchSubmitText, { fontSize: scaleFont(14) }]}>{strings.close}</Text>
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
 
-      {/* Kundli Vedic Explanation Modal */}
       <PageExplanationModal
         visible={showHelpModal}
         onClose={() => setShowHelpModal(false)}
@@ -301,7 +497,6 @@ export default function KundliScreen({
         ]}
       />
 
-      {/* Input Validation Feedback Modal */}
       <DivineConfirmModal
         visible={validationModal.visible}
         onClose={() => setValidationModal((prev) => ({ ...prev, visible: false }))}
@@ -326,108 +521,107 @@ const styles = StyleSheet.create({
   scrollContainer: {
     paddingTop: 4,
   },
+  modeSwitchRow: {
+    flexDirection: 'row',
+    backgroundColor: '#F3EDE2',
+    borderWidth: 1,
+    borderColor: '#E8DFC8',
+  },
+  modeBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeBtnActive: {
+    backgroundColor: '#8B0D18',
+  },
+  modeText: {
+    fontWeight: '700',
+    color: '#6E5A4F',
+  },
+  modeTextActive: {
+    color: '#FFFFFF',
+  },
+  matchCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.2,
+    borderColor: '#EFE7DA',
+  },
+  matchSectionTitle: {
+    fontFamily: 'serif',
+    fontWeight: '700',
+    color: '#800000',
+    marginBottom: 10,
+  },
+  matchInput: {
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    backgroundColor: '#FFFFFF',
+    color: '#1E293B',
+    marginBottom: 10,
+  },
+  periodPill: {
+    borderRadius: 8,
+    backgroundColor: '#FFF7E6',
+    borderWidth: 1,
+    borderColor: '#E8DFC8',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  matchSubmitBtn: {
+    backgroundColor: '#8B0D18',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  matchSubmitText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.6)',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 20,
+    padding: 18,
   },
-  chartModalCard: {
+  matchResultCard: {
     backgroundColor: '#FFFFFF',
     width: '100%',
     alignItems: 'center',
     borderWidth: 1.5,
     borderColor: '#D4AF37',
-    elevation: 8,
   },
-  chartModalTitle: {
+  matchResultTitle: {
     fontFamily: 'serif',
     fontWeight: '800',
     color: '#800000',
+  },
+  matchScoreHero: {
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontVariant: ['tabular-nums'],
+    fontWeight: '800',
+    color: '#1C1917',
+    marginVertical: 4,
+  },
+  compatPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  matchReportText: {
+    color: '#475569',
     textAlign: 'center',
+    lineHeight: 19,
   },
-  chartModalSubtitle: {
-    color: '#64748B',
-    fontWeight: '600',
-  },
-  triBadgeRow: {
+  kootRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    width: '100%',
-  },
-  triBadge: {
-    flex: 1,
-    backgroundColor: '#FFF7E6',
-    borderWidth: 1,
-    borderColor: '#EFE3C3',
-    alignItems: 'center',
-  },
-  triBadgeLabel: {
-    color: '#D48806',
-    fontWeight: '700',
-  },
-  triBadgeValue: {
-    color: '#800000',
-    fontWeight: '700',
-    marginTop: 2,
-    textAlign: 'center',
-  },
-  vedicChartBox: {
-    backgroundColor: '#FFFBF2',
-    borderWidth: 2,
-    borderColor: '#D4AF37',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-    marginVertical: 10,
-  },
-  diamondOuter: {
-    ...StyleSheet.absoluteFill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  centerOm: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  omSymbol: {
-    color: '#800000',
-    fontWeight: '800',
-  },
-  houseNumber1: {
-    position: 'absolute',
-    top: 8,
-    color: '#800000',
-    fontWeight: '700',
-  },
-  houseNumber4: {
-    position: 'absolute',
-    left: 8,
-    color: '#800000',
-    fontWeight: '700',
-  },
-  houseNumber7: {
-    position: 'absolute',
-    bottom: 8,
-    color: '#800000',
-    fontWeight: '700',
-  },
-  houseNumber10: {
-    position: 'absolute',
-    right: 8,
-    color: '#800000',
-    fontWeight: '700',
-  },
-  closeModalBtn: {
-    backgroundColor: '#8B0D18',
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  closeModalBtnText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F3EFE9',
   },
 });

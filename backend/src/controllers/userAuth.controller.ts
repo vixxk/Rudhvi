@@ -24,9 +24,29 @@ inMemoryDevotees.set('9876543210', {
   updatedAt: new Date(),
 });
 
+function normalizeMobileNumber(mobile: string): string {
+  const digits = String(mobile || '').replace(/[^0-9]/g, '');
+  if (digits.length >= 10) return digits.slice(-10);
+  return digits || String(mobile || '').trim();
+}
+
+function normalizeGender(rawGender: unknown): 'Male' | 'Female' | 'Other' | 'Prefer not to say' | '' {
+  const g = String(rawGender || '').trim().toLowerCase();
+  if (!g) return '';
+  if (g === 'male' || g === 'm' || g === 'पुरुष') return 'Male';
+  if (g === 'female' || g === 'f' || g === 'महिला') return 'Female';
+  if (g === 'other' || g === 'अन्य') return 'Other';
+  if (g === 'prefer not to say') return 'Prefer not to say';
+  return 'Other';
+}
+
 function formatUserId(mobile: string): string {
-  const clean = mobile.replace(/[^0-9]/g, '');
+  const clean = normalizeMobileNumber(mobile).replace(/[^0-9]/g, '');
   return `user_${clean || 'guest'}`;
+}
+
+function isRegisteredProfile(doc: any): boolean {
+  return Boolean(doc && (String(doc.fullName || '').trim() || String(doc.mobileNumber || '').trim()));
 }
 
 /**
@@ -106,25 +126,28 @@ export const loginUserWithOtp = async (req: Request, res: Response, next: NextFu
       return sendError(res, 400, 'Please enter the OTP');
     }
 
-    const cleanNumber = String(mobileNumber).trim();
+    const rawNumber = String(mobileNumber).trim();
+    const cleanNumber = normalizeMobileNumber(rawNumber);
     const userId = formatUserId(cleanNumber);
 
     let user: any = null;
 
     if (mongoose.connection.readyState === 1) {
       try {
-        user = await UserProfile.findOne({ mobileNumber: cleanNumber }).lean();
+        user = await UserProfile.findOne({
+          $or: [{ userId }, { mobileNumber: cleanNumber }, { mobileNumber: rawNumber }],
+        }).lean();
       } catch {
         user = null;
       }
     }
 
     if (!user) {
-      user = inMemoryDevotees.get(cleanNumber);
+      user = inMemoryDevotees.get(cleanNumber) || inMemoryDevotees.get(rawNumber);
     }
 
-    // STRICT CHECK: User must sign up first before logging in
-    if (!user) {
+    // STRICT CHECK: User must sign up first before logging in (ignore unregistered blank stubs)
+    if (!isRegisteredProfile(user)) {
       return sendError(
         res,
         404,
@@ -134,6 +157,16 @@ export const loginUserWithOtp = async (req: Request, res: Response, next: NextFu
           mobileNumber: cleanNumber,
         }
       );
+    }
+
+    if (!user.mobileNumber && cleanNumber) {
+      user.mobileNumber = cleanNumber;
+      if (mongoose.connection.readyState === 1) {
+        await UserProfile.updateOne(
+          { userId: user.userId || userId },
+          { $set: { mobileNumber: cleanNumber, isMobileVerified: true } }
+        ).catch(() => {});
+      }
     }
 
     user.isMobileVerified = true;
@@ -204,21 +237,23 @@ export const signupUserWithOtp = async (req: Request, res: Response, next: NextF
       return sendError(res, 400, 'Please enter the OTP');
     }
 
-    const cleanNumber = String(mobileNumber).trim();
+    const rawNumber = String(mobileNumber).trim();
+    const cleanNumber = normalizeMobileNumber(rawNumber);
+    const normalizedGender = normalizeGender(gender);
     const userId = formatUserId(cleanNumber);
 
     // Check if account already exists
     let existingUser: any = null;
     if (mongoose.connection.readyState === 1) {
-      try {
-        existingUser = await UserProfile.findOne({ mobileNumber: cleanNumber }).lean();
-      } catch {}
+      existingUser = await UserProfile.findOne({
+        $or: [{ userId }, { mobileNumber: cleanNumber }, { mobileNumber: rawNumber }],
+      }).lean();
     }
     if (!existingUser) {
-      existingUser = inMemoryDevotees.get(cleanNumber);
+      existingUser = inMemoryDevotees.get(cleanNumber) || inMemoryDevotees.get(rawNumber);
     }
 
-    if (existingUser) {
+    if (isRegisteredProfile(existingUser)) {
       return sendError(
         res,
         409,
@@ -237,25 +272,24 @@ export const signupUserWithOtp = async (req: Request, res: Response, next: NextF
       mobileNumber: cleanNumber,
       isMobileVerified: true,
       email: email ? String(email).trim() : '',
-      gender: gender || '',
-      dateOfBirth: dateOfBirth || '',
+      gender: normalizedGender,
+      dateOfBirth: String(dateOfBirth).trim(),
       preferredLanguage: preferredLanguage || 'English',
       createdAt: new Date(),
       updatedAt: new Date(),
     };
 
-    inMemoryDevotees.set(cleanNumber, newUserPayload);
-
-    let savedUser = newUserPayload;
+    let savedUser: any = newUserPayload;
     if (mongoose.connection.readyState === 1) {
-      try {
-        savedUser = await UserProfile.findOneAndUpdate(
-          { userId },
-          { $set: newUserPayload },
-          { upsert: true, new: true, runValidators: true }
-        ).lean();
-      } catch {}
+      // Persist directly to MongoDB without swallowing errors so users never get phantom memory-only signups
+      savedUser = await UserProfile.findOneAndUpdate(
+        { userId },
+        { $set: newUserPayload },
+        { upsert: true, new: true, runValidators: true }
+      ).lean();
     }
+
+    inMemoryDevotees.set(cleanNumber, savedUser || newUserPayload);
 
     const token = `rudhvi_user_token_${Buffer.from(cleanNumber).toString('base64')}`;
 

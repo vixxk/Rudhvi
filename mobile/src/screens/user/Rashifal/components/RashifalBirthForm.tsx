@@ -6,9 +6,12 @@ import {
   TextInput,
   TouchableOpacity,
   Modal,
+  ScrollView,
+  Pressable,
   ActivityIndicator,
 } from 'react-native';
 import { useResponsive } from '../../../../theme/useResponsive';
+import { typography } from '../../../../theme/typography';
 import { AstrologyTranslationDictionary } from '../../../../i18n/astrologyTranslations';
 import { formatDateInput } from '../../../../utils/dateValidationUtils';
 
@@ -74,11 +77,11 @@ export const RashifalBirthForm: React.FC<RashifalBirthFormProps> = ({
   return (
     <View style={styles.container}>
       {/* Section Title */}
-      <View style={{ marginTop: scaleHeight(16), marginBottom: scaleHeight(12) }}>
-        <Text style={[styles.heading, { fontSize: scaleFont(23) }]}>
+      <View style={{ marginTop: scaleHeight(12), marginBottom: scaleHeight(10) }}>
+        <Text style={[styles.heading, { fontSize: scaleFont(20) }]}>
           {strings.kundliFormTitle}
         </Text>
-        <Text style={[styles.subheading, { fontSize: scaleFont(13), marginTop: scaleHeight(2) }]}>
+        <Text style={[styles.subheading, { fontSize: scaleFont(12.5), marginTop: scaleHeight(3) }]}>
           {strings.rashifalFormSubtitle}
         </Text>
       </View>
@@ -312,70 +315,74 @@ export const RashifalBirthForm: React.FC<RashifalBirthFormProps> = ({
         visible={activeModal !== null}
         transparent
         animationType="fade"
+        statusBarTranslucent
         onRequestClose={() => setActiveModal(null)}
       >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setActiveModal(null)}
-        >
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setActiveModal(null)} />
           <View style={[styles.modalCard, { borderRadius: scaleWidth(14), padding: scaleWidth(16) }]}>
             <Text style={[styles.modalHeading, { fontSize: scaleFont(16), marginBottom: scaleHeight(12) }]}>
-              {activeModal === 'period' ? 'Select AM / PM' : activeModal === 'state' ? strings.selectState : strings.selectCountry}
+              {activeModal === 'period' ? strings.amPmLabel : activeModal === 'state' ? strings.selectState : strings.selectCountry}
             </Text>
 
-            {activeModal === 'period' && (
-              <>
-                <TouchableOpacity
-                  style={[styles.modalItem, { paddingVertical: scaleHeight(10) }]}
-                  onPress={() => {
-                    onChangeBirthPeriod('AM');
-                    setActiveModal(null);
-                  }}
-                >
-                  <Text style={[styles.modalItemText, { fontSize: scaleFont(14) }]}>AM (Morning)</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.modalItem, { paddingVertical: scaleHeight(10) }]}
-                  onPress={() => {
-                    onChangeBirthPeriod('PM');
-                    setActiveModal(null);
-                  }}
-                >
-                  <Text style={[styles.modalItemText, { fontSize: scaleFont(14) }]}>PM (Afternoon / Evening)</Text>
-                </TouchableOpacity>
-              </>
-            )}
+            <ScrollView
+              showsVerticalScrollIndicator={true}
+              nestedScrollEnabled={true}
+              keyboardShouldPersistTaps="handled"
+            >
+              {activeModal === 'period' && (
+                <>
+                  <TouchableOpacity
+                    style={[styles.modalItem, { paddingVertical: scaleHeight(10) }]}
+                    onPress={() => {
+                      onChangeBirthPeriod('AM');
+                      setActiveModal(null);
+                    }}
+                  >
+                    <Text style={[styles.modalItemText, { fontSize: scaleFont(14) }]}>AM</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.modalItem, { paddingVertical: scaleHeight(10) }]}
+                    onPress={() => {
+                      onChangeBirthPeriod('PM');
+                      setActiveModal(null);
+                    }}
+                  >
+                    <Text style={[styles.modalItemText, { fontSize: scaleFont(14) }]}>PM</Text>
+                  </TouchableOpacity>
+                </>
+              )}
 
-            {activeModal === 'state' &&
-              INDIAN_STATES.map((st) => (
-                <TouchableOpacity
-                  key={st}
-                  style={[styles.modalItem, { paddingVertical: scaleHeight(10) }]}
-                  onPress={() => {
-                    onChangeState(st);
-                    setActiveModal(null);
-                  }}
-                >
-                  <Text style={[styles.modalItemText, { fontSize: scaleFont(14) }]}>{st}</Text>
-                </TouchableOpacity>
-              ))}
+              {activeModal === 'state' &&
+                INDIAN_STATES.map((st) => (
+                  <TouchableOpacity
+                    key={st}
+                    style={[styles.modalItem, { paddingVertical: scaleHeight(10) }]}
+                    onPress={() => {
+                      onChangeState(st);
+                      setActiveModal(null);
+                    }}
+                  >
+                    <Text style={[styles.modalItemText, { fontSize: scaleFont(14) }]}>{st}</Text>
+                  </TouchableOpacity>
+                ))}
 
-            {activeModal === 'country' &&
-              COUNTRIES.map((ct) => (
-                <TouchableOpacity
-                  key={ct}
-                  style={[styles.modalItem, { paddingVertical: scaleHeight(10) }]}
-                  onPress={() => {
-                    onChangeCountry(ct);
-                    setActiveModal(null);
-                  }}
-                >
-                  <Text style={[styles.modalItemText, { fontSize: scaleFont(14) }]}>{ct}</Text>
-                </TouchableOpacity>
-              ))}
+              {activeModal === 'country' &&
+                COUNTRIES.map((ct) => (
+                  <TouchableOpacity
+                    key={ct}
+                    style={[styles.modalItem, { paddingVertical: scaleHeight(10) }]}
+                    onPress={() => {
+                      onChangeCountry(ct);
+                      setActiveModal(null);
+                    }}
+                  >
+                    <Text style={[styles.modalItemText, { fontSize: scaleFont(14) }]}>{ct}</Text>
+                  </TouchableOpacity>
+                ))}
+            </ScrollView>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
     </View>
   );
@@ -386,19 +393,20 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   heading: {
-    fontFamily: 'serif',
+    fontFamily: typography.serifBold,
     fontWeight: '700',
     color: '#800000',
   },
   subheading: {
-    color: '#4B6B94',
+    fontFamily: typography.sansRegular,
+    color: '#57534E',
   },
   formCard: {
     backgroundColor: '#FFFFFF',
-    borderWidth: 1.2,
+    borderWidth: 1,
     borderColor: '#EFE7DA',
     elevation: 2,
-    shadowColor: '#000',
+    shadowColor: '#8B0D18',
     shadowOpacity: 0.04,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
@@ -407,19 +415,20 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   fieldLabel: {
-    fontFamily: 'serif',
+    fontFamily: typography.serifBold,
     fontWeight: '700',
-    color: '#1E293B',
+    color: '#1C1917',
   },
   subLabel: {
-    color: '#1E293B',
+    fontFamily: typography.sansSemiBold,
+    color: '#44403C',
     fontWeight: '600',
     marginBottom: 4,
   },
   inputContainer: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#FFFDF9',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#E8DFCE',
     paddingHorizontal: 10,
     flexDirection: 'row',
     alignItems: 'center',
@@ -429,6 +438,7 @@ const styles = StyleSheet.create({
   },
   inputField: {
     flex: 1,
+    fontFamily: typography.sansRegular,
     color: '#1E293B',
     padding: 0,
   },
@@ -448,15 +458,16 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 0,
   },
   dropdownSelect: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#FFFDF9',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#E8DFCE',
     paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   dropdownValue: {
+    fontFamily: typography.sansMedium,
     color: '#1E293B',
     fontWeight: '500',
   },
@@ -478,7 +489,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   guidanceTitle: {
-    fontFamily: 'serif',
+    fontFamily: typography.serifBold,
     fontWeight: '700',
     color: '#800000',
   },
@@ -506,11 +517,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#F3E8FF',
   },
   guidanceLabel: {
+    fontFamily: typography.sansSemiBold,
     color: '#1E293B',
-    fontWeight: '700',
+    fontWeight: '600',
   },
   guidanceNotice: {
-    color: '#7C818C',
+    fontFamily: typography.sansRegular,
+    color: '#78716C',
     textAlign: 'center',
   },
   primaryButton: {
@@ -520,17 +533,19 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   primaryButtonText: {
+    fontFamily: typography.sansBold,
     color: '#FFFFFF',
     fontWeight: '700',
     letterSpacing: 0.3,
   },
   updateNotice: {
-    color: '#7C818C',
+    fontFamily: typography.sansRegular,
+    color: '#78716C',
     textAlign: 'center',
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: 'rgba(0,0,0,0.45)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -541,7 +556,7 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   modalHeading: {
-    fontFamily: 'serif',
+    fontFamily: typography.serifBold,
     fontWeight: '700',
     color: '#800000',
   },
@@ -550,6 +565,7 @@ const styles = StyleSheet.create({
     borderBottomColor: '#F1F5F9',
   },
   modalItemText: {
+    fontFamily: typography.sansMedium,
     color: '#1E293B',
     fontWeight: '500',
   },

@@ -986,7 +986,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   priceAmount: {
-    fontFamily: 'serif',
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontVariant: ['tabular-nums'],
     fontWeight: '700',
     color: '#800000',
   },

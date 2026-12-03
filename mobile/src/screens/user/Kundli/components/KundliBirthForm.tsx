@@ -6,6 +6,8 @@ import {
   TextInput,
   TouchableOpacity,
   Modal,
+  ScrollView,
+  Pressable,
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -357,70 +359,74 @@ export const KundliBirthForm: React.FC<KundliBirthFormProps> = ({
         visible={activeModal !== null}
         transparent
         animationType="fade"
+        statusBarTranslucent
         onRequestClose={() => setActiveModal(null)}
       >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setActiveModal(null)}
-        >
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setActiveModal(null)} />
           <View style={[styles.modalCard, { borderRadius: scaleWidth(14), padding: scaleWidth(16) }]}>
             <Text style={[styles.modalHeading, { fontSize: scaleFont(16), marginBottom: scaleHeight(12) }]}>
-              {activeModal === 'period' ? 'Select AM / PM' : activeModal === 'state' ? strings.selectState : strings.selectCountry}
+              {activeModal === 'period' ? strings.amPmLabel : activeModal === 'state' ? strings.selectState : strings.selectCountry}
             </Text>
 
-            {activeModal === 'period' && (
-              <>
-                <TouchableOpacity
-                  style={[styles.modalItem, { paddingVertical: scaleHeight(10) }]}
-                  onPress={() => {
-                    onChangeBirthPeriod('AM');
-                    setActiveModal(null);
-                  }}
-                >
-                  <Text style={[styles.modalItemText, { fontSize: scaleFont(14) }]}>AM (Morning)</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.modalItem, { paddingVertical: scaleHeight(10) }]}
-                  onPress={() => {
-                    onChangeBirthPeriod('PM');
-                    setActiveModal(null);
-                  }}
-                >
-                  <Text style={[styles.modalItemText, { fontSize: scaleFont(14) }]}>PM (Afternoon / Evening)</Text>
-                </TouchableOpacity>
-              </>
-            )}
+            <ScrollView
+              showsVerticalScrollIndicator={true}
+              nestedScrollEnabled={true}
+              keyboardShouldPersistTaps="handled"
+            >
+              {activeModal === 'period' && (
+                <>
+                  <TouchableOpacity
+                    style={[styles.modalItem, { paddingVertical: scaleHeight(10) }]}
+                    onPress={() => {
+                      onChangeBirthPeriod('AM');
+                      setActiveModal(null);
+                    }}
+                  >
+                    <Text style={[styles.modalItemText, { fontSize: scaleFont(14) }]}>AM (Morning)</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.modalItem, { paddingVertical: scaleHeight(10) }]}
+                    onPress={() => {
+                      onChangeBirthPeriod('PM');
+                      setActiveModal(null);
+                    }}
+                  >
+                    <Text style={[styles.modalItemText, { fontSize: scaleFont(14) }]}>PM (Afternoon / Evening)</Text>
+                  </TouchableOpacity>
+                </>
+              )}
 
-            {activeModal === 'state' &&
-              INDIAN_STATES.map((st) => (
-                <TouchableOpacity
-                  key={st}
-                  style={[styles.modalItem, { paddingVertical: scaleHeight(10) }]}
-                  onPress={() => {
-                    onChangeState(st);
-                    setActiveModal(null);
-                  }}
-                >
-                  <Text style={[styles.modalItemText, { fontSize: scaleFont(14) }]}>{st}</Text>
-                </TouchableOpacity>
-              ))}
+              {activeModal === 'state' &&
+                INDIAN_STATES.map((st) => (
+                  <TouchableOpacity
+                    key={st}
+                    style={[styles.modalItem, { paddingVertical: scaleHeight(10) }]}
+                    onPress={() => {
+                      onChangeState(st);
+                      setActiveModal(null);
+                    }}
+                  >
+                    <Text style={[styles.modalItemText, { fontSize: scaleFont(14) }]}>{st}</Text>
+                  </TouchableOpacity>
+                ))}
 
-            {activeModal === 'country' &&
-              COUNTRIES.map((ct) => (
-                <TouchableOpacity
-                  key={ct}
-                  style={[styles.modalItem, { paddingVertical: scaleHeight(10) }]}
-                  onPress={() => {
-                    onChangeCountry(ct);
-                    setActiveModal(null);
-                  }}
-                >
-                  <Text style={[styles.modalItemText, { fontSize: scaleFont(14) }]}>{ct}</Text>
-                </TouchableOpacity>
-              ))}
+              {activeModal === 'country' &&
+                COUNTRIES.map((ct) => (
+                  <TouchableOpacity
+                    key={ct}
+                    style={[styles.modalItem, { paddingVertical: scaleHeight(10) }]}
+                    onPress={() => {
+                      onChangeCountry(ct);
+                      setActiveModal(null);
+                    }}
+                  >
+                    <Text style={[styles.modalItemText, { fontSize: scaleFont(14) }]}>{ct}</Text>
+                  </TouchableOpacity>
+                ))}
+            </ScrollView>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
       {/* Visual Vedic Time Picker Modal */}

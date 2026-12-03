@@ -1169,18 +1169,33 @@ export async function endConsultation(req: Request, res: Response): Promise<void
           );
 
           const finalBal = Math.max(0, user?.walletBalance ?? (availableBal - actualRemainingDebit));
-          const txId = `TXN_CONSULT_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-          await WalletTransaction.create({
-            transactionId: txId,
-            userId: session.userId,
-            type: 'debit',
-            amount: actualRemainingDebit,
-            balanceAfter: finalBal,
-            title: `Consultation Fee: ${session.astrologerName}`,
-            description: `${session.channel || 'Chat'} consultation • ${elapsedMin} min @ ₹${rate}/min`,
-            category: 'consultation',
-            status: 'completed',
-          }).catch(() => null);
+          const debitTxnId = `TXN_CONSULT_DEBIT_${session.consultationId}`;
+          const finalTotalBilled = alreadyBilled + actualRemainingDebit;
+          await WalletTransaction.findOneAndUpdate(
+            { transactionId: debitTxnId },
+            {
+              $set: {
+                transactionId: debitTxnId,
+                userId: session.userId,
+                type: 'debit',
+                amount: finalTotalBilled,
+                balanceAfter: finalBal,
+                title: `Consultation Fee: ${session.astrologerName}`,
+                description: `${session.channel || 'Chat'} consultation • ${elapsedMin} min @ ₹${rate}/min`,
+                category: 'consultation',
+                status: 'completed',
+                metadata: {
+                  consultationId: session.consultationId,
+                  sessionId: session.consultationId,
+                  astrologerName: session.astrologerName,
+                  channel: session.channel,
+                  minutes: elapsedMin,
+                  ratePerMin: rate,
+                },
+              },
+            },
+            { upsert: true, new: true }
+          ).catch(() => null);
         }
       } catch (err) {
         console.warn('Devotee debit error:', err);
@@ -1233,20 +1248,34 @@ export async function endConsultation(req: Request, res: Response): Promise<void
           { new: true }
         ).catch(() => null);
 
-        // Record full session credit transaction for astrologer (debitConsultationMinute only increments balance without creating a Dakshina ledger row)
-        const astroTxId = `TXN_DAKSHINA_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+        // Upsert full session credit transaction for astrologer (single ledger row per session)
+        const creditTxnId = `TXN_CONSULT_CREDIT_${session.consultationId}`;
         const astroUserId = session.astrologerId || session.astrologerName;
-        await WalletTransaction.create({
-          transactionId: astroTxId,
-          userId: astroUserId,
-          type: 'credit',
-          amount: billed,
-          balanceAfter: updatedAstro?.walletBalance || billed,
-          title: `Consultation Dakshina: ${session.userName}`,
-          description: `${(session.channel || 'Chat').toUpperCase()} consultation • ${elapsedMin} min @ ₹${rate}/min`,
-          category: 'consultation',
-          status: 'completed',
-        }).catch(() => null);
+        await WalletTransaction.findOneAndUpdate(
+          { transactionId: creditTxnId },
+          {
+            $set: {
+              transactionId: creditTxnId,
+              userId: astroUserId,
+              type: 'credit',
+              amount: billed,
+              balanceAfter: updatedAstro?.walletBalance || billed,
+              title: `Consultation Dakshina: ${session.userName}`,
+              description: `${(session.channel || 'Chat').toUpperCase()} consultation • ${elapsedMin} min @ ₹${rate}/min`,
+              category: 'consultation',
+              status: 'completed',
+              metadata: {
+                consultationId: session.consultationId,
+                sessionId: session.consultationId,
+                devoteeName: session.userName,
+                channel: session.channel,
+                minutes: elapsedMin,
+                ratePerMin: rate,
+              },
+            },
+          },
+          { upsert: true, new: true }
+        ).catch(() => null);
 
         await Notification.create({
           notificationId: `NOTIF_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
@@ -1464,23 +1493,39 @@ export async function deductConsultationMinute(req: Request, res: Response): Pro
         }
         devoteeBal = Math.max(0, updatedDevotee.walletBalance || 0);
 
-        // Record debit transaction for devotee
-        const txId = `TXN_CONSULT_DEBIT_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-        await WalletTransaction.create({
-          transactionId: txId,
-          userId: session.userId,
-          type: 'debit',
-          amount: rate,
-          balanceAfter: devoteeBal,
-          title: `Consultation Minute: ${session.astrologerName}`,
-          description: `${(session.channel || 'chat').toUpperCase()} consultation minute • ${rate} credits`,
-          category: 'consultation',
-          status: 'completed',
-          metadata: { sessionId: session.consultationId, channel: session.channel },
-        }).catch(() => null);
+        const nextMinutes = (session.totalMinutes || 0) + 1;
+        const nextTotalBilled = (session.totalBilled || 0) + rate;
+        const debitTxnId = `TXN_CONSULT_DEBIT_${session.consultationId}`;
+
+        // Upsert single cumulative debit transaction per consultation session
+        await WalletTransaction.findOneAndUpdate(
+          { transactionId: debitTxnId },
+          {
+            $set: {
+              transactionId: debitTxnId,
+              userId: session.userId,
+              type: 'debit',
+              amount: nextTotalBilled,
+              balanceAfter: devoteeBal,
+              title: `Consultation Fee: ${session.astrologerName}`,
+              description: `${(session.channel || 'chat').toUpperCase()} consultation • ${nextMinutes} min @ ₹${rate}/min`,
+              category: 'consultation',
+              status: 'completed',
+              metadata: {
+                consultationId: session.consultationId,
+                sessionId: session.consultationId,
+                astrologerName: session.astrologerName,
+                channel: session.channel,
+                minutes: nextMinutes,
+                ratePerMin: rate,
+              },
+            },
+          },
+          { upsert: true, new: true }
+        ).catch(() => null);
 
         // Credit astrologer earnings
-        await AstrologerAccount.findOneAndUpdate(
+        const updatedAstroMin = await AstrologerAccount.findOneAndUpdate(
           {
             $or: [
               { _id: session.astrologerId?.match(/^[0-9a-fA-F]{24}$/) ? session.astrologerId : null },
@@ -1488,7 +1533,36 @@ export async function deductConsultationMinute(req: Request, res: Response): Pro
               { displayName: new RegExp(session.astrologerName, 'i') },
             ],
           },
-          { $inc: { walletBalance: rate, totalEarnings: rate } }
+          { $inc: { walletBalance: rate, totalEarnings: rate } },
+          { new: true }
+        ).catch(() => null);
+
+        const creditTxnId = `TXN_CONSULT_CREDIT_${session.consultationId}`;
+        const astroUserId = session.astrologerId || session.astrologerName;
+        await WalletTransaction.findOneAndUpdate(
+          { transactionId: creditTxnId },
+          {
+            $set: {
+              transactionId: creditTxnId,
+              userId: astroUserId,
+              type: 'credit',
+              amount: nextTotalBilled,
+              balanceAfter: updatedAstroMin?.walletBalance || nextTotalBilled,
+              title: `Consultation Dakshina: ${session.userName}`,
+              description: `${(session.channel || 'chat').toUpperCase()} consultation • ${nextMinutes} min @ ₹${rate}/min`,
+              category: 'consultation',
+              status: 'completed',
+              metadata: {
+                consultationId: session.consultationId,
+                sessionId: session.consultationId,
+                devoteeName: session.userName,
+                channel: session.channel,
+                minutes: nextMinutes,
+                ratePerMin: rate,
+              },
+            },
+          },
+          { upsert: true, new: true }
         ).catch(() => null);
       } catch (err) {
         console.warn('[ConsultationBilling] Debit/Credit error:', err);

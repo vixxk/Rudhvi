@@ -3,6 +3,10 @@ import { UserProfile } from '../models/userProfile.model';
 import { Order } from '../models/order.model';
 import { PujaBooking } from '../models/pujaBooking.model';
 import { ConsultationSession } from '../models/consultationChat.model';
+import { AiChatSession } from '../models/aiChatSession.model';
+import { PalmReading } from '../models/palmReading.model';
+import { Kundli } from '../models/kundli.model';
+import { Rashifal } from '../models/rashifal.model';
 import { WalletTransaction } from '../models/walletTransaction.model';
 import Notification from '../models/notification.model';
 import sseService from '../services/sseService';
@@ -261,11 +265,15 @@ export async function getUserActivity(req: Request, res: Response): Promise<void
     }).lean();
     const lookupIds = Array.from(new Set([id, userObj?.userId].filter(Boolean) as string[]));
 
-    const [orders, pujas, txns, consultations] = await Promise.all([
+    const [orders, pujas, txns, consultations, aiChats, palmReadings, kundlis, rashifals] = await Promise.all([
       Order.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(15).lean(),
       PujaBooking.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(15).lean(),
       WalletTransaction.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(25).lean(),
       ConsultationSession.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(20).lean(),
+      AiChatSession.find({ userId: { $in: lookupIds } }).sort({ updatedAt: -1 }).limit(15).lean(),
+      PalmReading.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(15).lean(),
+      Kundli.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(15).lean(),
+      Rashifal.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(15).lean(),
     ]);
 
     sendSuccess(res, 200, 'User activity history retrieved', {
@@ -274,6 +282,10 @@ export async function getUserActivity(req: Request, res: Response): Promise<void
       pujas,
       transactions: txns,
       consultations,
+      aiChats,
+      palmReadings,
+      kundlis,
+      rashifals,
     });
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to fetch user activity');

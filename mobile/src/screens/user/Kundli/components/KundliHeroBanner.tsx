@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, Image } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../../../../theme/useResponsive';
+import { typography } from '../../../../theme/typography';
 import { AstrologyTranslationDictionary } from '../../../../i18n/astrologyTranslations';
 
 interface KundliHeroBannerProps {
@@ -16,17 +17,23 @@ export const KundliHeroBanner: React.FC<KundliHeroBannerProps> = ({ strings }) =
     <View style={[styles.cardContainer, { borderRadius: scaleWidth(16), height: bannerHeight }]}>
       <Image
         source={require('../../../../../assets/dashboard/kundli.jpg')}
-        style={styles.squareImage}
-        resizeMode="contain"
+        style={[
+          styles.squareImage,
+          {
+            width: bannerHeight,
+            height: bannerHeight,
+          },
+        ]}
+        resizeMode="cover"
       />
       <LinearGradient
         colors={[
           '#FFF9EE',
           '#FFF9EE',
-          'rgba(255, 249, 238, 0.85)',
+          'rgba(255, 249, 238, 0.82)',
           'rgba(255, 249, 238, 0)',
         ]}
-        locations={[0, 0.48, 0.62, 0.82]}
+        locations={[0, 0.46, 0.62, 0.84]}
         start={{ x: 0, y: 0.5 }}
         end={{ x: 1, y: 0.5 }}
         style={[styles.gradientOverlay, { paddingHorizontal: scaleWidth(16) }]}
@@ -35,10 +42,15 @@ export const KundliHeroBanner: React.FC<KundliHeroBannerProps> = ({ strings }) =
           <Text style={[styles.heroTag, { fontSize: scaleFont(11) }]}>
             {strings.kundliHeroTag}
           </Text>
-          <Text style={[styles.heroTitle, { fontSize: scaleFont(26), lineHeight: scaleFont(30) }]}>
+          <Text style={[styles.heroTitle, { fontSize: scaleFont(24), lineHeight: scaleFont(28) }]}>
             {strings.kundliTitle}
           </Text>
-          <Text style={[styles.heroSubtitle, { fontSize: scaleFont(12.5), marginTop: scaleHeight(4) }]}>
+          <Text
+            style={[
+              styles.heroSubtitle,
+              { fontSize: scaleFont(12), lineHeight: scaleFont(17), marginTop: scaleHeight(4) },
+            ]}
+          >
             {strings.kundliSubtitle}
           </Text>
         </View>
@@ -64,8 +76,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 0,
     top: 0,
-    height: '100%',
-    aspectRatio: 1,
   },
   gradientOverlay: {
     ...StyleSheet.absoluteFill,
@@ -73,22 +83,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   textContainer: {
-    width: '64%',
+    width: '60%',
   },
   heroTag: {
+    fontFamily: typography.sansBold,
     color: '#D48806',
     fontWeight: '800',
     letterSpacing: 0.6,
   },
   heroTitle: {
-    fontFamily: 'serif',
-    fontWeight: '800',
+    fontFamily: typography.serifBold,
+    fontWeight: '700',
     color: '#800000',
     marginTop: 4,
   },
   heroSubtitle: {
+    fontFamily: typography.sansMedium,
     color: '#4B6B94',
     fontWeight: '500',
-    lineHeight: 18,
   },
 });

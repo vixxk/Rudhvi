@@ -1025,12 +1025,14 @@ export async function seedDatabase(force = false): Promise<void> {
     });
   }
 
-  // 9. Seed Devotee User Profiles
+  // 9. Seed Devotee User Profiles (never wipe real devotee accounts on re-seed)
   const userCount = await UserProfile.countDocuments();
+  if (force && process.env.FORCE_RESET_USERS === 'true') {
+    await UserProfile.deleteMany({});
+  }
   if (userCount === 0 || force) {
-    if (force) await UserProfile.deleteMany({});
-    console.log('Seeding Devotee User Profiles...');
-    await UserProfile.create([
+    console.log('Ensuring Demo Devotee User Profiles...');
+    const seedDevotees = [
       {
         userId: 'user_9876543210',
         fullName: 'Suresh Trivedi',
@@ -1083,7 +1085,14 @@ export async function seedDatabase(force = false): Promise<void> {
           phoneNumber: '+91 98765 43211',
         },
       },
-    ]);
+    ];
+    for (const demo of seedDevotees) {
+      await UserProfile.updateOne(
+        { userId: demo.userId },
+        { $setOnInsert: demo },
+        { upsert: true }
+      );
+    }
   }
 
   // 10. Seed Puja Bookings

@@ -799,13 +799,14 @@ const styles = StyleSheet.create({
     alignItems: 'baseline',
   },
   currencySymbol: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
     color: '#D99426',
   },
   balanceValue: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     color: '#FFFFFF',
-    letterSpacing: 0.5,
+    letterSpacing: 0.3,
   },
   balanceFooterNotice: {
     flexDirection: 'row',
@@ -859,7 +860,8 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   planAmount: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     color: colors.textDark,
   },
   bonusPill: {
@@ -970,7 +972,8 @@ const styles = StyleSheet.create({
     color: colors.textDark,
   },
   totalCreditVal: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     color: colors.primary,
   },
   proceedButton: {
@@ -1111,7 +1114,8 @@ const styles = StyleSheet.create({
     color: colors.primary,
   },
   successModalNewBalVal: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     color: colors.primary,
   },
 });

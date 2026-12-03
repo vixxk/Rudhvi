@@ -311,7 +311,8 @@ const styles = StyleSheet.create({
     textDecorationLine: 'underline',
   },
   summaryPrice: {
-    fontFamily: 'serif',
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontVariant: ['tabular-nums'],
     fontWeight: '800',
     color: '#800000',
   },
@@ -428,7 +429,8 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   sevaPrice: {
-    fontFamily: 'serif',
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontVariant: ['tabular-nums'],
     fontWeight: '800',
     color: '#800000',
   },
@@ -481,7 +483,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   priceSummaryValueRed: {
-    fontFamily: 'serif',
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontVariant: ['tabular-nums'],
     fontWeight: '800',
     color: '#8A141A',
   },

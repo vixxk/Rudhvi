@@ -392,7 +392,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   totalDakshinaAmount: {
-    fontFamily: 'serif',
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontVariant: ['tabular-nums'],
     fontWeight: '800',
     color: '#9E1B22',
   },

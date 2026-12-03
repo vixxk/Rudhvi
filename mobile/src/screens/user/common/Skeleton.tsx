@@ -456,10 +456,10 @@ export function PujaDetailsSkeleton(): React.JSX.Element {
 export function RashifalSkeleton(): React.JSX.Element {
   const { scaleWidth, scaleHeight, horizontalPadding } = useResponsive();
 
-  const barHeight = scaleHeight(28);
-  const barRadius = scaleWidth(12);
-  const verticalBarHeight = scaleHeight(146);
-  const verticalBarWidth = scaleWidth(62);
+  const barHeight = scaleHeight(11);
+  const barRadius = scaleWidth(6);
+  const verticalBarHeight = scaleHeight(102);
+  const verticalBarWidth = scaleWidth(50);
 
   return (
     <View style={{ width: '100%', paddingHorizontal: horizontalPadding }}>

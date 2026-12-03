@@ -394,7 +394,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFF1F2',
   },
   timeDigitText: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     color: '#1E293B',
     fontWeight: '800',
   },
@@ -408,7 +409,7 @@ const styles = StyleSheet.create({
     marginTop: -2,
   },
   colonText: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
     color: '#800000',
     marginHorizontal: 6,
     fontWeight: '800',

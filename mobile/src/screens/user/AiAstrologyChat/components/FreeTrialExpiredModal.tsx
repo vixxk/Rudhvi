@@ -12,23 +12,31 @@ import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { TranslationDictionary } from '../../../../i18n/translations';
+import { AiFeatureTranslation } from '../../../../i18n/aiFeatureTranslations';
 
 interface FreeTrialExpiredModalProps {
   visible: boolean;
+  ratePerMin: number;
+  walletBalance: number;
   onPayAndContinue: () => void;
   onEndChat: () => void;
   onClose: () => void;
   strings: TranslationDictionary;
+  aiStrings: AiFeatureTranslation;
 }
 
 export default function FreeTrialExpiredModal({
   visible,
+  ratePerMin = 15,
+  walletBalance = 0,
   onPayAndContinue,
   onEndChat,
   onClose,
   strings,
+  aiStrings,
 }: FreeTrialExpiredModalProps): React.JSX.Element {
   const { scaleFont } = useResponsive();
+  const rateDisplay = ratePerMin > 0 ? `₹ ${ratePerMin}${aiStrings.perMinShort}` : 'FREE';
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -43,7 +51,7 @@ export default function FreeTrialExpiredModal({
               <View style={styles.headerBlock}>
                 {/* Golden Clock Icon Badge */}
                 <View style={styles.clockIllustration}>
-                  <Ionicons name="time" size={scaleFont(38)} color="#D99426" />
+                  <Ionicons name="timer-outline" size={scaleFont(36)} color="#D99426" />
                 </View>
 
                 {/* Title & Explanation */}
@@ -52,18 +60,23 @@ export default function FreeTrialExpiredModal({
                     {strings.freeTwoMinutesOver}
                   </Text>
                   <Text style={[styles.subtitle, { fontSize: scaleFont(11.5) }]}>
-                    {strings.unlockPrompt}
+                    {aiStrings.startPaidPromptSub}
                   </Text>
                 </View>
               </View>
 
-              {/* Price Option Box */}
+              {/* Session Rate & Wallet Balance Box */}
               <View style={styles.priceBox}>
-                <Text style={[styles.unlockLabel, { fontSize: scaleFont(13.5) }]}>
-                  {strings.aiChatUnlock}
-                </Text>
-                <Text style={[styles.priceAmount, { fontSize: scaleFont(18) }]}>
-                  ₹ 19
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={[styles.unlockLabel, { fontSize: scaleFont(13) }]}>
+                    {aiStrings.perMinRateLabel}
+                  </Text>
+                  <Text style={[styles.walletSub, { fontSize: scaleFont(11) }]}>
+                    {`Wallet: ₹${walletBalance}`}
+                  </Text>
+                </View>
+                <Text style={[styles.priceAmount, { fontSize: scaleFont(17) }]}>
+                  {rateDisplay}
                 </Text>
               </View>
 
@@ -75,17 +88,16 @@ export default function FreeTrialExpiredModal({
                 </Text>
               </View>
 
-              {/* Pay Button */}
+              {/* Confirm & Start Timer Button */}
               <TouchableOpacity
                 activeOpacity={0.88}
                 onPress={onPayAndContinue}
                 style={styles.payBtn}
               >
-                <Ionicons name="card-outline" size={scaleFont(16)} color="#FFFFFF" style={{ marginRight: 8 }} />
+                <Ionicons name="play-circle-outline" size={scaleFont(17)} color="#FFFFFF" style={{ marginRight: 8 }} />
                 <Text style={[styles.payBtnText, { fontSize: scaleFont(14) }]}>
-                  {strings.payAndContinue}
+                  {aiStrings.confirmStartTimerBtn}
                 </Text>
-                <Ionicons name="arrow-forward" size={scaleFont(14)} color="#FFFFFF" style={{ marginLeft: 6 }} />
               </TouchableOpacity>
 
               {/* End Chat Button */}
@@ -181,8 +193,14 @@ const styles = StyleSheet.create({
     fontFamily: typography.sansMedium,
     color: '#4A3B32',
   },
+  walletSub: {
+    fontFamily: typography.sansRegular,
+    color: '#7E6B65',
+    marginTop: 2,
+  },
   priceAmount: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     color: colors.primary,
   },
   secureRow: {

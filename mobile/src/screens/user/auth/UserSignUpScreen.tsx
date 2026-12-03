@@ -24,6 +24,7 @@ import { typography } from '../../../theme/typography';
 import { useResponsive } from '../../../theme/useResponsive';
 import { getUserAuthTranslation } from '../../../i18n/userAuthTranslations';
 import { sendUserOtpApi, signupUserOtpApi } from '../../../api/apiClient';
+import { persistPendingUserSession } from '../../../context/AuthContext';
 import VedicPopupModal from '../../common/VedicPopupModal';
 import DobPickerModal from './components/DobPickerModal';
 import { formatDateInput, isValidDateOfBirth } from '../../../utils/dateValidationUtils';
@@ -155,28 +156,24 @@ export default function UserSignUpScreen({
       };
 
       const res = await signupUserOtpApi(payload);
-      const userData = res?.data?.user || {
-        userId: `user_${mobileNumber.replace(/[^0-9]/g, '')}`,
-        fullName: fullName.trim(),
-        mobileNumber: mobileNumber.trim(),
-        gender,
-        dateOfBirth,
-        isMobileVerified: true,
-      };
+      const userData = res?.data?.user;
+      if (!userData) {
+        setErrorMsg(res?.message || 'Could not create account. Please try again.');
+        return;
+      }
 
-      setSignedUpUser(userData);
+      const sessionUser = await persistPendingUserSession({
+        ...userData,
+        token: res?.data?.token || userData.token,
+      });
+      setSignedUpUser(sessionUser);
       setSignupSuccessModalVisible(true);
-    } catch {
-      const fallbackUser = {
-        userId: `user_${mobileNumber.replace(/[^0-9]/g, '')}`,
-        fullName: fullName.trim(),
-        mobileNumber: mobileNumber.trim(),
-        gender,
-        dateOfBirth,
-        isMobileVerified: true,
-      };
-      setSignedUpUser(fallbackUser);
-      setSignupSuccessModalVisible(true);
+    } catch (err: any) {
+      const msg =
+        err?.data?.message ||
+        err?.message ||
+        'Could not create account. Please check your connection and try again.';
+      setErrorMsg(msg);
     } finally {
       setIsLoading(false);
     }

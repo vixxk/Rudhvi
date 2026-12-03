@@ -336,7 +336,18 @@ function AppContent(): React.JSX.Element {
 
   // Route-level protection for devotee screens
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
+    if (isLoading) return;
+
+    if (isAuthenticated && (screenName === 'user_login' || screenName === 'user_signup')) {
+      if (screenParams?.redirectPujaId) {
+        reset('puja_booking', { pujaId: screenParams.redirectPujaId });
+      } else {
+        reset('dashboard');
+      }
+      return;
+    }
+
+    if (!isAuthenticated) {
       if (screenName === 'consultation_chat' && isAstrologerAuthenticated) {
         return;
       }
@@ -344,12 +355,12 @@ function AppContent(): React.JSX.Element {
         reset('user_login');
       }
     }
-  }, [isLoading, isAuthenticated, isAstrologerAuthenticated, screenName, reset]);
+  }, [isLoading, isAuthenticated, isAstrologerAuthenticated, screenName, screenParams?.redirectPujaId, reset]);
 
   // Route-level protection for astrologer partner: restrict strictly to astrologer routes
   useEffect(() => {
     if (!isLoading && isAstrologerAuthenticated && !isAuthenticated) {
-      if (!ASTROLOGER_ALLOWED_ROUTES.includes(screenName)) {
+      if (screenName === 'astrologer_login' || screenName === 'user_login' || !ASTROLOGER_ALLOWED_ROUTES.includes(screenName)) {
         reset('astrologer_dashboard');
       }
     }
@@ -534,8 +545,17 @@ function AppContent(): React.JSX.Element {
           onNavigateHome={() => navigate('dashboard')}
           onNavigateVerifiedAstrologers={() => navigate('verified_astrologers')}
           onNavigateAiChat={(astrologerItem) => {
+            const avatar =
+              typeof astrologerItem?.avatarUrl === 'number'
+                ? astrologerItem.avatarUrl
+                : typeof astrologerItem?.avatarUrl === 'string' && astrologerItem.avatarUrl.startsWith('http')
+                ? { uri: astrologerItem.avatarUrl }
+                : require('./assets/astrologers/ai_guru.jpg');
             navigate('ai_chat', {
               astrologerName: astrologerItem?.name || 'Rishi Vedant',
+              astrologerSpecialty: astrologerItem?.skills?.[0] || 'Vedic Astrology & Kundli AI',
+              astrologerAvatar: avatar,
+              pricePerMin: astrologerItem?.isFree ? 0 : astrologerItem?.pricePerMin,
             });
           }}
           onNavigatePuja={() => navigate('puja_booking')}
@@ -550,7 +570,14 @@ function AppContent(): React.JSX.Element {
       {screenName === 'ai_chat' && (
         <AiAstrologyChatScreen
           onBackPress={() => goBack()}
+          onNavigateRecharge={() => navigate('recharge')}
+          onNavigateProfile={(initialTab) =>
+            navigate('profile', initialTab ? { initialTab } : undefined)
+          }
           astrologerName={aiAstrologerName}
+          astrologerSpecialty={screenParams.astrologerSpecialty}
+          avatarSource={screenParams.astrologerAvatar}
+          ratePerMin={screenParams.pricePerMin}
           currentLanguage={selectedLanguage}
         />
       )}
@@ -1033,7 +1060,8 @@ function NavigationRoot({
     return () => clearTimeout(t);
   }, []);
 
-  const appReady = (fontsLoaded && !isLoading) || forceBootReady;
+  // Always wait for AsyncStorage session restoration before mounting NavigationProvider
+  const appReady = !isLoading && (fontsLoaded || forceBootReady);
 
   return (
     <View style={{ flex: 1 }}>

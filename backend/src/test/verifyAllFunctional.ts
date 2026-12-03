@@ -7,7 +7,8 @@ import http from 'http';
 async function runTests() {
   console.log('🚀 Starting Comprehensive Full-System Integration Verification...');
   await connectDB();
-  await seedDatabase(true);
+  // Never run destructive seedDatabase(true) against live dev/prod collections — only populate missing collections
+  await seedDatabase(false);
 
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, resolve));
@@ -392,6 +393,310 @@ async function runTests() {
     if (res.status !== 200 || !Array.isArray(json.data?.notifications)) {
       throw new Error('Notifications check failed');
     }
+  });
+
+  // 25. Live Kundli Generation (Janam Kundli + 12 distinct houses + Panchang + Dasha)
+  let createdKundliId = '';
+  await test('POST /kundli/generate computes live Kundli via AstrologyAPI', async () => {
+    const res = await fetch(`${baseUrl}/kundli/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: 'test_ai_integration_user',
+        userPhone: '9999988888',
+        name: 'Aarav Sharma',
+        dateOfBirth: '1995-08-15',
+        birthTime: '09:45',
+        birthPeriod: 'AM',
+        birthPlace: { city: 'Mumbai', state: 'Maharashtra', country: 'India' },
+        language: 'English',
+      }),
+    });
+    const json = await res.json();
+    const data = json.data;
+    if (res.status !== 201 || !data?.rashi || !data?.lagna || !data?.nakshatra) {
+      throw new Error(`Kundli generation failed: ${json?.message || res.status}`);
+    }
+    const houseSigns = new Set((data.houses || []).map((h: any) => h.sign));
+    if (
+      houseSigns.size < 10 ||
+      !Array.isArray(data.planets) ||
+      data.planets.length < 9 ||
+      data.apiSource !== 'astrologyapi_live'
+    ) {
+      throw new Error(
+        `Invalid Kundli source (${data.apiSource}), houses (${houseSigns.size}), or planets (${data.planets?.length})`
+      );
+    }
+    createdKundliId = data._id;
+  });
+
+  // 26. Live Kundli Matching (Ashtakoot Milan)
+  let createdMatchId = '';
+  await test('POST /kundli/match computes Ashtakoot Milan via AstrologyAPI', async () => {
+    const res = await fetch(`${baseUrl}/kundli/match`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: 'test_ai_integration_user',
+        userName: 'Test Match Devotee',
+        language: 'English',
+        male: { name: 'Rohan', dateOfBirth: '1993-03-12', birthTime: '14:15', birthPeriod: 'PM', city: 'Mumbai' },
+        female: { name: 'Priya', dateOfBirth: '1995-07-22', birthTime: '10:30', birthPeriod: 'AM', city: 'Delhi' },
+      }),
+    });
+    const json = await res.json();
+    if (res.status !== 200 || typeof json.data?.totalPoints !== 'number' || !json.data?.report) {
+      throw new Error(`Kundli match failed: ${json?.message || res.status}`);
+    }
+    createdMatchId = json.data._id;
+  });
+
+  // 27. Daily Rashifal by Sign + Non-English Localization
+  await test('GET /rashifal/sign/aries returns live localized Rashifal', async () => {
+    const res = await fetch(
+      `${baseUrl}/rashifal/sign/aries?offset=0&language=${encodeURIComponent('हिन्दी (Hindi)')}`
+    );
+    const json = await res.json();
+    if (res.status !== 200 || !json.data?.overview || !json.data?.luckyNumber) {
+      throw new Error(`Daily rashifal sign failed: ${json?.message || res.status}`);
+    }
+  });
+
+  // 28. Personalized Birth Rashifal Generation
+  let createdRashifalId = '';
+  await test('POST /rashifal/generate computes personalized Moon Sign Rashifal', async () => {
+    const res = await fetch(`${baseUrl}/rashifal/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: 'test_ai_integration_user',
+        userPhone: '9999988888',
+        name: 'Aarav Sharma',
+        dateOfBirth: '1995-08-15',
+        birthTime: '09:45',
+        birthPeriod: 'AM',
+        birthPlace: { city: 'Varanasi', state: 'Uttar Pradesh', country: 'India' },
+        language: 'English',
+      }),
+    });
+    const json = await res.json();
+    if (res.status !== 201 || !json.data?.rashi || !json.data?.guidance?.overview) {
+      throw new Error(`Personal rashifal failed: ${json?.message || res.status}`);
+    }
+    createdRashifalId = json.data._id;
+  });
+
+  // 29. AI Astrology Chat Live Session + Message Persistence
+  let createdAiChatId = '';
+  await test('GET /ai-chat/session & POST /ai-chat/message return live AstrologyAPI reply', async () => {
+    const sRes = await fetch(
+      `${baseUrl}/ai-chat/session?userId=test_ai_integration_user&astrologerName=Rishi+Vedant&language=English`
+    );
+    const sJson = await sRes.json();
+    if (sRes.status !== 200 || !sJson.data?._id) {
+      throw new Error('Failed to initialize AI chat session');
+    }
+
+    const mRes = await fetch(`${baseUrl}/ai-chat/message`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: 'test_ai_integration_user',
+        userName: 'Aarav Sharma',
+        astrologerName: 'Rishi Vedant',
+        language: 'English',
+        message: 'How will Jupiter transit impact my career this year?',
+        elapsedSeconds: 12,
+        birthDetails: {
+          name: 'Aarav Sharma',
+          dateOfBirth: '1995-08-15',
+          birthTime: '09:45',
+          birthPeriod: 'AM',
+          city: 'Mumbai',
+          gender: 'male',
+        },
+      }),
+    });
+    const mJson = await mRes.json();
+    const replyText = mJson.data?.reply?.text || mJson.data?.aiMessage?.text;
+    const replySource = mJson.data?.reply?.source;
+    if (
+      mRes.status !== 200 ||
+      !replyText ||
+      !mJson.data?.session?._id ||
+      replySource !== 'astrologyapi_chat_live' ||
+      !mJson.data?.session?.externalSid
+    ) {
+      throw new Error(`AI chat message failed: ${JSON.stringify(mJson)}`);
+    }
+    createdAiChatId = mJson.data.session._id;
+
+    // Verify per-minute post-trial billing endpoints work cleanly after low-balance rejection check
+    const lowBalRes = await fetch(`${baseUrl}/ai-chat/deduct-minute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: 'test_ai_integration_user',
+        astrologerName: 'Rishi Vedant',
+        paidSeconds: 60,
+        ratePerMin: 15,
+      }),
+    });
+    if (lowBalRes.status !== 402) {
+      throw new Error(`Expected 402 insufficient credits for un-funded AI test user, got ${lowBalRes.status}`);
+    }
+
+    // Funded user per-minute billing + end settlement using test_devotee_wallet (which has >= 600 balance from test 22)
+    const fundedSessionRes = await fetch(
+      `${baseUrl}/ai-chat/session?userId=test_devotee_wallet&astrologerName=Acharya+Somesh&language=English&ratePerMin=15`
+    );
+    const fundedSessionJson = await fundedSessionRes.json();
+    if (fundedSessionRes.status !== 200 || !fundedSessionJson.data?._id) {
+      throw new Error('Failed to create funded AI chat session');
+    }
+
+    const deductRes = await fetch(`${baseUrl}/ai-chat/deduct-minute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: 'test_devotee_wallet',
+        astrologerName: 'Acharya Somesh',
+        paidSeconds: 60,
+        ratePerMin: 15,
+      }),
+    });
+    const deductJson = await deductRes.json();
+    if (deductRes.status !== 200 || deductJson.data?.billedMinutes !== 1 || deductJson.data?.totalBilled !== 15) {
+      throw new Error(`AI per-minute deduction mismatch: ${JSON.stringify(deductJson)}`);
+    }
+
+    const endAiRes = await fetch(`${baseUrl}/ai-chat/end`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: 'test_devotee_wallet',
+        astrologerName: 'Acharya Somesh',
+        freeSecondsUsed: 120,
+        paidSecondsUsed: 75,
+        ratePerMin: 15,
+      }),
+    });
+    const endAiJson = await endAiRes.json();
+    if (
+      endAiRes.status !== 200 ||
+      endAiJson.data?.billingSummary?.billedMinutes !== 2 ||
+      endAiJson.data?.billingSummary?.totalBilled !== 30
+    ) {
+      throw new Error(`AI end settlement mismatch: ${JSON.stringify(endAiJson)}`);
+    }
+
+    // Verify only ONE WalletTransaction record exists for the entire AI chat session with cumulative ₹30
+    const walRes = await fetch(`${baseUrl}/wallet/balance?userId=test_devotee_wallet`);
+    const walJson = await walRes.json();
+    const sessionTxns = (walJson.data?.transactions || []).filter(
+      (t: any) =>
+        t.metadata?.aiSessionId === fundedSessionJson.data._id ||
+        String(t.transactionId || '').startsWith(`TXN_AI_CHAT_${fundedSessionJson.data._id}_`)
+    );
+    if (sessionTxns.length !== 1 || sessionTxns[0].amount !== 30) {
+      throw new Error(
+        `Expected exactly 1 cumulative AI session WalletTransaction of ₹30, got ${JSON.stringify(sessionTxns)}`
+      );
+    }
+
+    // Cleanup funded test session via admin delete
+    const adminLogin = await fetch(`${baseUrl}/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD }),
+    });
+    const adminTok = (await adminLogin.json())?.data?.token;
+    if (adminTok) {
+      await fetch(`${baseUrl}/admin/astrology/ai-chats/${fundedSessionJson.data._id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminTok}` },
+      });
+    }
+  });
+
+  // 30. Palm Reading Error Validation & History Endpoint
+  await test('POST /palm-reading/analyze validates invalid palm cleanly & GET /history returns 200', async () => {
+    const tinyPngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const analyzeRes = await fetch(`${baseUrl}/palm-reading/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: 'test_ai_integration_user',
+        userName: 'Aarav Sharma',
+        handSide: 'left',
+        mimeType: 'image/png',
+        imageBase64: tinyPngBase64,
+        language: 'English',
+      }),
+    });
+    const analyzeJson = await analyzeRes.json();
+    if (analyzeRes.status >= 500 || analyzeJson.success !== false) {
+      throw new Error(`Expected clean 4xx validation error for non-palm image, got ${analyzeRes.status}`);
+    }
+
+    const histRes = await fetch(`${baseUrl}/palm-reading/history?userId=test_ai_integration_user`);
+    const histJson = await histRes.json();
+    if (histRes.status !== 200 || !Array.isArray(histJson.data)) {
+      throw new Error('Palm reading history fetch failed');
+    }
+  });
+
+  // 31. Admin Astrology Endpoints & Cleanup
+  await test('GET /admin/astrology/* surfaces user AI data and cleans up test records', async () => {
+    const adminHdrs = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    };
+
+    const [chatsRes, palmRes, matchesRes, userRashifalRes] = await Promise.all([
+      fetch(`${baseUrl}/admin/astrology/ai-chats?search=test_ai_integration_user`, { headers: adminHdrs }),
+      fetch(`${baseUrl}/admin/astrology/palm-readings`, { headers: adminHdrs }),
+      fetch(`${baseUrl}/admin/astrology/kundli-matches?search=test_ai_integration_user`, { headers: adminHdrs }),
+      fetch(`${baseUrl}/admin/astrology/rashifal/users?search=test_ai_integration_user`, { headers: adminHdrs }),
+    ]);
+
+    const [chatsJson, palmJson, matchesJson, userRashifalJson] = await Promise.all([
+      chatsRes.json(),
+      palmRes.json(),
+      matchesRes.json(),
+      userRashifalRes.json(),
+    ]);
+
+    if (
+      chatsRes.status !== 200 ||
+      !Array.isArray(chatsJson.data?.sessions) ||
+      palmRes.status !== 200 ||
+      !Array.isArray(palmJson.data?.readings) ||
+      matchesRes.status !== 200 ||
+      !Array.isArray(matchesJson.data?.matches) ||
+      userRashifalRes.status !== 200 ||
+      !Array.isArray(userRashifalJson.data?.items)
+    ) {
+      throw new Error('Admin astrology aggregation response invalid');
+    }
+
+    // Cleanup synthetic integration records
+    await Promise.all([
+      createdKundliId
+        ? fetch(`${baseUrl}/admin/astrology/kundli/${createdKundliId}`, { method: 'DELETE', headers: adminHdrs })
+        : Promise.resolve(),
+      createdMatchId
+        ? fetch(`${baseUrl}/admin/astrology/kundli-matches/${createdMatchId}`, { method: 'DELETE', headers: adminHdrs })
+        : Promise.resolve(),
+      createdRashifalId
+        ? fetch(`${baseUrl}/admin/astrology/rashifal/users/${createdRashifalId}`, { method: 'DELETE', headers: adminHdrs })
+        : Promise.resolve(),
+      createdAiChatId
+        ? fetch(`${baseUrl}/admin/astrology/ai-chats/${createdAiChatId}`, { method: 'DELETE', headers: adminHdrs })
+        : Promise.resolve(),
+    ]);
   });
 
   server.close();

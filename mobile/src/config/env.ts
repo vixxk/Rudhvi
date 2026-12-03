@@ -1,5 +1,5 @@
 export const API_BASE_URL: string =
-  process.env.EXPO_PUBLIC_API_URL || 'https://43.204.219.64.sslip.io/api/v1';
+  process.env.EXPO_PUBLIC_API_URL || 'http://192.168.31.123:5000/api/v1';
 
 export const AGORA_APP_ID: string =
   process.env.EXPO_PUBLIC_AGORA_APP_ID || '8834c7bd129d4aba90bc322fdba03b4b';

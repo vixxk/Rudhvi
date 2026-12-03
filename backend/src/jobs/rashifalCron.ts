@@ -34,29 +34,32 @@ function getFormattedDate(offsetDays = 0): string {
 }
 
 /**
- * Deterministically generates rich Vedic predictions for a sign and specific date
+ * Generates Vedic & Sun-sign daily Rashifal predictions using live AstrologyAPI
+ * with deterministic scoring and sacred Vedic remedies.
  */
-export async function generatePredictionForSign(signDef: ZodiacSignDef, dateStr: string, dayOffset: number) {
-  // Check if live API data is available
+export async function generatePredictionForSign(
+  signDef: ZodiacSignDef,
+  dateStr: string,
+  dayOffset: number,
+  langCode = 'en'
+) {
   let apiPrediction: any = null;
   try {
-    apiPrediction = await AstrologyApiService.getDailyRashifal(signDef.name);
+    apiPrediction = await AstrologyApiService.getDailyRashifal(signDef.id, dayOffset, langCode);
   } catch {
     apiPrediction = null;
   }
 
-  // Deterministic seed based on sign, date and offset
   const dateHash = dateStr.split('-').reduce((acc, part) => acc + parseInt(part, 10), 0);
   const signIndex = ALL_ZODIAC_SIGNS.findIndex((s) => s.id === signDef.id);
-  const seed = (dateHash * 17 + signIndex * 31 + (dayOffset + 2) * 13) % 1000;
+  const seed = Math.abs(dateHash * 17 + signIndex * 31 + (dayOffset + 2) * 13) % 1000;
 
-  // Scores (realistic variations 70 - 98)
   const financeScore = 70 + (seed % 28);
   const loveScore = 72 + ((seed * 3) % 26);
   const healthScore = 74 + ((seed * 7) % 24);
-  const overallScore = Math.round((financeScore * 0.35) + (loveScore * 0.3) + (healthScore * 0.35));
+  const overallScore = Math.round(financeScore * 0.35 + loveScore * 0.3 + healthScore * 0.35);
 
-  const luckyNumbers = [signDef.luckyNumberBase, (signDef.luckyNumberBase + (seed % 5) + 1) % 9 + 1];
+  const luckyNumbers = [signDef.luckyNumberBase, ((signDef.luckyNumberBase + (seed % 5) + 1) % 9) + 1];
   const chosenLuckyNumber = luckyNumbers[seed % luckyNumbers.length];
 
   const tips = [
@@ -67,29 +70,14 @@ export async function generatePredictionForSign(signDef: ZodiacSignDef, dateStr:
     `Wear your lucky color ${signDef.luckyColor} for meetings or auspicious beginnings to invite positive planetary resonance.`,
   ];
 
-  const overviews = [
-    `Favorable planetary transits in ${signDef.name} illuminate your primary houses today. Balanced temperament and steady determination will transform minor hurdles into promising stepping stones.`,
-    `A spiritually vibrant cosmic phase envelops you today. Your ruling planet ${signDef.lord} aligns auspiciously, bestowing mental composure, persuasive speech, and clear vision.`,
-    `Today invites thoughtful reflection alongside decisive action. Cosmic currents favor creative collaboration and resolution of lingering family or professional questions.`,
-  ];
-
-  const careerGuidance = [
-    apiPrediction?.career ||
-      `Brihaspati and ${signDef.lord} stimulate your sphere of action. Strategic initiatives at work will be well-received by colleagues and leadership. Focus on clear documentation and steady execution.`,
-    `Mercury aligns with your career house, sharpening analytical precision. High-value communications, negotiations, and intellectual pursuits yield constructive milestones today.`,
-  ];
-
-  const loveGuidance = [
-    apiPrediction?.love ||
-      `Venus radiates soothing warmth into your relationship sphere. Gentle dialogue and listening with genuine empathy will dissolve previous misunderstandings and nurture heartfelt trust.`,
-    `A peaceful harmony governs family and partnership dynamics. A thoughtful gesture or sharing a sacred evening meal together will cultivate joyful togetherness.`,
-  ];
-
-  const healthGuidance = [
-    apiPrediction?.health ||
-      `Pranic vitality remains strong throughout the day. Support your natural rhythm with mindful hydration, sattvic nutrition, and gentle yogic breathing exercises.`,
-    `Cosmic harmony supports restorative wellness. Take a few quiet moments away from screens during midday to refresh your inner calm and vitality.`,
-  ];
+  const careerText = [apiPrediction?.career, apiPrediction?.finance].filter(Boolean).join(' ') ||
+    `Brihaspati and ${signDef.lord} stimulate your sphere of action today.`;
+  const loveText = apiPrediction?.love ||
+    `Venus radiates soothing warmth into your relationship sphere today.`;
+  const healthText = apiPrediction?.health ||
+    `Pranic vitality remains strong throughout the day with mindful hydration.`;
+  const overviewText = apiPrediction?.overview ||
+    `Favorable planetary transits in ${signDef.name} illuminate your primary houses today.`;
 
   return {
     sign: signDef.id,
@@ -104,14 +92,17 @@ export async function generatePredictionForSign(signDef: ZodiacSignDef, dateStr:
     },
     luckyNumber: apiPrediction?.luckyNumber || chosenLuckyNumber,
     luckyColor: apiPrediction?.luckyColor || signDef.luckyColor,
-    tipOfTheDay: tips[seed % tips.length],
-    overview: overviews[seed % overviews.length],
-    career: careerGuidance[seed % careerGuidance.length],
-    love: loveGuidance[seed % loveGuidance.length],
-    health: healthGuidance[seed % healthGuidance.length],
+    tipOfTheDay: apiPrediction?.luck || tips[seed % tips.length],
+    overview: overviewText,
+    career: careerText,
+    love: loveText,
+    health: healthText,
+    emotions: apiPrediction?.emotions || '',
+    travel: apiPrediction?.travel || '',
+    luck: apiPrediction?.luck || '',
     remedy: `Chant '${signDef.mantra}' 21 times while lighting a pure ghee diya.`,
     mantra: signDef.mantra,
-    source: apiPrediction?.source || 'vedic_cron_engine',
+    source: apiPrediction?.source || 'astrologyapi_vedic_engine',
   };
 }
 
@@ -120,7 +111,7 @@ export async function generatePredictionForSign(signDef: ZodiacSignDef, dateStr:
  */
 export async function runDailyRashifalJob(): Promise<{ success: boolean; count: number; date: string }> {
   console.log('🔮 [DailyRashifalCron] Starting Daily Rashifal generation batch...');
-  const offsets = [-1, 0, 1]; // Yesterday, Today, Tomorrow
+  const offsets = [-1, 0, 1];
   let totalUpserted = 0;
 
   try {
@@ -128,7 +119,7 @@ export async function runDailyRashifalJob(): Promise<{ success: boolean; count: 
       const dateStr = getFormattedDate(offset);
       for (const signDef of ALL_ZODIAC_SIGNS) {
         try {
-          const payload = await generatePredictionForSign(signDef, dateStr, offset);
+          const payload = await generatePredictionForSign(signDef, dateStr, offset, 'en');
           await DailyRashifal.findOneAndUpdate(
             { sign: signDef.id, date: dateStr, dayOffset: offset },
             { $set: payload },
@@ -149,12 +140,7 @@ export async function runDailyRashifalJob(): Promise<{ success: boolean; count: 
   }
 }
 
-/**
- * Initializes the background scheduler (Runs every day at 00:05 AM)
- * and executes an immediate seeding check if DB has no records for today.
- */
 export function initRashifalCron(): void {
-  // Schedule to run daily at 00:05 AM
   cron.schedule('5 0 * * *', async () => {
     console.log('⏰ [DailyRashifalCron] Midnight trigger activated!');
     await runDailyRashifalJob();
@@ -162,20 +148,22 @@ export function initRashifalCron(): void {
 
   console.log('🕒 [DailyRashifalCron] Scheduled daily midnight cron at 00:05 AM IST.');
 
-  // Immediate startup check: If today's predictions do not exist, generate them now in the background
   setTimeout(async () => {
     try {
       const todayStr = getFormattedDate(0);
-      const existingCount = await DailyRashifal.countDocuments({ date: todayStr, dayOffset: 0 });
-      if (existingCount < ALL_ZODIAC_SIGNS.length) {
-        console.log(`📡 [DailyRashifalCron] Seeding missing today's rashifals (${existingCount}/${ALL_ZODIAC_SIGNS.length} found)...`);
+      const existingLiveCount = await DailyRashifal.countDocuments({
+        date: todayStr,
+        dayOffset: 0,
+        source: 'astrologyapi_live',
+      });
+      if (existingLiveCount < ALL_ZODIAC_SIGNS.length) {
+        console.log(`📡 [DailyRashifalCron] Refreshing today's live rashifals (${existingLiveCount}/${ALL_ZODIAC_SIGNS.length} live)...`);
         await runDailyRashifalJob();
       } else {
-        console.log(`✨ [DailyRashifalCron] Today's predictions already up-to-date (${existingCount} records cached).`);
+        console.log(`✨ [DailyRashifalCron] Today's live predictions already cached (${existingLiveCount} records).`);
       }
     } catch (e: any) {
       console.warn('⚠️ [DailyRashifalCron] Startup check error:', e.message);
     }
   }, 3000);
 }
-

@@ -391,10 +391,17 @@ export function getAdminRashifalCronStatus() {
   return apiRequest<any>('/admin/astrology/rashifal/cron-status');
 }
 
-export function getAdminDailyRashifalList(params?: { date?: string; sign?: string; page?: number; limit?: number }) {
+export function getAdminDailyRashifalList(params?: {
+  date?: string;
+  sign?: string;
+  offset?: number | string;
+  page?: number;
+  limit?: number;
+}) {
   const query = new URLSearchParams();
   if (params?.date) query.append('date', params.date);
   if (params?.sign) query.append('sign', params.sign);
+  if (params?.offset !== undefined && params?.offset !== '') query.append('offset', String(params.offset));
   if (params?.page) query.append('page', String(params.page));
   if (params?.limit) query.append('limit', String(params.limit));
   const qs = query.toString() ? `?${query.toString()}` : '';
@@ -404,6 +411,82 @@ export function getAdminDailyRashifalList(params?: { date?: string; sign?: strin
 export function triggerAdminRashifalCron() {
   return apiRequest<any>('/admin/astrology/rashifal/trigger', {
     method: 'POST',
+  });
+}
+
+// User Personal Rashifal Requests Management
+export function getAdminUserRashifalList(params?: { search?: string; page?: number; limit?: number }) {
+  const query = new URLSearchParams();
+  if (params?.search) query.append('search', params.search);
+  if (params?.page) query.append('page', String(params.page));
+  if (params?.limit) query.append('limit', String(params.limit));
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return apiRequest<any>(`/admin/astrology/rashifal/users${qs}`);
+}
+
+export function deleteAdminUserRashifal(id: string) {
+  return apiRequest<any>(`/admin/astrology/rashifal/users/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+// User Kundli Match (Ashtakoot Milan) Management
+export function getAdminKundliMatchList(params?: { search?: string }) {
+  const query = new URLSearchParams();
+  if (params?.search) query.append('search', params.search);
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return apiRequest<any>(`/admin/astrology/kundli-matches${qs}`);
+}
+
+export function deleteAdminKundliMatch(id: string) {
+  return apiRequest<any>(`/admin/astrology/kundli-matches/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+// AI Astrology Chats Management
+export function getAdminAiChatsList(params?: {
+  search?: string;
+  status?: 'all' | 'unlocked' | 'trial';
+  astrologer?: string;
+}) {
+  const query = new URLSearchParams();
+  if (params?.search) query.append('search', params.search);
+  if (params?.status && params.status !== 'all') query.append('status', params.status);
+  if (params?.astrologer && params.astrologer !== 'all') query.append('astrologer', params.astrologer);
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return apiRequest<any>(`/admin/astrology/ai-chats${qs}`);
+}
+
+export function getAdminAiChatById(id: string) {
+  return apiRequest<any>(`/admin/astrology/ai-chats/${encodeURIComponent(id)}`);
+}
+
+export function deleteAdminAiChat(id: string) {
+  return apiRequest<any>(`/admin/astrology/ai-chats/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+// Palm Reading Scans & Reports Management
+export function getAdminPalmReadingsList(params?: {
+  search?: string;
+  handSide?: 'all' | 'left' | 'right';
+}) {
+  const query = new URLSearchParams();
+  if (params?.search) query.append('search', params.search);
+  if (params?.handSide && params.handSide !== 'all') query.append('handSide', params.handSide);
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return apiRequest<any>(`/admin/astrology/palm-readings${qs}`);
+}
+
+export function getAdminPalmReadingById(id: string) {
+  return apiRequest<any>(`/admin/astrology/palm-readings/${encodeURIComponent(id)}`);
+}
+
+export function deleteAdminPalmReading(id: string) {
+  return apiRequest<any>(`/admin/astrology/palm-readings/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
   });
 }
 

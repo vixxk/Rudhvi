@@ -18,24 +18,33 @@ export default function PalmReadingHeader({
   onHelpPress,
   onNotificationPress,
 }: PalmReadingHeaderProps): React.JSX.Element {
-  const { scaleFont, scaleWidth } = useResponsive();
+  const { scaleFont, scaleWidth, scaleHeight, horizontalPadding } = useResponsive();
 
   return (
-    <View style={styles.headerContainer}>
+    <View
+      style={[
+        styles.headerContainer,
+        {
+          minHeight: scaleHeight(52),
+          paddingVertical: scaleHeight(8),
+          paddingHorizontal: horizontalPadding,
+        },
+      ]}
+    >
       {/* Back button */}
       <TouchableOpacity
         activeOpacity={0.7}
         onPress={onBackPress}
-        style={styles.iconBtn}
+        style={[styles.iconBtn, { width: scaleWidth(36), height: scaleWidth(36) }]}
         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
       >
-        <Ionicons name="arrow-back" size={scaleFont(22)} color={colors.primary} />
+        <Ionicons name="chevron-back" size={scaleFont(24)} color={colors.primary} />
       </TouchableOpacity>
 
       {/* Brand Logo & Name */}
       <View style={styles.brandRow}>
-        <SunLogo size={scaleFont(28)} color="#D99426" />
-        <Text style={[styles.brandText, { fontSize: scaleFont(22), marginLeft: scaleWidth(6) }]}>
+        <SunLogo size={scaleFont(26)} color="#D99426" />
+        <Text style={[styles.brandText, { fontSize: scaleFont(21), marginLeft: scaleWidth(6) }]}>
           Rudhvi
         </Text>
       </View>
@@ -46,10 +55,19 @@ export default function PalmReadingHeader({
         <TouchableOpacity
           activeOpacity={0.7}
           onPress={onHelpPress}
-          style={[styles.helpBtn, { marginLeft: scaleWidth(6) }]}
+          style={[
+            styles.helpCircle,
+            {
+              width: scaleWidth(26),
+              height: scaleWidth(26),
+              borderRadius: scaleWidth(13),
+              marginLeft: scaleWidth(8),
+            },
+          ]}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityLabel="About Palm Reading"
         >
-          <Ionicons name="help-circle-outline" size={scaleFont(23)} color={colors.primary} />
+          <Text style={[styles.helpText, { fontSize: scaleFont(13) }]}>?</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -61,8 +79,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderBottomColor: '#F2EFEB',
@@ -72,7 +88,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   iconBtn: {
-    padding: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   brandRow: {
     flexDirection: 'row',
@@ -83,7 +100,16 @@ const styles = StyleSheet.create({
     color: colors.primary,
     letterSpacing: -0.3,
   },
-  helpBtn: {
-    padding: 2,
+  helpCircle: {
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    backgroundColor: '#FFF9F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  helpText: {
+    fontFamily: typography.sansBold,
+    color: colors.primary,
+    fontWeight: '700',
   },
 });

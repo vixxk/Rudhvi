@@ -1,6 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useResponsive } from '../../../../theme/useResponsive';
+import { typography } from '../../../../theme/typography';
 
 interface TipOfTheDayCardProps {
   tip: string;
@@ -14,7 +16,7 @@ export const TipOfTheDayCard: React.FC<TipOfTheDayCardProps> = ({
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
 
   return (
-    <View style={[styles.container, { paddingHorizontal: horizontalPadding, marginVertical: scaleHeight(12) }]}>
+    <View style={[styles.container, { paddingHorizontal: horizontalPadding, marginBottom: scaleHeight(12) }]}>
       <View
         style={[
           styles.card,
@@ -24,11 +26,21 @@ export const TipOfTheDayCard: React.FC<TipOfTheDayCardProps> = ({
           },
         ]}
       >
-        {/* Header: Sparkle + Title */}
+        {/* Header: Sparkle Icon Badge + Title */}
         <View style={styles.headerRow}>
-          <Text style={[styles.sparkleIcon, { fontSize: scaleFont(16), marginRight: scaleWidth(6) }]}>
-            ✦
-          </Text>
+          <View
+            style={[
+              styles.iconCircle,
+              {
+                width: scaleWidth(28),
+                height: scaleWidth(28),
+                borderRadius: scaleWidth(14),
+                marginRight: scaleWidth(8),
+              },
+            ]}
+          >
+            <Ionicons name="sparkles" size={scaleFont(14)} color="#B45309" />
+          </View>
           <Text style={[styles.titleText, { fontSize: scaleFont(15.5) }]}>
             {title}
           </Text>
@@ -39,7 +51,7 @@ export const TipOfTheDayCard: React.FC<TipOfTheDayCardProps> = ({
           style={[
             styles.bodyText,
             {
-              fontSize: scaleFont(14),
+              fontSize: scaleFont(13.5),
               lineHeight: scaleFont(21),
               marginTop: scaleHeight(8),
             },
@@ -60,27 +72,33 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFF9ED',
     borderWidth: 1,
     borderColor: '#FDE68A',
-    shadowColor: '#000000',
+    shadowColor: '#D99426',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
     elevation: 1,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-  sparkleIcon: {
-    color: '#DC2626',
-    fontWeight: '800',
+  iconCircle: {
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   titleText: {
-    color: '#0F172A',
+    fontFamily: typography.serifBold,
+    color: '#7A0E18',
     fontWeight: '700',
     letterSpacing: -0.2,
+    flex: 1,
   },
   bodyText: {
-    color: '#475569',
+    fontFamily: typography.sansRegular,
+    color: '#334155',
     fontWeight: '400',
   },
 });

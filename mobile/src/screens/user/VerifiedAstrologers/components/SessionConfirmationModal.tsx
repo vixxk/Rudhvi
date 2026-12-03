@@ -1098,7 +1098,8 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   priceValue: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     color: colors.primary,
     marginTop: 2,
     fontWeight: '700',
@@ -1109,7 +1110,8 @@ const styles = StyleSheet.create({
     fontWeight: '400',
   },
   balanceValue: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     marginTop: 2,
     fontWeight: '700',
   },

@@ -265,7 +265,8 @@ const styles = StyleSheet.create({
     color: '#1E293B',
   },
   detailValuePrice: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     color: colors.primary,
     fontWeight: '700',
   },

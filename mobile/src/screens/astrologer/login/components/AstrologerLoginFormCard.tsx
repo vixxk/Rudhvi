@@ -446,7 +446,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   boxText: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     fontWeight: '800',
     color: '#1E293B',
     textAlign: 'center',

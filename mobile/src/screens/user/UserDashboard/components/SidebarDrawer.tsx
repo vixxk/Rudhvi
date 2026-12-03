@@ -23,7 +23,12 @@ import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { getTranslation, TranslationDictionary } from '../../../../i18n/translations';
-import { fetchUserPujaBookings, fetchUserOrdersApi } from '../../../../api/apiClient';
+import { getAiFeatureTranslation } from '../../../../i18n/aiFeatureTranslations';
+import {
+  fetchUserPujaBookings,
+  fetchUserOrdersApi,
+  fetchUserKundlisApi,
+} from '../../../../api/apiClient';
 
 import { useWallet } from '../../../../context/WalletContext';
 import { useNotifications } from '../../../../context/NotificationContext';
@@ -229,6 +234,7 @@ export default function SidebarDrawer({
   const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth, scaleHeight, width } = useResponsive();
   const strings: TranslationDictionary = getTranslation(currentLanguage);
+  const aiStrings = getAiFeatureTranslation(currentLanguage);
   const { balance } = useWallet();
   const { unreadCount } = useNotifications();
 
@@ -249,6 +255,7 @@ export default function SidebarDrawer({
   const [myOrdersCount, setMyOrdersCount] = useState<number>(0);
   const [savedItemsCount, setSavedItemsCount] = useState<number>(0);
   const [savedKundlisCount, setSavedKundlisCount] = useState<number>(0);
+  const [savedKundlis, setSavedKundlis] = useState<SavedKundliItem[]>([]);
 
   useEffect(() => {
     if (!visible) return;
@@ -332,18 +339,50 @@ export default function SidebarDrawer({
           }
         } catch {}
 
-        // 4. Saved Kundlis
+        // 4. Saved Kundlis (Live Backend API + AsyncStorage fallback)
         try {
-          const kundliKeys = [`@rudhvi_saved_kundlis_${userId}`, `@rudhvi_saved_kundlis`];
-          for (const k of kundliKeys) {
-            const kundliStr = await AsyncStorage.getItem(k);
-            if (kundliStr) {
-              const parsed = JSON.parse(kundliStr);
-              if (Array.isArray(parsed) && parsed.length > 0) {
-                if (isMounted) setSavedKundlisCount(parsed.length);
-                break;
+          let loadedKundlis: SavedKundliItem[] = [];
+          try {
+            const apiRes = await fetchUserKundlisApi(userId);
+            const rawList = Array.isArray(apiRes?.data) ? apiRes.data : [];
+            if (rawList.length > 0) {
+              loadedKundlis = rawList.map((k: any, idx: number) => ({
+                id: k._id || `kd-${idx}`,
+                name: k.name || 'Devotee',
+                relation: k.relation || 'Saved Chart',
+                rashi: k.rashi || k.ascendant || 'Vedic Chart',
+                nakshatra: k.nakshatra || '—',
+                dob: `${k.dateOfBirth || ''} ${k.birthTime || ''} ${k.birthPeriod || ''}${
+                  k.birthPlace?.city ? ` • ${k.birthPlace.city}` : ''
+                }`.trim(),
+              }));
+            }
+          } catch {}
+
+          if (loadedKundlis.length === 0) {
+            const kundliKeys = [`@rudhvi_saved_kundlis_${userId}`, `@rudhvi_saved_kundlis`];
+            for (const k of kundliKeys) {
+              const kundliStr = await AsyncStorage.getItem(k);
+              if (kundliStr) {
+                const parsed = JSON.parse(kundliStr);
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                  loadedKundlis = parsed.map((item: any, idx: number) => ({
+                    id: item._id || item.id || `local-${idx}`,
+                    name: item.name || 'Devotee',
+                    relation: item.relation || 'Saved Chart',
+                    rashi: item.rashi || 'Vedic Chart',
+                    nakshatra: item.nakshatra || '—',
+                    dob: `${item.dateOfBirth || item.dob || ''} ${item.birthTime || ''}`.trim(),
+                  }));
+                  break;
+                }
               }
             }
+          }
+
+          if (isMounted) {
+            setSavedKundlis(loadedKundlis);
+            setSavedKundlisCount(loadedKundlis.length);
           }
         } catch {}
       } catch (err) {
@@ -1543,69 +1582,129 @@ export default function SidebarDrawer({
               </View>
 
               <ScrollView showsVerticalScrollIndicator={false} style={{ marginTop: scaleHeight(14) }}>
-                {SAVED_KUNDLIS.map((item) => (
+                {savedKundlis.length === 0 ? (
                   <View
-                    key={item.id}
                     style={[
                       styles.cardItem,
                       {
                         borderRadius: scaleWidth(12),
-                        padding: scaleWidth(12),
-                        marginBottom: scaleHeight(12),
+                        padding: scaleWidth(16),
+                        alignItems: 'center',
                       },
                     ]}
                   >
-                    <View style={styles.cardItemHeader}>
-                      <Text style={[styles.cardItemTitle, { fontSize: scaleFont(14) }]}>
-                        {item.name} ({item.relation})
+                    <Ionicons name="sparkles-outline" size={scaleFont(28)} color={colors.primary} />
+                    <Text
+                      style={[
+                        styles.cardItemTitle,
+                        { fontSize: scaleFont(14), marginTop: scaleHeight(8), textAlign: 'center' },
+                      ]}
+                    >
+                      {aiStrings.noSavedKundlis}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.cardItemMeta,
+                        {
+                          fontSize: scaleFont(11.5),
+                          marginTop: scaleHeight(4),
+                          textAlign: 'center',
+                        },
+                      ]}
+                    >
+                      {aiStrings.noSavedKundlisSub}
+                    </Text>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        setActiveSheet('none');
+                        handleClose();
+                        if (onNavigateKundli) onNavigateKundli();
+                      }}
+                      style={[
+                        styles.cardActionBtn,
+                        {
+                          borderRadius: scaleWidth(8),
+                          paddingHorizontal: scaleWidth(14),
+                          paddingVertical: scaleHeight(7),
+                          marginTop: scaleHeight(12),
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.cardActionBtnText, { fontSize: scaleFont(11.5) }]}>
+                        {aiStrings.generateKundliTab}
                       </Text>
-                      <View
-                        style={[
-                          styles.typePill,
-                          {
-                            borderRadius: scaleWidth(6),
-                            paddingHorizontal: scaleWidth(6),
-                            paddingVertical: scaleHeight(2),
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.typePillText, { fontSize: scaleFont(9.5) }]}>
-                          {item.rashi}
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  savedKundlis.map((item) => (
+                    <View
+                      key={item.id}
+                      style={[
+                        styles.cardItem,
+                        {
+                          borderRadius: scaleWidth(12),
+                          padding: scaleWidth(12),
+                          marginBottom: scaleHeight(12),
+                        },
+                      ]}
+                    >
+                      <View style={styles.cardItemHeader}>
+                        <Text style={[styles.cardItemTitle, { fontSize: scaleFont(14) }]}>
+                          {item.name} ({item.relation})
                         </Text>
+                        <View
+                          style={[
+                            styles.typePill,
+                            {
+                              borderRadius: scaleWidth(6),
+                              paddingHorizontal: scaleWidth(6),
+                              paddingVertical: scaleHeight(2),
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.typePillText, { fontSize: scaleFont(9.5) }]}>
+                            {item.rashi}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <Text style={[styles.cardItemMeta, { fontSize: scaleFont(11), marginTop: scaleHeight(4) }]}>
+                        Nakshatra: {item.nakshatra}
+                      </Text>
+                      <Text style={[styles.cardItemMeta, { fontSize: scaleFont(11), marginTop: scaleHeight(2) }]}>
+                        Birth: {item.dob}
+                      </Text>
+
+                      <View style={[styles.cardItemActions, { marginTop: scaleHeight(10) }]}>
+                        <TouchableOpacity
+                          activeOpacity={0.8}
+                          onPress={() => {
+                            setActiveSheet('none');
+                            handleClose();
+                            if (onNavigateSavedKundlis) {
+                              onNavigateSavedKundlis();
+                            } else if (onNavigateKundli) {
+                              onNavigateKundli();
+                            }
+                          }}
+                          style={[
+                            styles.cardActionBtn,
+                            {
+                              borderRadius: scaleWidth(8),
+                              paddingHorizontal: scaleWidth(12),
+                              paddingVertical: scaleHeight(5),
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.cardActionBtnText, { fontSize: scaleFont(11) }]}>
+                            {aiStrings.viewFullChart}
+                          </Text>
+                        </TouchableOpacity>
                       </View>
                     </View>
-
-                    <Text style={[styles.cardItemMeta, { fontSize: scaleFont(11), marginTop: scaleHeight(4) }]}>
-                      Nakshatra: {item.nakshatra}
-                    </Text>
-                    <Text style={[styles.cardItemMeta, { fontSize: scaleFont(11), marginTop: scaleHeight(2) }]}>
-                      Birth: {item.dob}
-                    </Text>
-
-                    <View style={[styles.cardItemActions, { marginTop: scaleHeight(10) }]}>
-                      <TouchableOpacity
-                        activeOpacity={0.8}
-                        onPress={() => {
-                          setActiveSheet('none');
-                          handleClose();
-                          if (onNavigateKundli) onNavigateKundli();
-                        }}
-                        style={[
-                          styles.cardActionBtn,
-                          {
-                            borderRadius: scaleWidth(8),
-                            paddingHorizontal: scaleWidth(12),
-                            paddingVertical: scaleHeight(5),
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.cardActionBtnText, { fontSize: scaleFont(11) }]}>
-                          Open Kundli Chart
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                ))}
+                  ))
+                )}
               </ScrollView>
             </View>
           </View>
@@ -2115,7 +2214,8 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   drawerWalletBalance: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     color: '#FFFFFF',
   },
   rechargePillButton: {

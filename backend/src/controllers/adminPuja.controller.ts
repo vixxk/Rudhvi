@@ -8,6 +8,9 @@ import { Product } from '../models/product.model';
 import { Order } from '../models/order.model';
 import UserProfile from '../models/userProfile.model';
 import { AiChatSession } from '../models/aiChatSession.model';
+import { PalmReading } from '../models/palmReading.model';
+import { Kundli } from '../models/kundli.model';
+import { Rashifal } from '../models/rashifal.model';
 import { Pandit } from '../models/pandit.model';
 import { ConsultationSession } from '../models/consultationChat.model';
 import { WalletTransaction } from '../models/walletTransaction.model';
@@ -1609,6 +1612,10 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
       activeCouponsCount,
       pujaConfigs,
       unlockedAiSessions,
+      totalAiChatsCount,
+      palmReadingsCount,
+      kundlisCount,
+      personalRashifalsCount,
     ] = await Promise.all([
       PujaBooking.find({}, 'totalAmount status createdAt').lean(),
       Order.find({}, 'totalAmount fulfilmentStatus createdAt').lean(),
@@ -1624,6 +1631,10 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
       Coupon.countDocuments({ campaignActive: true }),
       PujaConfig.find({}, 'slots').lean(),
       AiChatSession.countDocuments({ isUnlocked: true }),
+      AiChatSession.countDocuments(),
+      PalmReading.countDocuments(),
+      Kundli.countDocuments(),
+      Rashifal.countDocuments(),
     ]);
 
     const bookingsCount = pujaBookings.length;
@@ -1723,6 +1734,30 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
         attention: activeConsultations > 0 ? `${activeConsultations} active` : 'All settled',
         pillClass: 'status-ready',
         tab: 'consultations',
+      },
+      {
+        service: 'AI Astrologer chats',
+        completed: unlockedAiSessions,
+        open: Math.max(0, totalAiChatsCount - unlockedAiSessions),
+        attention: `${totalAiChatsCount} sessions`,
+        pillClass: 'status-ready',
+        tab: 'ai_chats',
+      },
+      {
+        service: 'AI Palm readings',
+        completed: palmReadingsCount,
+        open: 0,
+        attention: `${palmReadingsCount} scans`,
+        pillClass: 'status-ready',
+        tab: 'palm_readings',
+      },
+      {
+        service: 'Kundli & Personal Rashifal',
+        completed: kundlisCount + personalRashifalsCount,
+        open: 0,
+        attention: `${kundlisCount} kundlis • ${personalRashifalsCount} rashifals`,
+        pillClass: 'status-ready',
+        tab: 'kundlis',
       },
     ];
 

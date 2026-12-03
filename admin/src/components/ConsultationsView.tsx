@@ -823,8 +823,20 @@ export const ConsultationsView: React.FC<ConsultationsViewProps> = ({ viewMode =
               }}
             >
               {loadingDetail ? (
-                <div style={{ textAlign: 'center', padding: '2rem', color: '#64748B' }}>
-                  Loading conversation transcript...
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '0.5rem 0' }}>
+                  <div style={{ alignSelf: 'flex-start', width: '65%', padding: '12px', backgroundColor: '#FFFFFF', borderRadius: '10px', border: '1px solid #E2E8F0' }}>
+                    <Skeleton width="35%" height="12px" style={{ marginBottom: '8px' }} />
+                    <Skeleton width="90%" height="14px" style={{ marginBottom: '6px' }} />
+                    <Skeleton width="65%" height="14px" />
+                  </div>
+                  <div style={{ alignSelf: 'flex-end', width: '55%', padding: '12px', backgroundColor: '#F8FAFC', borderRadius: '10px', border: '1px solid #E2E8F0' }}>
+                    <Skeleton width="35%" height="12px" style={{ marginBottom: '8px' }} />
+                    <Skeleton width="85%" height="14px" />
+                  </div>
+                  <div style={{ alignSelf: 'flex-start', width: '70%', padding: '12px', backgroundColor: '#FFFFFF', borderRadius: '10px', border: '1px solid #E2E8F0' }}>
+                    <Skeleton width="35%" height="12px" style={{ marginBottom: '8px' }} />
+                    <Skeleton width="92%" height="14px" />
+                  </div>
                 </div>
               ) : selectedConsultation.messages && selectedConsultation.messages.length > 0 ? (
                 selectedConsultation.messages.map((msg, idx) => {

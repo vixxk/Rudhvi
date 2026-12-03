@@ -521,7 +521,11 @@ export default function ProfileScreen({
   const handleVerifyOtpConfirm = async (otpCode: string) => {
     try {
       setOtpLoading(true);
-      const res = await verifyMobileOtp(formData.mobileNumber, otpCode, 'default_user');
+      const res = await verifyMobileOtp(
+        formData.mobileNumber,
+        otpCode,
+        currentUser?.userId || user?.userId || formData.userId || 'default_user'
+      );
       if (res?.success) {
         setFormData((prev: any) => ({ ...prev, isMobileVerified: true }));
         setOtpModalVisible(false);
@@ -1155,11 +1159,12 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   walletMiniCurrency: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
     color: colors.primary,
   },
   walletMiniBal: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     color: colors.textDark,
   },
   miniRechargeBtn: {

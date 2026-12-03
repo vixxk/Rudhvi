@@ -535,7 +535,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   timerValue: {
-    fontFamily: 'serif',
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontVariant: ['tabular-nums'],
     fontWeight: '800',
     color: '#8A141A',
   },
@@ -610,7 +611,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   bottomBarPriceValue: {
-    fontFamily: 'serif',
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontVariant: ['tabular-nums'],
     fontWeight: '700',
     color: '#800000',
   },

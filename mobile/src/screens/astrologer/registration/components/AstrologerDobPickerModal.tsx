@@ -383,7 +383,8 @@ const styles = StyleSheet.create({
     color: '#92400E',
   },
   previewValue: {
-    fontFamily: 'PlayfairDisplay_700Bold',
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontVariant: ['tabular-nums'],
     fontWeight: '700',
     color: '#800000',
   },

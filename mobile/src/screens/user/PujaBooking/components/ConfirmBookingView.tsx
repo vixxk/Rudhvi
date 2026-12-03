@@ -417,7 +417,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   summaryPrice: {
-    fontFamily: 'serif',
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontVariant: ['tabular-nums'],
     fontWeight: '800',
     color: '#800000',
   },
@@ -512,7 +513,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   itemPrice: {
-    fontFamily: 'serif',
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontVariant: ['tabular-nums'],
     fontWeight: '800',
     color: '#800000',
   },
@@ -564,7 +566,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   sevaReviewPrice: {
-    fontFamily: 'serif',
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontVariant: ['tabular-nums'],
     fontWeight: '800',
     color: '#800000',
   },
@@ -595,7 +598,8 @@ const styles = StyleSheet.create({
     color: '#F8D3D6',
   },
   totalPayableAmount: {
-    fontFamily: 'serif',
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontVariant: ['tabular-nums'],
     fontWeight: '800',
     color: '#FFFFFF',
   },

@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, Image } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../../../../theme/useResponsive';
+import { typography } from '../../../../theme/typography';
 import { AstrologyTranslationDictionary } from '../../../../i18n/astrologyTranslations';
 
 interface RashifalHeroBannerProps {
@@ -16,8 +17,14 @@ export const RashifalHeroBanner: React.FC<RashifalHeroBannerProps> = ({ strings 
     <View style={[styles.cardContainer, { borderRadius: scaleWidth(16), height: bannerHeight }]}>
       <Image
         source={require('../../../../../assets/dashboard/rashifal.jpg')}
-        style={styles.squareImage}
-        resizeMode="contain"
+        style={[
+          styles.squareImage,
+          {
+            width: bannerHeight,
+            height: bannerHeight,
+          },
+        ]}
+        resizeMode="cover"
       />
       <LinearGradient
         colors={[
@@ -64,8 +71,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 0,
     top: 0,
-    height: '100%',
-    aspectRatio: 1,
   },
   gradientOverlay: {
     ...StyleSheet.absoluteFill,
@@ -81,7 +86,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
   },
   heroTitle: {
-    fontFamily: 'serif',
+    fontFamily: typography.serifBold,
     fontWeight: '800',
     color: '#800000',
     marginTop: 4,

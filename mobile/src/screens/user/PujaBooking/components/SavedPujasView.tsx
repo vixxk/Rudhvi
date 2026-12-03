@@ -276,7 +276,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   cardPrice: {
-    fontFamily: 'serif',
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontVariant: ['tabular-nums'],
     fontWeight: '700',
     color: '#800000',
   },

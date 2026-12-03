@@ -997,7 +997,8 @@ const styles = StyleSheet.create({
     color: '#FDE68A',
   },
   payoutSummaryValue: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     color: '#FFFFFF',
     fontWeight: '700',
     marginTop: 4,
@@ -1035,7 +1036,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   txAmount: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     color: '#16A34A',
     fontWeight: '700',
   },

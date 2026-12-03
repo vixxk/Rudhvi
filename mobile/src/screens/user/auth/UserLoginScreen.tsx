@@ -24,6 +24,7 @@ import { typography } from '../../../theme/typography';
 import { useResponsive } from '../../../theme/useResponsive';
 import { getUserAuthTranslation } from '../../../i18n/userAuthTranslations';
 import { sendUserOtpApi, loginUserOtpApi } from '../../../api/apiClient';
+import { persistPendingUserSession } from '../../../context/AuthContext';
 import VedicPopupModal from '../../common/VedicPopupModal';
 
 interface UserLoginScreenProps {
@@ -128,7 +129,11 @@ export default function UserLoginScreen({
       const userData = res?.data?.user;
 
       if (userData) {
-        setLoggedInUser(userData);
+        const sessionUser = await persistPendingUserSession({
+          ...userData,
+          token: res?.data?.token || userData.token,
+        });
+        setLoggedInUser(sessionUser);
         setWelcomeModalVisible(true);
       } else {
         setErrorMsg('Account not found. Please sign up first.');

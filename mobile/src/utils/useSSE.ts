@@ -31,7 +31,9 @@ export function useSSE(targetUserId?: string): SSEUnreadState {
       let resolvedUserId = targetUserId;
       if (!resolvedUserId) {
         try {
-          const authUserStr = await AsyncStorage.getItem('@rudhvi_auth_user');
+          const authUserStr =
+            (await AsyncStorage.getItem('@rudhvi_auth_user_session')) ||
+            (await AsyncStorage.getItem('@rudhvi_auth_astrologer_session'));
           if (authUserStr) {
             const parsed = JSON.parse(authUserStr);
             resolvedUserId = parsed.userId || parsed._id || parsed.phone;

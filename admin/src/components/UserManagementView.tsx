@@ -725,8 +725,16 @@ export const UserManagementView: React.FC = () => {
             </div>
 
             {loadingActivity ? (
-              <div style={{ padding: '2rem', textAlign: 'center', color: '#64748B' }}>
-                Loading activity history...
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '0.5rem 0' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', padding: '0.9rem', backgroundColor: '#F8FAFC', borderRadius: '10px', border: '1px solid #E2E8F0' }}>
+                  <Skeleton circle width="54px" height="54px" />
+                  <div style={{ flex: 1 }}>
+                    <Skeleton width="45%" height="16px" style={{ marginBottom: '8px' }} />
+                    <Skeleton width="65%" height="12px" />
+                  </div>
+                </div>
+                <MetricsCardsSkeleton count={3} />
+                <TableSkeleton rows={4} columns={4} />
               </div>
             ) : activityData ? (
               <div>
@@ -850,6 +858,110 @@ export const UserManagementView: React.FC = () => {
                   </div>
                 ) : (
                   <div style={{ fontSize: '0.8rem', color: '#94A3B8', marginBottom: '1rem' }}>No consultations recorded yet.</div>
+                )}
+
+                {/* AI Astrology Chat Sessions */}
+                <h4 style={{ margin: '0.75rem 0 0.5rem 0', color: '#8B0D18', fontSize: '0.92rem' }}>
+                  AI Astrology Chat Sessions ({activityData.aiChats?.length || 0})
+                </h4>
+                {activityData.aiChats && activityData.aiChats.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1rem' }}>
+                    {activityData.aiChats.map((chat: any) => (
+                      <div key={chat._id} style={{ padding: '0.65rem', border: '1px solid #E8DFD5', backgroundColor: '#FAF7F2', borderRadius: '6px', fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between' }}>
+                        <div>
+                          <strong>{chat.astrologerName}</strong>
+                          <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
+                            {Array.isArray(chat.messages) ? chat.messages.length : chat.totalMessagesCount || 0} msgs • Free: {Math.floor((chat.secondsUsed || 0) / 60)}m {(chat.secondsUsed || 0) % 60}s • Paid: {Math.floor((chat.paidSecondsUsed || 0) / 60)}m {(chat.paidSecondsUsed || 0) % 60}s
+                          </div>
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                          {(() => {
+                            const billedAmt = (Number(chat.totalBilled) || 0) > 0 ? Number(chat.totalBilled) : chat.isUnlocked ? (chat.unlockPrice || 19) : 0;
+                            const isPaid = billedAmt > 0;
+                            return (
+                              <span style={{ fontWeight: 700, color: isPaid ? '#15803D' : '#B45309' }}>
+                                {isPaid ? `Billed ₹${billedAmt} (${chat.billedMinutes || 0}m)` : 'Free Trial'}
+                              </span>
+                            );
+                          })()}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '0.8rem', color: '#94A3B8', marginBottom: '1rem' }}>No AI astrology chat sessions yet.</div>
+                )}
+
+                {/* Palm Readings */}
+                <h4 style={{ margin: '0.75rem 0 0.5rem 0', color: '#8B0D18', fontSize: '0.92rem' }}>
+                  Hastarekha Palm Scans ({activityData.palmReadings?.length || 0})
+                </h4>
+                {activityData.palmReadings && activityData.palmReadings.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1rem' }}>
+                    {activityData.palmReadings.map((p: any) => (
+                      <div key={p._id} style={{ padding: '0.65rem', border: '1px solid #E8DFD5', borderRadius: '6px', fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div>
+                          <strong style={{ textTransform: 'capitalize' }}>{p.handSide} Palm</strong> • {p.handType?.element || 'Vedic Scan'}
+                          <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
+                            Palm ID: {p.externalPalmId || '—'}
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '0.72rem', color: '#64748B' }}>
+                          {p.createdAt ? new Date(p.createdAt).toLocaleDateString('en-IN') : ''}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '0.8rem', color: '#94A3B8', marginBottom: '1rem' }}>No palm scans recorded yet.</div>
+                )}
+
+                {/* Generated Kundlis */}
+                <h4 style={{ margin: '0.75rem 0 0.5rem 0', color: '#8B0D18', fontSize: '0.92rem' }}>
+                  Generated Janam Kundlis ({activityData.kundlis?.length || 0})
+                </h4>
+                {activityData.kundlis && activityData.kundlis.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1rem' }}>
+                    {activityData.kundlis.map((k: any) => (
+                      <div key={k._id} style={{ padding: '0.65rem', border: '1px solid #E8DFD5', borderRadius: '6px', fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between' }}>
+                        <div>
+                          <strong>{k.name}</strong> ({k.rashi || k.lagna})
+                          <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
+                            DOB: {k.dateOfBirth} • Nakshatra: {k.nakshatra || '—'} • {k.birthPlace?.city || 'India'}
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '0.72rem', fontWeight: 600, color: k.manglik?.isManglik ? '#B91C1C' : '#15803D' }}>
+                          {k.manglik?.isManglik ? 'Manglik' : 'Non-Manglik'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '0.8rem', color: '#94A3B8', marginBottom: '1rem' }}>No Kundlis generated yet.</div>
+                )}
+
+                {/* Personal Rashifal Reports */}
+                <h4 style={{ margin: '0.75rem 0 0.5rem 0', color: '#8B0D18', fontSize: '0.92rem' }}>
+                  Personal Rashifal Reports ({activityData.rashifals?.length || 0})
+                </h4>
+                {activityData.rashifals && activityData.rashifals.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1rem' }}>
+                    {activityData.rashifals.map((r: any) => (
+                      <div key={r._id} style={{ padding: '0.65rem', border: '1px solid #E8DFD5', borderRadius: '6px', fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between' }}>
+                        <div>
+                          <strong>{r.name}</strong> — {r.rashi}
+                          <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
+                            Lucky #{r.luckyNumber ?? '—'} ({r.luckyColor || '—'})
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '0.72rem', color: '#64748B' }}>
+                          {r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-IN') : ''}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '0.8rem', color: '#94A3B8', marginBottom: '1rem' }}>No personal Rashifals generated yet.</div>
                 )}
               </div>
             ) : (

@@ -88,6 +88,65 @@ export interface AuthContextType {
 const STORAGE_KEY_USER_SESSION = '@rudhvi_auth_user_session';
 const STORAGE_KEY_ASTROLOGER_SESSION = '@rudhvi_auth_astrologer_session';
 
+export function buildFormattedUserSession(userData: Partial<UserSession> & Record<string, any>): UserSession {
+  const cleanDigits = String(userData.mobileNumber || '').replace(/[^0-9]/g, '');
+  const resolvedMobile = String(userData.mobileNumber || '').trim() || cleanDigits;
+  return {
+    ...(userData as UserSession),
+    mobileNumber: resolvedMobile,
+    userId: userData.userId || `user_${cleanDigits || 'guest'}`,
+    fullName: userData.fullName || 'Devotee',
+    isMobileVerified: userData.isMobileVerified ?? true,
+    token: userData.token || `rudhvi_token_${Date.now()}`,
+  };
+}
+
+export function buildFormattedAstrologerSession(
+  astrologerData: Partial<AstrologerSession> & Record<string, any>
+): AstrologerSession {
+  const resolvedPhoto =
+    astrologerData.profilePhoto ||
+    astrologerData.avatarUrl ||
+    astrologerData.profilePhotoUri ||
+    astrologerData.photo ||
+    astrologerData.image;
+
+  return {
+    ...(astrologerData as AstrologerSession),
+    _id: astrologerData._id || `astro_${Date.now()}`,
+    name: astrologerData.name || 'Acharya Rajesh Sharma',
+    displayName: astrologerData.displayName || astrologerData.name || 'Acharya Rajesh Sharma',
+    profilePhoto: resolvedPhoto,
+    avatarUrl: resolvedPhoto,
+    email: astrologerData.email || 'acharya@rudhvi.in',
+    isVerified: astrologerData.isVerified ?? true,
+    token: astrologerData.token || `rudhvi_astro_token_${Date.now()}`,
+  };
+}
+
+export async function persistPendingUserSession(userData: Partial<UserSession> & Record<string, any>): Promise<UserSession> {
+  const formattedUser = buildFormattedUserSession(userData);
+  await Promise.all([
+    AsyncStorage.setItem(STORAGE_KEY_USER_SESSION, JSON.stringify(formattedUser)),
+    AsyncStorage.removeItem(STORAGE_KEY_ASTROLOGER_SESSION),
+  ]);
+  return formattedUser;
+}
+
+export async function persistPendingAstrologerSession(
+  astrologerData: Partial<AstrologerSession> & Record<string, any>
+): Promise<AstrologerSession> {
+  const formattedAstro = buildFormattedAstrologerSession(astrologerData);
+  await Promise.all([
+    AsyncStorage.setItem(STORAGE_KEY_ASTROLOGER_SESSION, JSON.stringify(formattedAstro)),
+    AsyncStorage.removeItem(STORAGE_KEY_USER_SESSION),
+    formattedAstro.profilePhoto
+      ? AsyncStorage.setItem('@rudhvi_astrologer_avatar', formattedAstro.profilePhoto)
+      : Promise.resolve(),
+  ]);
+  return formattedAstro;
+}
+
 const AuthContext = createContext<AuthContextType>({
   user: null,
   isAuthenticated: false,
@@ -119,20 +178,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
 
     const restoreAllSessions = async () => {
       try {
-        const [storedUserJson, storedAstroJson] = await Promise.all([
-          AsyncStorage.getItem(STORAGE_KEY_USER_SESSION),
-          AsyncStorage.getItem(STORAGE_KEY_ASTROLOGER_SESSION),
+        // Bound AsyncStorage wait in case native storage ever stalls, without rushing valid reads
+        const timeoutPromise = new Promise<[string | null, string | null]>((resolve) =>
+          setTimeout(() => resolve([null, null]), 4000)
+        );
+        const [storedUserJson, storedAstroJson] = await Promise.race([
+          Promise.all([
+            AsyncStorage.getItem(STORAGE_KEY_USER_SESSION),
+            AsyncStorage.getItem(STORAGE_KEY_ASTROLOGER_SESSION),
+          ]),
+          timeoutPromise,
         ]);
 
         if (isMounted) {
           // Devotee Session
+          let hasRestoredUser = false;
           if (storedUserJson) {
             try {
               const parsedUser: UserSession = JSON.parse(storedUserJson);
-              if (parsedUser && parsedUser.mobileNumber) {
-                setUser(parsedUser);
+              if (parsedUser && (parsedUser.userId || parsedUser.mobileNumber)) {
+                const normalizedUser = buildFormattedUserSession(parsedUser);
+                setUser(normalizedUser);
                 setIsAuthenticated(true);
-                setSessionToken(parsedUser.token || null);
+                setSessionToken(normalizedUser.token || null);
+                hasRestoredUser = true;
               }
             } catch (err) {
               console.warn('Failed parsing stored devotee session:', err);
@@ -140,13 +209,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
           }
 
           // Astrologer Session
-          if (storedAstroJson) {
+          if (storedAstroJson && !hasRestoredUser) {
             try {
               const parsedAstro: AstrologerSession = JSON.parse(storedAstroJson);
               if (parsedAstro && (parsedAstro.email || parsedAstro.phone || parsedAstro._id)) {
                 setAstrologer(parsedAstro);
                 setIsAstrologerAuthenticated(true);
-                if (!storedUserJson && parsedAstro.token) {
+                if (parsedAstro.token) {
                   setSessionToken(parsedAstro.token);
                 }
               }
@@ -174,18 +243,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
   // --- Devotee Actions ---
   const login = useCallback(async (userData: UserSession) => {
     try {
-      const formattedUser: UserSession = {
-        ...userData,
-        userId: userData.userId || `user_${userData.mobileNumber.replace(/[^0-9]/g, '')}`,
-        isMobileVerified: true,
-        token: userData.token || `rudhvi_token_${Date.now()}`,
-      };
+      const formattedUser = buildFormattedUserSession(userData);
 
       setUser(formattedUser);
       setIsAuthenticated(true);
+      setAstrologer(null);
+      setIsAstrologerAuthenticated(false);
       setSessionToken(formattedUser.token || null);
 
-      await AsyncStorage.setItem(STORAGE_KEY_USER_SESSION, JSON.stringify(formattedUser));
+      await Promise.all([
+        AsyncStorage.setItem(STORAGE_KEY_USER_SESSION, JSON.stringify(formattedUser)),
+        AsyncStorage.removeItem(STORAGE_KEY_ASTROLOGER_SESSION),
+      ]);
     } catch (error) {
       console.warn('Failed to save user session to storage:', error);
     }
@@ -216,33 +285,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
   // --- Astrologer Actions ---
   const loginAstrologerSession = useCallback(async (astrologerData: AstrologerSession) => {
     try {
-      const resolvedPhoto =
-        (astrologerData as any).profilePhoto ||
-        (astrologerData as any).avatarUrl ||
-        (astrologerData as any).profilePhotoUri ||
-        (astrologerData as any).photo ||
-        (astrologerData as any).image;
-
-      const formattedAstro: AstrologerSession = {
-        ...astrologerData,
-        _id: astrologerData._id || `astro_${Date.now()}`,
-        name: astrologerData.name || 'Acharya Rajesh Sharma',
-        displayName: astrologerData.displayName || astrologerData.name || 'Acharya Rajesh Sharma',
-        profilePhoto: resolvedPhoto,
-        avatarUrl: resolvedPhoto,
-        email: astrologerData.email || 'acharya@rudhvi.in',
-        isVerified: astrologerData.isVerified ?? true,
-        token: astrologerData.token || `rudhvi_astro_token_${Date.now()}`,
-      };
+      const formattedAstro = buildFormattedAstrologerSession(astrologerData);
 
       setAstrologer(formattedAstro);
       setIsAstrologerAuthenticated(true);
+      setUser(null);
+      setIsAuthenticated(false);
       setSessionToken(formattedAstro.token || null);
 
-      await AsyncStorage.setItem(STORAGE_KEY_ASTROLOGER_SESSION, JSON.stringify(formattedAstro));
-      if (resolvedPhoto) {
-        await AsyncStorage.setItem('@rudhvi_astrologer_avatar', resolvedPhoto);
-      }
+      await Promise.all([
+        AsyncStorage.setItem(STORAGE_KEY_ASTROLOGER_SESSION, JSON.stringify(formattedAstro)),
+        AsyncStorage.removeItem(STORAGE_KEY_USER_SESSION),
+        formattedAstro.profilePhoto
+          ? AsyncStorage.setItem('@rudhvi_astrologer_avatar', formattedAstro.profilePhoto)
+          : Promise.resolve(),
+      ]);
     } catch (error) {
       console.warn('Failed to save astrologer session to storage:', error);
     }

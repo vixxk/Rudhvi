@@ -10,8 +10,10 @@ interface ChatInputBarProps {
   value: string;
   onChangeText: (text: string) => void;
   onSendPress: () => void;
-  onAttachmentPress?: () => void;
   isPaused: boolean;
+  isSending?: boolean;
+  placeholder?: string;
+  pausedPlaceholder?: string;
   onLockedInputPress?: () => void;
   strings: TranslationDictionary;
 }
@@ -20,8 +22,10 @@ export default function ChatInputBar({
   value,
   onChangeText,
   onSendPress,
-  onAttachmentPress,
   isPaused,
+  isSending = false,
+  placeholder = 'Type your message...',
+  pausedPlaceholder,
   onLockedInputPress,
   strings,
 }: ChatInputBarProps): React.JSX.Element {
@@ -34,46 +38,41 @@ export default function ChatInputBar({
         onPress={onLockedInputPress}
         style={styles.barContainer}
       >
-        <Ionicons name="attach-outline" size={scaleFont(22)} color="#8E8E93" style={styles.sideIcon} />
-
         <View style={styles.lockedInputBox}>
           <Text
             numberOfLines={1}
             style={[styles.placeholderText, { fontSize: scaleFont(12.5) }]}
           >
-            {strings.chatPausedPlaceholder}
+            {pausedPlaceholder || strings.chatPausedPlaceholder}
           </Text>
         </View>
 
-        <Ionicons name="happy-outline" size={scaleFont(20)} color="#8E8E93" style={styles.sideIcon} />
-        <Ionicons name="send" size={scaleFont(19)} color="#C7C7CC" style={[styles.sideIcon, { marginLeft: 8 }]} />
+        <Ionicons name="send" size={scaleFont(19)} color="#C7C7CC" style={styles.sideIcon} />
       </TouchableOpacity>
     );
   }
 
   return (
     <View style={styles.barContainer}>
-      <TouchableOpacity activeOpacity={0.7} onPress={onAttachmentPress} style={styles.iconBtn}>
-        <Ionicons name="attach-outline" size={scaleFont(22)} color="#555555" />
-      </TouchableOpacity>
-
       <View style={styles.inputBox}>
         <TextInput
           value={value}
           onChangeText={onChangeText}
-          placeholder="Type your message..."
+          placeholder={placeholder}
           placeholderTextColor="#A09E9B"
+          editable={!isSending}
+          onSubmitEditing={onSendPress}
           style={[styles.input, { fontSize: scaleFont(13.5) }]}
         />
-        <Ionicons name="happy-outline" size={scaleFont(20)} color="#8E8E93" />
       </View>
 
       <TouchableOpacity
         activeOpacity={0.8}
         onPress={onSendPress}
+        disabled={isSending || !value.trim()}
         style={[
           styles.sendBtn,
-          { backgroundColor: value.trim() ? colors.primary : '#E0E0E0' },
+          { backgroundColor: value.trim() && !isSending ? colors.primary : '#E0E0E0' },
         ]}
       >
         <Ionicons name="send" size={scaleFont(16)} color="#FFFFFF" />
@@ -93,23 +92,19 @@ const styles = StyleSheet.create({
     borderTopColor: '#F0ECE4',
   },
   sideIcon: {
-    marginHorizontal: 3,
+    marginLeft: 8,
   },
   lockedInputBox: {
     flex: 1,
     backgroundColor: '#F7F5F0',
     borderRadius: 20,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 9,
-    marginHorizontal: 6,
     justifyContent: 'center',
   },
   placeholderText: {
     fontFamily: typography.sansRegular,
     color: '#8E8E93',
-  },
-  iconBtn: {
-    padding: 4,
   },
   inputBox: {
     flex: 1,
@@ -117,9 +112,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#F7F5F0',
     borderRadius: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    marginHorizontal: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    marginRight: 8,
   },
   input: {
     flex: 1,

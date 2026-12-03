@@ -8,80 +8,179 @@ import { TranslationDictionary } from '../../../../i18n/translations';
 
 interface PalmStepTrackerProps {
   currentStep?: number; // 1, 2, 3
+  handSide?: 'left' | 'right';
+  placeRightPalmText?: string;
   strings: TranslationDictionary;
 }
 
 export default function PalmStepTracker({
   currentStep = 1,
+  handSide = 'left',
+  placeRightPalmText,
   strings,
 }: PalmStepTrackerProps): React.JSX.Element {
-  const { scaleFont } = useResponsive();
+  const { scaleFont, scaleWidth, scaleHeight } = useResponsive();
+
+  const progressWidth = currentStep >= 3 ? '100%' : currentStep === 2 ? '66%' : '33%';
+  const stepText =
+    currentStep >= 3
+      ? '3 / 3'
+      : currentStep === 2
+      ? '2 / 3'
+      : strings.stepOneOfThree;
+
+  const dotSize = scaleWidth(8);
+  const dotRadius = scaleWidth(4);
+  const guideMessage =
+    handSide === 'right'
+      ? placeRightPalmText || 'Place your RIGHT palm inside the guide'
+      : strings.placeLeftPalm;
 
   return (
-    <View style={styles.container}>
-      {/* Step line and dots */}
-      <View style={styles.trackerRow}>
+    <View style={[styles.container, { marginVertical: scaleHeight(4) }]}>
+      <View style={[styles.trackerRow, { paddingHorizontal: scaleWidth(4) }]}>
         <Text style={[styles.stepLabel, { fontSize: scaleFont(11.5) }]}>
-          {strings.stepOneOfThree}
+          {stepText}
         </Text>
 
-        <View style={styles.trackLineContainer}>
+        <View
+          style={[
+            styles.trackLineContainer,
+            { marginLeft: scaleWidth(14), height: scaleHeight(14) },
+          ]}
+        >
           <View style={styles.trackLine} />
-          <View style={[styles.activeTrackLine, { width: '33%' }]} />
+          <View style={[styles.activeTrackLine, { width: progressWidth }]} />
 
-          {/* Dots */}
-          <View style={[styles.dot, styles.activeDot, { left: '10%' }]} />
-          <View style={[styles.dot, { left: '50%' }]} />
-          <View style={[styles.dot, { left: '90%' }]} />
+          <View
+            style={[
+              styles.dot,
+              styles.activeDot,
+              {
+                left: '10%',
+                width: dotSize,
+                height: dotSize,
+                borderRadius: dotRadius,
+                top: scaleHeight(3),
+              },
+            ]}
+          />
+          <View
+            style={[
+              styles.dot,
+              currentStep >= 2 && styles.activeDot,
+              {
+                left: '50%',
+                width: dotSize,
+                height: dotSize,
+                borderRadius: dotRadius,
+                top: scaleHeight(3),
+              },
+            ]}
+          />
+          <View
+            style={[
+              styles.dot,
+              currentStep >= 3 && styles.activeDot,
+              {
+                left: '90%',
+                width: dotSize,
+                height: dotSize,
+                borderRadius: dotRadius,
+                top: scaleHeight(3),
+              },
+            ]}
+          />
         </View>
       </View>
 
-      {/* Step Names Row */}
-      <View style={styles.stepNamesRow}>
-        <Text style={[styles.stepNameActive, { fontSize: scaleFont(12) }]}>
+      <View style={[styles.stepNamesRow, { marginTop: scaleHeight(5), marginBottom: scaleHeight(8) }]}>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
+          style={[
+            currentStep === 1 ? styles.stepNameActive : styles.stepNameDone,
+            { fontSize: scaleFont(12), flexShrink: 1 },
+          ]}
+        >
           {strings.stepScan}
         </Text>
-        <Text style={styles.bullet}>·</Text>
-        <Text style={[styles.stepName, { fontSize: scaleFont(12) }]}>
+        <Text style={[styles.bullet, { marginHorizontal: scaleWidth(8) }]}>·</Text>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
+          style={[
+            currentStep === 2
+              ? styles.stepNameActive
+              : currentStep > 2
+              ? styles.stepNameDone
+              : styles.stepName,
+            { fontSize: scaleFont(12), flexShrink: 1 },
+          ]}
+        >
           {strings.stepInsights}
         </Text>
-        <Text style={styles.bullet}>·</Text>
-        <Text style={[styles.stepName, { fontSize: scaleFont(12) }]}>
+        <Text style={[styles.bullet, { marginHorizontal: scaleWidth(8) }]}>·</Text>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
+          style={[
+            currentStep >= 3 ? styles.stepNameActive : styles.stepName,
+            { fontSize: scaleFont(12), flexShrink: 1 },
+          ]}
+        >
           {strings.stepReading}
         </Text>
       </View>
 
-      {/* Instruction Card */}
-      <View style={styles.guideCard}>
-        <Ionicons name="hand-left-outline" size={scaleFont(22)} color="#B45309" style={{ marginRight: 10 }} />
-        <Text style={[styles.guideText, { fontSize: scaleFont(13.5) }]}>
-          {strings.placeLeftPalm}
-        </Text>
-      </View>
+      {currentStep === 1 && (
+        <View
+          style={[
+            styles.guideCard,
+            {
+              borderRadius: scaleWidth(14),
+              paddingHorizontal: scaleWidth(14),
+              paddingVertical: scaleHeight(10),
+              marginTop: scaleHeight(4),
+            },
+          ]}
+        >
+          <Ionicons
+            name={handSide === 'right' ? 'hand-right-outline' : 'hand-left-outline'}
+            size={scaleFont(21)}
+            color="#B45309"
+            style={{ marginRight: scaleWidth(10) }}
+          />
+          <Text style={[styles.guideText, { fontSize: scaleFont(12.5), lineHeight: scaleFont(18) }]}>
+            {guideMessage}
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    marginVertical: 4,
+    width: '100%',
   },
   trackerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 4,
   },
   stepLabel: {
     fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     color: colors.primary,
-    fontWeight: '800',
+    fontWeight: '700',
     letterSpacing: 0.2,
   },
   trackLineContainer: {
     flex: 1,
-    height: 14,
-    marginLeft: 14,
     justifyContent: 'center',
     position: 'relative',
   },
@@ -97,13 +196,9 @@ const styles = StyleSheet.create({
   },
   dot: {
     position: 'absolute',
-    width: 8,
-    height: 8,
-    borderRadius: 4,
     backgroundColor: '#FFFFFF',
     borderWidth: 2,
     borderColor: '#C7C7CC',
-    top: 3,
   },
   activeDot: {
     borderColor: colors.primary,
@@ -113,8 +208,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 4,
-    marginBottom: 8,
   },
   stepNameActive: {
     fontFamily: typography.sansBold,
@@ -122,13 +215,17 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textDecorationLine: 'underline',
   },
+  stepNameDone: {
+    fontFamily: typography.sansMedium,
+    color: '#2E7D32',
+    fontWeight: '600',
+  },
   stepName: {
     fontFamily: typography.sansRegular,
     color: '#8E8E93',
   },
   bullet: {
     color: '#8E8E93',
-    marginHorizontal: 8,
   },
   guideCard: {
     flexDirection: 'row',
@@ -136,12 +233,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFF8EE',
     borderWidth: 1,
     borderColor: '#F5E4CE',
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    marginTop: 4,
   },
   guideText: {
+    flex: 1,
     fontFamily: typography.serifBold,
     color: '#5C3818',
   },

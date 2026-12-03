@@ -1,9 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { getAdminKundliList, getAdminKundliById, deleteAdminKundli } from '../api/client';
+import {
+  getAdminKundliList,
+  getAdminKundliById,
+  deleteAdminKundli,
+  getAdminKundliMatchList,
+  deleteAdminKundliMatch,
+} from '../api/client';
+import { MetricsCardsSkeleton, TableSkeleton, FormViewSkeleton, Skeleton } from './common/Skeleton';
 
 export interface KundliItem {
   _id: string;
   userId: string;
+  userPhone?: string;
   name: string;
   dateOfBirth: string;
   birthTime: string;
@@ -27,6 +35,21 @@ export interface KundliItem {
   gan?: string;
   nadi?: string;
   charan?: number;
+  tithi?: string;
+  yog?: string;
+  karan?: string;
+  tatva?: string;
+  paya?: string;
+  nameAlphabet?: string;
+  language?: string;
+  apiSource?: string;
+  panchang?: Record<string, any>;
+  currentDasha?: Record<string, any>;
+  majorDasha?: any[];
+  ascendantReport?: string | {
+    ascendant?: string;
+    report?: string;
+  };
   manglik?: {
     isManglik: boolean;
     percentage: number;
@@ -47,7 +70,37 @@ export interface KundliItem {
   updatedAt: string;
 }
 
+export interface KundliMatchItem {
+  _id: string;
+  userId: string;
+  userName?: string;
+  male: {
+    name: string;
+    dateOfBirth: string;
+    birthTime: string;
+    birthPeriod: string;
+    city?: string;
+  };
+  female: {
+    name: string;
+    dateOfBirth: string;
+    birthTime: string;
+    birthPeriod: string;
+    city?: string;
+  };
+  totalPoints: number;
+  maxPoints: number;
+  minimumRequired: number;
+  isCompatible: boolean;
+  report: string;
+  gunas?: Record<string, any>;
+  language?: string;
+  apiSource?: string;
+  createdAt: string;
+}
+
 export const AdminKundliView: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<'kundlis' | 'matches'>('kundlis');
   const [loading, setLoading] = useState(true);
   const [kundlis, setKundlis] = useState<KundliItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -59,6 +112,13 @@ export const AdminKundliView: React.FC = () => {
   const [modalLoading, setModalLoading] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // Kundli Matching State
+  const [matches, setMatches] = useState<KundliMatchItem[]>([]);
+  const [matchesLoading, setMatchesLoading] = useState(false);
+  const [matchSearch, setMatchSearch] = useState('');
+  const [selectedMatch, setSelectedMatch] = useState<KundliMatchItem | null>(null);
+  const [deleteMatchTarget, setDeleteMatchTarget] = useState<KundliMatchItem | null>(null);
+
   const fetchKundlis = async () => {
     try {
       setLoading(true);
@@ -66,20 +126,35 @@ export const AdminKundliView: React.FC = () => {
         search: searchTerm.trim() || undefined,
         limit: 100,
       });
-      if (res?.success && Array.isArray(res.data)) {
-        const sorted = [...res.data].sort(
-          (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
-        );
-        setKundlis(sorted);
-        setTotalCount(res.total || res.data.length);
-      } else {
-        setKundlis([]);
-        setTotalCount(0);
-      }
+      const rawList: KundliItem[] = Array.isArray(res?.data?.kundlis)
+        ? res.data.kundlis
+        : Array.isArray(res?.data)
+        ? res.data
+        : [];
+      const sorted = [...rawList].sort(
+        (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+      );
+      setKundlis(sorted);
+      setTotalCount(res?.data?.total ?? res?.total ?? sorted.length);
     } catch (err: any) {
       console.error('Failed to load Kundlis:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchMatches = async () => {
+    try {
+      setMatchesLoading(true);
+      const res = await getAdminKundliMatchList({
+        search: matchSearch.trim() || undefined,
+      });
+      const list = Array.isArray(res?.data?.matches) ? res.data.matches : [];
+      setMatches(list);
+    } catch (err) {
+      console.error('Failed to load Kundli matches:', err);
+    } finally {
+      setMatchesLoading(false);
     }
   };
 
@@ -89,6 +164,31 @@ export const AdminKundliView: React.FC = () => {
     }, 300);
     return () => clearTimeout(timer);
   }, [searchTerm]);
+
+  useEffect(() => {
+    if (activeTab === 'matches') {
+      const timer = setTimeout(() => {
+        fetchMatches();
+      }, 250);
+      return () => clearTimeout(timer);
+    }
+  }, [activeTab, matchSearch]);
+
+  const executeDeleteMatch = async () => {
+    if (!deleteMatchTarget) return;
+    try {
+      const res = await deleteAdminKundliMatch(deleteMatchTarget._id);
+      if (res?.success) {
+        showToast(`✓ Kundli match for "${deleteMatchTarget.male?.name} & ${deleteMatchTarget.female?.name}" deleted.`);
+        if (selectedMatch?._id === deleteMatchTarget._id) setSelectedMatch(null);
+        await fetchMatches();
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Error deleting Kundli match');
+    } finally {
+      setDeleteMatchTarget(null);
+    }
+  };
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -210,8 +310,8 @@ export const AdminKundliView: React.FC = () => {
         </div>
 
         <button
-          onClick={fetchKundlis}
-          disabled={loading}
+          onClick={activeTab === 'kundlis' ? fetchKundlis : fetchMatches}
+          disabled={loading || matchesLoading}
           style={{
             padding: '10px 18px',
             backgroundColor: '#FFFFFF',
@@ -227,94 +327,134 @@ export const AdminKundliView: React.FC = () => {
             boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
           }}
         >
-          <span>🔄</span> {loading ? 'Refreshing...' : 'Refresh Records'}
+          <span>🔄</span> {loading || matchesLoading ? 'Refreshing...' : 'Refresh Records'}
         </button>
       </div>
 
-      {/* KPI Stats Cards */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-          gap: '16px',
-          marginBottom: '24px',
-        }}
-      >
-        <div
+      {/* Mode Switcher */}
+      <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', flexWrap: 'wrap' }}>
+        <button
+          onClick={() => setActiveTab('kundlis')}
           style={{
-            backgroundColor: '#FFFFFF',
-            padding: '18px 20px',
-            borderRadius: '12px',
-            border: '1px solid #EADBCC',
-            boxShadow: '0 2px 8px rgba(139,13,24,0.04)',
+            padding: '10px 18px',
+            borderRadius: '8px',
+            border: activeTab === 'kundlis' ? '1px solid #8B0D18' : '1px solid #EADBCC',
+            backgroundColor: activeTab === 'kundlis' ? '#8B0D18' : '#FFFFFF',
+            color: activeTab === 'kundlis' ? '#FFFFFF' : '#3B1214',
+            fontWeight: 700,
+            fontSize: '13.5px',
+            cursor: 'pointer',
           }}
         >
-          <div style={{ fontSize: '12px', color: '#888', fontWeight: 600, textTransform: 'uppercase' }}>
-            Total Kundlis Generated
-          </div>
-          <div style={{ fontSize: '26px', fontWeight: 700, color: '#8B0D18', marginTop: '6px' }}>
-            {totalCount}
-          </div>
-          <div style={{ fontSize: '11px', color: '#999', marginTop: '4px' }}>Recorded in database</div>
-        </div>
-
-        <div
+          📜 User Janam Kundlis ({totalCount})
+        </button>
+        <button
+          onClick={() => setActiveTab('matches')}
           style={{
-            backgroundColor: '#FFFFFF',
-            padding: '18px 20px',
-            borderRadius: '12px',
-            border: '1px solid #EADBCC',
-            boxShadow: '0 2px 8px rgba(139,13,24,0.04)',
+            padding: '10px 18px',
+            borderRadius: '8px',
+            border: activeTab === 'matches' ? '1px solid #8B0D18' : '1px solid #EADBCC',
+            backgroundColor: activeTab === 'matches' ? '#8B0D18' : '#FFFFFF',
+            color: activeTab === 'matches' ? '#FFFFFF' : '#3B1214',
+            fontWeight: 700,
+            fontSize: '13.5px',
+            cursor: 'pointer',
           }}
         >
-          <div style={{ fontSize: '12px', color: '#888', fontWeight: 600, textTransform: 'uppercase' }}>
-            Manglik Devotees
-          </div>
-          <div style={{ fontSize: '26px', fontWeight: 700, color: '#C0392B', marginTop: '6px' }}>
-            {totalManglik}{' '}
-            <span style={{ fontSize: '13px', color: '#888', fontWeight: 500 }}>
-              ({kundlis.length ? Math.round((totalManglik / kundlis.length) * 100) : 0}%)
-            </span>
-          </div>
-          <div style={{ fontSize: '11px', color: '#999', marginTop: '4px' }}>Identified with Manglik Dosha</div>
-        </div>
-
-        <div
-          style={{
-            backgroundColor: '#FFFFFF',
-            padding: '18px 20px',
-            borderRadius: '12px',
-            border: '1px solid #EADBCC',
-            boxShadow: '0 2px 8px rgba(139,13,24,0.04)',
-          }}
-        >
-          <div style={{ fontSize: '12px', color: '#888', fontWeight: 600, textTransform: 'uppercase' }}>
-            Unique Users / Devotees
-          </div>
-          <div style={{ fontSize: '26px', fontWeight: 700, color: '#D99426', marginTop: '6px' }}>
-            {uniqueUsers}
-          </div>
-          <div style={{ fontSize: '11px', color: '#999', marginTop: '4px' }}>Registered devotees creating charts</div>
-        </div>
-
-        <div
-          style={{
-            backgroundColor: '#FFFFFF',
-            padding: '18px 20px',
-            borderRadius: '12px',
-            border: '1px solid #EADBCC',
-            boxShadow: '0 2px 8px rgba(139,13,24,0.04)',
-          }}
-        >
-          <div style={{ fontSize: '12px', color: '#888', fontWeight: 600, textTransform: 'uppercase' }}>
-            Non-Manglik
-          </div>
-          <div style={{ fontSize: '26px', fontWeight: 700, color: '#27AE60', marginTop: '6px' }}>
-            {kundlis.length - totalManglik}
-          </div>
-          <div style={{ fontSize: '11px', color: '#999', marginTop: '4px' }}>Dosha-free profiles</div>
-        </div>
+          💍 Kundli Matching / Ashtakoot Milan ({matches.length})
+        </button>
       </div>
+
+      {activeTab === 'kundlis' && (
+      <>
+      {/* KPI Stats Cards */}
+      {loading && kundlis.length === 0 ? (
+        <MetricsCardsSkeleton count={4} />
+      ) : (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+            gap: '16px',
+            marginBottom: '24px',
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              padding: '18px 20px',
+              borderRadius: '12px',
+              border: '1px solid #EADBCC',
+              boxShadow: '0 2px 8px rgba(139,13,24,0.04)',
+            }}
+          >
+            <div style={{ fontSize: '12px', color: '#888', fontWeight: 600, textTransform: 'uppercase' }}>
+              Total Kundlis Generated
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 700, color: '#8B0D18', marginTop: '6px' }}>
+              {totalCount}
+            </div>
+            <div style={{ fontSize: '11px', color: '#999', marginTop: '4px' }}>Recorded in database</div>
+          </div>
+
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              padding: '18px 20px',
+              borderRadius: '12px',
+              border: '1px solid #EADBCC',
+              boxShadow: '0 2px 8px rgba(139,13,24,0.04)',
+            }}
+          >
+            <div style={{ fontSize: '12px', color: '#888', fontWeight: 600, textTransform: 'uppercase' }}>
+              Manglik Devotees
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 700, color: '#C0392B', marginTop: '6px' }}>
+              {totalManglik}{' '}
+              <span style={{ fontSize: '13px', color: '#888', fontWeight: 500 }}>
+                ({kundlis.length ? Math.round((totalManglik / kundlis.length) * 100) : 0}%)
+              </span>
+            </div>
+            <div style={{ fontSize: '11px', color: '#999', marginTop: '4px' }}>Identified with Manglik Dosha</div>
+          </div>
+
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              padding: '18px 20px',
+              borderRadius: '12px',
+              border: '1px solid #EADBCC',
+              boxShadow: '0 2px 8px rgba(139,13,24,0.04)',
+            }}
+          >
+            <div style={{ fontSize: '12px', color: '#888', fontWeight: 600, textTransform: 'uppercase' }}>
+              Unique Users / Devotees
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 700, color: '#D99426', marginTop: '6px' }}>
+              {uniqueUsers}
+            </div>
+            <div style={{ fontSize: '11px', color: '#999', marginTop: '4px' }}>Registered devotees creating charts</div>
+          </div>
+
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              padding: '18px 20px',
+              borderRadius: '12px',
+              border: '1px solid #EADBCC',
+              boxShadow: '0 2px 8px rgba(139,13,24,0.04)',
+            }}
+          >
+            <div style={{ fontSize: '12px', color: '#888', fontWeight: 600, textTransform: 'uppercase' }}>
+              Non-Manglik
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 700, color: '#27AE60', marginTop: '6px' }}>
+              {kundlis.length - totalManglik}
+            </div>
+            <div style={{ fontSize: '11px', color: '#999', marginTop: '4px' }}>Dosha-free profiles</div>
+          </div>
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div
@@ -405,38 +545,34 @@ export const AdminKundliView: React.FC = () => {
       </div>
 
       {/* Main Kundli Table */}
-      <div
-        style={{
-          backgroundColor: '#FFFFFF',
-          borderRadius: '12px',
-          border: '1px solid #EADBCC',
-          boxShadow: '0 2px 10px rgba(0,0,0,0.04)',
-          overflow: 'hidden',
-        }}
-      >
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-            <thead>
-              <tr style={{ backgroundColor: '#F9F5EE', borderBottom: '1px solid #EADBCC' }}>
-                <th style={{ padding: '14px 18px', color: '#5C382A', fontWeight: 700 }}>Devotee & User</th>
-                <th style={{ padding: '14px 18px', color: '#5C382A', fontWeight: 700 }}>Date & Time of Birth</th>
-                <th style={{ padding: '14px 18px', color: '#5C382A', fontWeight: 700 }}>Birth Place</th>
-                <th style={{ padding: '14px 18px', color: '#5C382A', fontWeight: 700 }}>Lagna & Rashi</th>
-                <th style={{ padding: '14px 18px', color: '#5C382A', fontWeight: 700 }}>Nakshatra</th>
-                <th style={{ padding: '14px 18px', color: '#5C382A', fontWeight: 700 }}>Manglik Status</th>
-                <th style={{ padding: '14px 18px', color: '#5C382A', fontWeight: 700 }}>Generated On</th>
-                <th style={{ padding: '14px 18px', color: '#5C382A', fontWeight: 700, textAlign: 'right' }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={8} style={{ padding: '40px', textAlign: 'center', color: '#888' }}>
-                    <div style={{ fontSize: '24px', marginBottom: '8px' }}>⏳</div>
-                    Loading devotee Kundli charts...
-                  </td>
+      {loading ? (
+        <TableSkeleton rows={6} columns={8} />
+      ) : (
+        <div
+          style={{
+            backgroundColor: '#FFFFFF',
+            borderRadius: '12px',
+            border: '1px solid #EADBCC',
+            boxShadow: '0 2px 10px rgba(0,0,0,0.04)',
+            overflow: 'hidden',
+          }}
+        >
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#F9F5EE', borderBottom: '1px solid #EADBCC' }}>
+                  <th style={{ padding: '14px 18px', color: '#5C382A', fontWeight: 700 }}>Devotee & User</th>
+                  <th style={{ padding: '14px 18px', color: '#5C382A', fontWeight: 700 }}>Date & Time of Birth</th>
+                  <th style={{ padding: '14px 18px', color: '#5C382A', fontWeight: 700 }}>Birth Place</th>
+                  <th style={{ padding: '14px 18px', color: '#5C382A', fontWeight: 700 }}>Lagna & Rashi</th>
+                  <th style={{ padding: '14px 18px', color: '#5C382A', fontWeight: 700 }}>Nakshatra</th>
+                  <th style={{ padding: '14px 18px', color: '#5C382A', fontWeight: 700 }}>Manglik Status</th>
+                  <th style={{ padding: '14px 18px', color: '#5C382A', fontWeight: 700 }}>Generated On</th>
+                  <th style={{ padding: '14px 18px', color: '#5C382A', fontWeight: 700, textAlign: 'right' }}>Actions</th>
                 </tr>
-              ) : filteredKundlis.length === 0 ? (
+              </thead>
+              <tbody>
+                {filteredKundlis.length === 0 ? (
                 <tr>
                   <td colSpan={8} style={{ padding: '40px', textAlign: 'center', color: '#888' }}>
                     <div style={{ fontSize: '28px', marginBottom: '8px' }}>📜</div>
@@ -586,13 +722,175 @@ export const AdminKundliView: React.FC = () => {
                   );
                 })
               )}
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
+      </>
+      )}
+
+      {activeTab === 'matches' && (
+        <div>
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              padding: '16px 20px',
+              borderRadius: '12px',
+              border: '1px solid #EADBCC',
+              marginBottom: '20px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '14px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <input
+              type="text"
+              placeholder="Search by devotee, groom name, or bride name..."
+              value={matchSearch}
+              onChange={(e) => setMatchSearch(e.target.value)}
+              style={{
+                flex: '1 1 300px',
+                padding: '10px 14px',
+                border: '1px solid #D6C2B4',
+                borderRadius: '8px',
+                fontSize: '13px',
+                outline: 'none',
+              }}
+            />
+            <div style={{ fontSize: '13px', color: '#7E6B65' }}>
+              Showing <strong>{matches.length}</strong> Ashtakoot Milan compatibility reports
+            </div>
+          </div>
+
+          {matchesLoading ? (
+            <TableSkeleton rows={6} columns={7} />
+          ) : (
+            <div
+              style={{
+                backgroundColor: '#FFFFFF',
+                borderRadius: '12px',
+                border: '1px solid #EADBCC',
+                overflowX: 'auto',
+              }}
+            >
+              <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '860px' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#FBF6EE', borderBottom: '1px solid #EADBCC' }}>
+                    {['Requested By', 'Groom (Var)', 'Bride (Vadhu)', 'Ashtakoot Score', 'Result', 'Created At', 'Actions'].map(
+                      (col) => (
+                        <th
+                          key={col}
+                          style={{
+                            textAlign: 'left',
+                            padding: '12px 14px',
+                            fontSize: '11.5px',
+                            fontWeight: 700,
+                            color: '#6E5A54',
+                            textTransform: 'uppercase',
+                          }}
+                        >
+                          {col}
+                        </th>
+                      )
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {matches.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ padding: '40px', textAlign: 'center', color: '#7E6B65' }}>
+                      No Kundli Matching reports recorded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  matches.map((m) => (
+                    <tr key={m._id} style={{ borderBottom: '1px solid #F2ECE4' }}>
+                      <td style={{ padding: '12px 14px' }}>
+                        <div style={{ fontWeight: 700, color: '#3B1214', fontSize: '13px' }}>
+                          {m.userName || 'Devotee'}
+                        </div>
+                        <div style={{ fontSize: '11px', color: '#8C8287', fontFamily: 'monospace' }}>{m.userId}</div>
+                      </td>
+                      <td style={{ padding: '12px 14px', fontSize: '12.5px' }}>
+                        <div style={{ fontWeight: 700, color: '#1C1317' }}>{m.male?.name}</div>
+                        <div style={{ fontSize: '11.5px', color: '#7E6B65' }}>
+                          {m.male?.dateOfBirth} • {m.male?.city || 'India'}
+                        </div>
+                      </td>
+                      <td style={{ padding: '12px 14px', fontSize: '12.5px' }}>
+                        <div style={{ fontWeight: 700, color: '#1C1317' }}>{m.female?.name}</div>
+                        <div style={{ fontSize: '11.5px', color: '#7E6B65' }}>
+                          {m.female?.dateOfBirth} • {m.female?.city || 'India'}
+                        </div>
+                      </td>
+                      <td style={{ padding: '12px 14px' }}>
+                        <span style={{ fontWeight: 800, fontSize: '15px', color: '#8B0D18' }}>
+                          {m.totalPoints} / {m.maxPoints || 36}
+                        </span>
+                      </td>
+                      <td style={{ padding: '12px 14px' }}>
+                        <span
+                          style={{
+                            padding: '4px 10px',
+                            borderRadius: '16px',
+                            fontSize: '11.5px',
+                            fontWeight: 700,
+                            backgroundColor: m.isCompatible ? '#DCFCE7' : '#FEF3C7',
+                            color: m.isCompatible ? '#15803D' : '#B45309',
+                          }}
+                        >
+                          {m.isCompatible ? 'Auspicious Match' : 'Needs Review'}
+                        </span>
+                      </td>
+                      <td style={{ padding: '12px 14px', fontSize: '12px', color: '#6E5A54' }}>
+                        {m.createdAt ? new Date(m.createdAt).toLocaleDateString('en-IN') : '—'}
+                      </td>
+                      <td style={{ padding: '12px 14px' }}>
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <button
+                            onClick={() => setSelectedMatch(m)}
+                            style={{
+                              padding: '6px 10px',
+                              borderRadius: '6px',
+                              border: '1px solid #D99426',
+                              backgroundColor: '#FFFBEB',
+                              color: '#8B0D18',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                            }}
+                          >
+                            8-Guna Report
+                          </button>
+                          <button
+                            onClick={() => setDeleteMatchTarget(m)}
+                            style={{
+                              padding: '6px 10px',
+                              borderRadius: '6px',
+                              border: '1px solid #F5B7B1',
+                              backgroundColor: '#FFF0F0',
+                              color: '#C0392B',
+                              fontSize: '12px',
+                            }}
+                          >
+                            🗑
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Modal: Kundli Chart & Planetary Inspection */}
-      {selectedKundli && (
+      {(selectedKundli || modalLoading) && (
         <div
           style={{
             position: 'fixed',
@@ -607,7 +905,7 @@ export const AdminKundliView: React.FC = () => {
             zIndex: 10000,
             padding: '20px',
           }}
-          onClick={() => setSelectedKundli(null)}
+          onClick={() => !modalLoading && setSelectedKundli(null)}
         >
           <div
             style={{
@@ -639,12 +937,16 @@ export const AdminKundliView: React.FC = () => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span style={{ fontSize: '20px' }}>🔯</span>
                   <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>
-                    Kundli & Janam Patrika: {selectedKundli.name}
+                    Kundli & Janam Patrika: {selectedKundli?.name || 'Fetching chart...'}
                   </h2>
                 </div>
-                <div style={{ fontSize: '12px', color: '#FAD7A0', marginTop: '4px' }}>
-                  DOB: {selectedKundli.dateOfBirth} | Time: {selectedKundli.birthTime} {selectedKundli.birthPeriod} | Place: {selectedKundli.birthPlace?.city || 'N/A'}, {selectedKundli.birthPlace?.state || 'India'}
-                </div>
+                {selectedKundli ? (
+                  <div style={{ fontSize: '12px', color: '#FAD7A0', marginTop: '4px' }}>
+                    DOB: {selectedKundli.dateOfBirth} | Time: {selectedKundli.birthTime} {selectedKundli.birthPeriod} | Place: {selectedKundli.birthPlace?.city || 'N/A'}, {selectedKundli.birthPlace?.state || 'India'}
+                  </div>
+                ) : (
+                  <Skeleton width="260px" height="12px" style={{ marginTop: '6px', opacity: 0.35 }} />
+                )}
               </div>
               <button
                 onClick={() => setSelectedKundli(null)}
@@ -663,6 +965,13 @@ export const AdminKundliView: React.FC = () => {
 
             {/* Modal Content */}
             <div style={{ padding: '24px' }}>
+              {modalLoading || !selectedKundli ? (
+                <div>
+                  <MetricsCardsSkeleton count={4} />
+                  <FormViewSkeleton sections={1} />
+                </div>
+              ) : (
+                <>
               {/* Vedic Astro Overview Cards */}
               <div
                 style={{
@@ -890,52 +1199,104 @@ export const AdminKundliView: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              {/* Panchang, Current Dasha & Ascendant Insights */}
+              {(selectedKundli.panchang || selectedKundli.currentDasha || (selectedKundli.ascendantReport && (typeof selectedKundli.ascendantReport === 'string' || selectedKundli.ascendantReport.report))) && (
+                <div style={{ marginTop: '20px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '14px' }}>
+                  {selectedKundli.panchang && (
+                    <div style={{ padding: '14px', borderRadius: '10px', border: '1px solid #EADBCC', backgroundColor: '#FAF5EE' }}>
+                      <div style={{ fontSize: '12px', fontWeight: 700, color: '#8B0D18', marginBottom: '6px' }}>
+                        ☀️ BIRTH PANCHANG
+                      </div>
+                      <div style={{ fontSize: '12.5px', color: '#3B1214', lineHeight: 1.5 }}>
+                        {selectedKundli.tithi && <div>Tithi: <strong>{selectedKundli.tithi}</strong></div>}
+                        {selectedKundli.yog && <div>Yog: <strong>{selectedKundli.yog}</strong></div>}
+                        {selectedKundli.karan && <div>Karan: <strong>{selectedKundli.karan}</strong></div>}
+                        {selectedKundli.panchang.sunrise && <div>Sunrise: {selectedKundli.panchang.sunrise} • Sunset: {selectedKundli.panchang.sunset}</div>}
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedKundli.currentDasha && (
+                    <div style={{ padding: '14px', borderRadius: '10px', border: '1px solid #EADBCC', backgroundColor: '#FFFBEB' }}>
+                      <div style={{ fontSize: '12px', fontWeight: 700, color: '#B45309', marginBottom: '6px' }}>
+                        ⏳ VIMSHOTTARI DASHA
+                      </div>
+                      <div style={{ fontSize: '12.5px', color: '#3B1214', lineHeight: 1.5 }}>
+                        {selectedKundli.currentDasha.major?.planet && (
+                          <div>Mahadasha: <strong>{selectedKundli.currentDasha.major.planet}</strong> ({selectedKundli.currentDasha.major.end})</div>
+                        )}
+                        {selectedKundli.currentDasha.minor?.planet && (
+                          <div>Antardasha: <strong>{selectedKundli.currentDasha.minor.planet}</strong> ({selectedKundli.currentDasha.minor.end})</div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedKundli.ascendantReport && (typeof selectedKundli.ascendantReport === 'string' || selectedKundli.ascendantReport.report) && (
+                    <div style={{ gridColumn: '1 / -1', padding: '14px', borderRadius: '10px', border: '1px solid #EADBCC', backgroundColor: '#FFFFFF' }}>
+                      <div style={{ fontSize: '12px', fontWeight: 700, color: '#8B0D18', marginBottom: '4px' }}>
+                        🔯 LAGNA REPORT ({(typeof selectedKundli.ascendantReport === 'object' ? selectedKundli.ascendantReport.ascendant : '') || selectedKundli.lagna})
+                      </div>
+                      <div style={{ fontSize: '12.5px', color: '#4A4347', lineHeight: 1.55 }}>
+                        {typeof selectedKundli.ascendantReport === 'string'
+                          ? selectedKundli.ascendantReport
+                          : selectedKundli.ascendantReport.report}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+                </>
+              )}
             </div>
 
             {/* Modal Footer */}
-            <div
-              style={{
-                backgroundColor: '#FAF5EE',
-                borderTop: '1px solid #EADBCC',
-                padding: '16px 24px',
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: '12px',
-                borderBottomLeftRadius: '14px',
-                borderBottomRightRadius: '14px',
-              }}
-            >
-              <button
-                onClick={() => handleDelete(selectedKundli._id, selectedKundli.name)}
+            {selectedKundli && (
+              <div
                 style={{
-                  padding: '8px 16px',
-                  backgroundColor: '#FFF0F0',
-                  color: '#C0392B',
-                  border: '1px solid #F5B7B1',
-                  borderRadius: '6px',
-                  fontSize: '13px',
-                  cursor: 'pointer',
-                  fontWeight: 600,
+                  backgroundColor: '#FAF5EE',
+                  borderTop: '1px solid #EADBCC',
+                  padding: '16px 24px',
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  gap: '12px',
+                  borderBottomLeftRadius: '14px',
+                  borderBottomRightRadius: '14px',
                 }}
               >
-                Delete Record
-              </button>
-              <button
-                onClick={() => setSelectedKundli(null)}
-                style={{
-                  padding: '8px 18px',
-                  backgroundColor: '#8B0D18',
-                  color: '#FFFFFF',
-                  border: 'none',
-                  borderRadius: '6px',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                Close
-              </button>
-            </div>
+                <button
+                  onClick={() => handleDelete(selectedKundli._id, selectedKundli.name)}
+                  style={{
+                    padding: '8px 16px',
+                    backgroundColor: '#FFF0F0',
+                    color: '#C0392B',
+                    border: '1px solid #F5B7B1',
+                    borderRadius: '6px',
+                    fontSize: '13px',
+                    cursor: 'pointer',
+                    fontWeight: 600,
+                  }}
+                >
+                  Delete Record
+                </button>
+                <button
+                  onClick={() => setSelectedKundli(null)}
+                  style={{
+                    padding: '8px 18px',
+                    backgroundColor: '#8B0D18',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    borderRadius: '6px',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1017,6 +1378,126 @@ export const AdminKundliView: React.FC = () => {
                 onClick={executeDelete}
               >
                 Delete Kundli
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Kundli Match 8-Guna Breakdown */}
+      {selectedMatch && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0,0,0,0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 10000,
+            padding: '20px',
+          }}
+          onClick={() => setSelectedMatch(null)}
+        >
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: '14px',
+              maxWidth: '720px',
+              width: '100%',
+              maxHeight: '88vh',
+              overflowY: 'auto',
+              border: '2px solid #D99426',
+              padding: '24px',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: '19px', color: '#8B0D18', fontFamily: 'serif' }}>
+                  Ashtakoot Milan: {selectedMatch.male?.name} & {selectedMatch.female?.name}
+                </h2>
+                <div style={{ fontSize: '12.5px', color: '#6E5A54', marginTop: '4px' }}>
+                  Score: <strong>{selectedMatch.totalPoints} / {selectedMatch.maxPoints || 36}</strong>
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedMatch(null)}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '6px',
+                  border: '1px solid #EADBCC',
+                  backgroundColor: '#FFFFFF',
+                  fontWeight: 700,
+                }}
+              >
+                Close
+              </button>
+            </div>
+
+            <div style={{ padding: '12px 14px', borderRadius: '10px', backgroundColor: '#FFFBEB', border: '1px solid #FDE68A', marginBottom: '16px', fontSize: '13px', color: '#78350F' }}>
+              {selectedMatch.report}
+            </div>
+
+            {selectedMatch.gunas && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' }}>
+                {Object.entries(selectedMatch.gunas).map(([kootName, kootVal]: [string, any]) => (
+                  <div key={kootName} style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid #EADBCC', backgroundColor: '#FAF5EE' }}>
+                    <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#8B0D18', textTransform: 'uppercase' }}>
+                      {kootName}
+                    </div>
+                    <div style={{ fontSize: '16px', fontWeight: 800, color: '#3B1214', marginTop: '4px' }}>
+                      {kootVal?.received_points ?? 0} / {kootVal?.total_points ?? 0}
+                    </div>
+                    {kootVal?.description && (
+                      <div style={{ fontSize: '11.5px', color: '#6E5A54', marginTop: '4px' }}>{kootVal.description}</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Custom Delete Modal for Kundli Match */}
+      {deleteMatchTarget && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 11000,
+            padding: '16px',
+          }}
+        >
+          <div style={{ backgroundColor: '#FFFFFF', borderRadius: '12px', padding: '22px', maxWidth: '400px', width: '100%' }}>
+            <h3 style={{ margin: '0 0 8px 0', color: '#1E293B', fontSize: '17px' }}>Delete Kundli Match?</h3>
+            <p style={{ margin: '0 0 18px 0', color: '#475569', fontSize: '13px' }}>
+              Delete Ashtakoot match record for <strong>{deleteMatchTarget.male?.name} & {deleteMatchTarget.female?.name}</strong>?
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                onClick={() => setDeleteMatchTarget(null)}
+                style={{ padding: '7px 14px', borderRadius: '6px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF' }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={executeDeleteMatch}
+                style={{
+                  padding: '7px 14px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  backgroundColor: '#DC2626',
+                  color: '#FFFFFF',
+                  fontWeight: 600,
+                }}
+              >
+                Delete
               </button>
             </div>
           </div>

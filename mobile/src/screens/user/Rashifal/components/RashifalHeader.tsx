@@ -4,6 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import SunLogo from '../../UserDashboard/components/SunLogo';
 import NotificationBell from '../../UserDashboard/components/NotificationBell';
 import { useResponsive } from '../../../../theme/useResponsive';
+import { typography } from '../../../../theme/typography';
+import { colors } from '../../../../theme/colors';
 
 interface RashifalHeaderProps {
   onBack: () => void;
@@ -18,22 +20,35 @@ export const RashifalHeader: React.FC<RashifalHeaderProps> = ({
   onHelp,
   title,
 }) => {
-  const { scaleWidth, scaleFont, horizontalPadding } = useResponsive();
+  const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
 
   return (
-    <View style={[styles.headerContainer, { paddingHorizontal: horizontalPadding }]}>
+    <View
+      style={[
+        styles.headerContainer,
+        {
+          minHeight: scaleHeight(52),
+          paddingVertical: scaleHeight(8),
+          paddingHorizontal: horizontalPadding,
+        },
+      ]}
+    >
       <TouchableOpacity
         onPress={onBack}
         style={[styles.iconButton, { width: scaleWidth(36), height: scaleWidth(36) }]}
         activeOpacity={0.7}
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         accessibilityLabel="Back"
       >
-        <Ionicons name="chevron-back" size={scaleFont(24)} color="#800000" />
+        <Ionicons name="chevron-back" size={scaleFont(24)} color={colors.primary} />
       </TouchableOpacity>
 
       <View style={styles.brandRow}>
         <SunLogo size={scaleFont(24)} color="#D99426" />
-        <Text style={[styles.brandText, { fontSize: scaleFont(21), marginLeft: scaleWidth(6) }]}>
+        <Text
+          numberOfLines={1}
+          style={[styles.brandText, { fontSize: scaleFont(21), marginLeft: scaleWidth(6) }]}
+        >
           {title || 'Rashifal'}
         </Text>
       </View>
@@ -52,9 +67,10 @@ export const RashifalHeader: React.FC<RashifalHeaderProps> = ({
             },
           ]}
           activeOpacity={0.7}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           accessibilityLabel="About Rashifal"
         >
-          <Text style={[styles.helpText, { fontSize: scaleFont(14) }]}>?</Text>
+          <Text style={[styles.helpText, { fontSize: scaleFont(13) }]}>?</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -63,13 +79,12 @@ export const RashifalHeader: React.FC<RashifalHeaderProps> = ({
 
 const styles = StyleSheet.create({
   headerContainer: {
-    height: 52,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    borderBottomColor: '#F2EFEB',
   },
   rightActionsRow: {
     flexDirection: 'row',
@@ -85,20 +100,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   brandText: {
-    fontFamily: 'serif',
+    fontFamily: typography.serifBold,
     fontWeight: '700',
-    color: '#7B1113',
-    letterSpacing: 0.5,
+    color: colors.primary,
+    letterSpacing: 0.3,
   },
   helpCircle: {
     borderWidth: 1.5,
-    borderColor: '#7B1113',
+    borderColor: colors.primary,
     backgroundColor: '#FFF9F9',
     alignItems: 'center',
     justifyContent: 'center',
   },
   helpText: {
-    color: '#7B1113',
+    fontFamily: typography.sansBold,
+    color: colors.primary,
     fontWeight: '700',
   },
 });

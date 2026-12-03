@@ -677,7 +677,8 @@ const styles = StyleSheet.create({
     color: '#FDE68A',
   },
   summaryBalance: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     color: '#FFFFFF',
     fontWeight: '700',
     marginTop: 2,

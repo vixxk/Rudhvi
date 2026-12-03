@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,45 +6,17 @@ import {
   ScrollView,
   TouchableOpacity,
   StatusBar,
+  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsive } from '../../../theme/useResponsive';
 import { getTranslation } from '../../../i18n/translations';
-
-interface SavedKundliItem {
-  id: string;
-  name: string;
-  dob: string;
-  time: string;
-  place: string;
-  rashi: string;
-  nakshatra: string;
-  lagna: string;
-}
-
-const DEFAULT_SAVED_KUNDLIS: SavedKundliItem[] = [
-  {
-    id: 'k_1',
-    name: 'Aarav Sharma',
-    dob: '14 Oct 1995',
-    time: '06:42 AM',
-    place: 'New Delhi, IN',
-    rashi: 'Tula (Libra)',
-    nakshatra: 'Swati',
-    lagna: 'Kanya',
-  },
-  {
-    id: 'k_2',
-    name: 'Priya Sharma',
-    dob: '22 Mar 1998',
-    time: '08:15 PM',
-    place: 'Jaipur, RJ',
-    rashi: 'Makar (Capricorn)',
-    nakshatra: 'Shravana',
-    lagna: 'Tula',
-  },
-];
+import { getAstrologyTranslation } from '../../../i18n/astrologyTranslations';
+import { getAiFeatureTranslation } from '../../../i18n/aiFeatureTranslations';
+import { useAuth } from '../../../context/AuthContext';
+import { fetchUserKundlisApi, deleteKundliApi } from '../../../api/apiClient';
+import { KundliResultModal } from './components/KundliResultModal';
 
 interface SavedKundlisScreenProps {
   onBackPress: () => void;
@@ -60,13 +32,46 @@ export default function SavedKundlisScreen({
   const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
   const strings = useMemo(() => getTranslation(currentLanguage), [currentLanguage]);
-  const [kundlis] = useState<SavedKundliItem[]>(DEFAULT_SAVED_KUNDLIS);
+  const astroStrings = useMemo(() => getAstrologyTranslation(currentLanguage), [currentLanguage]);
+  const aiStrings = useMemo(() => getAiFeatureTranslation(currentLanguage), [currentLanguage]);
+  const { user } = useAuth();
+  const userId = user?.userId || 'default_user';
+
+  const [kundlis, setKundlis] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [selectedChart, setSelectedChart] = useState<any | null>(null);
+
+  const loadKundlis = useCallback(async () => {
+    try {
+      setIsLoading(true);
+      const res = await fetchUserKundlisApi(userId);
+      if (Array.isArray(res?.data)) {
+        setKundlis(res.data);
+      } else {
+        setKundlis([]);
+      }
+    } catch {
+      setKundlis([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    loadKundlis();
+  }, [loadKundlis]);
+
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteKundliApi(id);
+      setKundlis((prev) => prev.filter((k) => k._id !== id));
+    } catch {}
+  };
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <StatusBar barStyle="dark-content" />
 
-      {/* Top Header */}
       <View
         style={[
           styles.header,
@@ -100,55 +105,99 @@ export default function SavedKundlisScreen({
           paddingHorizontal: horizontalPadding,
           paddingTop: scaleHeight(14),
           paddingBottom: Math.max(insets.bottom, scaleHeight(24)),
+          flexGrow: 1,
         }}
         showsVerticalScrollIndicator={false}
       >
-        {kundlis.map((item) => (
-          <View
-            key={item.id}
-            style={[
-              styles.card,
-              {
-                padding: scaleWidth(16),
-                borderRadius: scaleWidth(16),
-                marginBottom: scaleHeight(14),
-              },
-            ]}
-          >
-            <View style={styles.cardTop}>
-              <View style={[styles.avatar, { width: scaleWidth(42), height: scaleWidth(42), borderRadius: scaleWidth(12) }]}>
-                <Ionicons name="sparkles" size={scaleFont(20)} color="#800000" />
-              </View>
-              <View style={{ flex: 1, marginLeft: scaleWidth(12) }}>
-                <Text style={[styles.nameText, { fontSize: scaleFont(16) }]}>{item.name}</Text>
-                <Text style={[styles.metaText, { fontSize: scaleFont(12), marginTop: scaleHeight(2) }]}>
-                  {item.dob} • {item.time}
-                </Text>
-                <Text style={[styles.placeText, { fontSize: scaleFont(11.5), marginTop: scaleHeight(2) }]}>
-                  {item.place}
-                </Text>
-              </View>
-            </View>
-
-            <View style={[styles.divider, { marginVertical: scaleHeight(12) }]} />
-
-            <View style={styles.detailsRow}>
-              <View style={styles.detailPill}>
-                <Text style={[styles.detailLabel, { fontSize: scaleFont(10) }]}>Rashi</Text>
-                <Text style={[styles.detailVal, { fontSize: scaleFont(12) }]}>{item.rashi}</Text>
-              </View>
-              <View style={styles.detailPill}>
-                <Text style={[styles.detailLabel, { fontSize: scaleFont(10) }]}>Nakshatra</Text>
-                <Text style={[styles.detailVal, { fontSize: scaleFont(12) }]}>{item.nakshatra}</Text>
-              </View>
-              <View style={styles.detailPill}>
-                <Text style={[styles.detailLabel, { fontSize: scaleFont(10) }]}>Lagna</Text>
-                <Text style={[styles.detailVal, { fontSize: scaleFont(12) }]}>{item.lagna}</Text>
-              </View>
-            </View>
+        {isLoading ? (
+          <View style={styles.centerBox}>
+            <ActivityIndicator size="large" color="#800000" />
           </View>
-        ))}
+        ) : kundlis.length === 0 ? (
+          <View style={styles.centerBox}>
+            <Ionicons name="planet-outline" size={scaleFont(46)} color="#D4AF37" />
+            <Text style={[styles.emptyTitle, { fontSize: scaleFont(17), marginTop: scaleHeight(12) }]}>
+              {aiStrings.noSavedKundlis}
+            </Text>
+            <Text style={[styles.emptySub, { fontSize: scaleFont(13), marginTop: scaleHeight(6) }]}>
+              {aiStrings.noSavedKundlisSub}
+            </Text>
+            <TouchableOpacity
+              onPress={onCreateNew}
+              style={[styles.generateBtn, { paddingHorizontal: scaleWidth(22), height: scaleHeight(44), borderRadius: scaleWidth(22), marginTop: scaleHeight(16) }]}
+            >
+              <Text style={[styles.generateBtnText, { fontSize: scaleFont(14) }]}>
+                {astroStrings.generateKundliBtn}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          kundlis.map((item) => (
+            <TouchableOpacity
+              key={item._id}
+              activeOpacity={0.85}
+              onPress={() => setSelectedChart(item)}
+              style={[
+                styles.card,
+                {
+                  padding: scaleWidth(16),
+                  borderRadius: scaleWidth(16),
+                  marginBottom: scaleHeight(14),
+                },
+              ]}
+            >
+              <View style={styles.cardTop}>
+                <View style={[styles.avatar, { width: scaleWidth(42), height: scaleWidth(42), borderRadius: scaleWidth(12) }]}>
+                  <Ionicons name="sparkles" size={scaleFont(20)} color="#800000" />
+                </View>
+                <View style={{ flex: 1, marginLeft: scaleWidth(12) }}>
+                  <Text style={[styles.nameText, { fontSize: scaleFont(16) }]}>{item.name}</Text>
+                  <Text style={[styles.metaText, { fontSize: scaleFont(12), marginTop: scaleHeight(2) }]}>
+                    {item.dateOfBirth} • {item.birthTime} {item.birthPeriod}
+                  </Text>
+                  <Text style={[styles.placeText, { fontSize: scaleFont(11.5), marginTop: scaleHeight(2) }]}>
+                    {item.birthPlace?.city || 'India'}{item.birthPlace?.state ? `, ${item.birthPlace.state}` : ''}
+                  </Text>
+                </View>
+                <TouchableOpacity onPress={() => handleDelete(item._id)} style={{ padding: 6 }}>
+                  <Ionicons name="trash-outline" size={scaleFont(18)} color="#B91C1C" />
+                </TouchableOpacity>
+              </View>
+
+              <View style={[styles.divider, { marginVertical: scaleHeight(12) }]} />
+
+              <View style={styles.detailsRow}>
+                <View style={styles.detailPill}>
+                  <Text style={[styles.detailLabel, { fontSize: scaleFont(10) }]}>{astroStrings.tagRashi}</Text>
+                  <Text numberOfLines={1} style={[styles.detailVal, { fontSize: scaleFont(12) }]}>{item.rashi}</Text>
+                </View>
+                <View style={styles.detailPill}>
+                  <Text style={[styles.detailLabel, { fontSize: scaleFont(10) }]}>{astroStrings.tagNakshatra}</Text>
+                  <Text numberOfLines={1} style={[styles.detailVal, { fontSize: scaleFont(12) }]}>{item.nakshatra}</Text>
+                </View>
+                <View style={styles.detailPill}>
+                  <Text style={[styles.detailLabel, { fontSize: scaleFont(10) }]}>{astroStrings.tagLagna}</Text>
+                  <Text numberOfLines={1} style={[styles.detailVal, { fontSize: scaleFont(12) }]}>{item.lagna}</Text>
+                </View>
+              </View>
+
+              <View style={styles.viewChartRow}>
+                <Text style={[styles.viewChartText, { fontSize: scaleFont(12.5) }]}>
+                  {aiStrings.viewFullChart} →
+                </Text>
+              </View>
+            </TouchableOpacity>
+          ))
+        )}
       </ScrollView>
+
+      <KundliResultModal
+        visible={Boolean(selectedChart)}
+        onClose={() => setSelectedChart(null)}
+        chart={selectedChart}
+        strings={astroStrings}
+        currentLanguage={currentLanguage}
+      />
     </View>
   );
 }
@@ -184,6 +233,23 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontFamily: 'PlusJakartaSans_700Bold',
     fontWeight: '700',
+  },
+  centerBox: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 60,
+  },
+  emptyTitle: {
+    fontFamily: 'PlayfairDisplay_700Bold',
+    color: '#1C1917',
+    textAlign: 'center',
+  },
+  emptySub: {
+    fontFamily: 'PlusJakartaSans_400Regular',
+    color: '#78716C',
+    textAlign: 'center',
+    paddingHorizontal: 20,
   },
   card: {
     backgroundColor: '#FFFFFF',
@@ -240,6 +306,15 @@ const styles = StyleSheet.create({
     color: '#1C1917',
     marginTop: 2,
   },
+  viewChartRow: {
+    marginTop: 10,
+    alignItems: 'flex-end',
+  },
+  viewChartText: {
+    fontFamily: 'PlusJakartaSans_700Bold',
+    color: '#800000',
+    fontWeight: '700',
+  },
   generateBtn: {
     backgroundColor: '#800000',
     flexDirection: 'row',
@@ -252,4 +327,3 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 });
-

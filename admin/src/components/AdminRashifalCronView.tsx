@@ -3,7 +3,10 @@ import {
   getAdminRashifalCronStatus,
   getAdminDailyRashifalList,
   triggerAdminRashifalCron,
+  getAdminUserRashifalList,
+  deleteAdminUserRashifal,
 } from '../api/client';
+import { MetricsCardsSkeleton, CardGridSkeleton, TableSkeleton, Skeleton } from './common/Skeleton';
 
 export interface DailyPredictionItem {
   _id: string;
@@ -30,16 +33,53 @@ export interface DailyPredictionItem {
   updatedAt: string;
 }
 
+export interface UserPersonalRashifalItem {
+  _id: string;
+  userId: string;
+  userPhone?: string;
+  name: string;
+  dateOfBirth: string;
+  birthTime?: string;
+  birthPeriod?: string;
+  birthPlace?: {
+    city?: string;
+    state?: string;
+    country?: string;
+  };
+  language?: string;
+  rashi: string;
+  guidance?: {
+    overview?: string;
+    love?: string;
+    career?: string;
+    wellbeing?: string;
+  };
+  luckyNumber?: number;
+  luckyColor?: string;
+  apiSource?: string;
+  createdAt: string;
+}
+
 export const AdminRashifalCronView: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<'daily' | 'user_rashifals'>('daily');
   const [loading, setLoading] = useState(true);
   const [cronStatus, setCronStatus] = useState<any>(null);
   const [predictions, setPredictions] = useState<DailyPredictionItem[]>([]);
-  const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [selectedDate, setSelectedDate] = useState<string>(
+    new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+  );
   const [selectedSign, setSelectedSign] = useState<string>('all');
   const [selectedOffset, setSelectedOffset] = useState<string>('0');
   const [isTriggering, setIsTriggering] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<DailyPredictionItem | null>(null);
+
+  // User Personal Rashifal state
+  const [userRashifals, setUserRashifals] = useState<UserPersonalRashifalItem[]>([]);
+  const [userRashifalsLoading, setUserRashifalsLoading] = useState(false);
+  const [userSearch, setUserSearch] = useState('');
+  const [selectedUserRashifal, setSelectedUserRashifal] = useState<UserPersonalRashifalItem | null>(null);
+  const [deleteTargetUserRashifal, setDeleteTargetUserRashifal] = useState<UserPersonalRashifalItem | null>(null);
 
   const loadData = async () => {
     try {
@@ -49,6 +89,7 @@ export const AdminRashifalCronView: React.FC = () => {
         getAdminDailyRashifalList({
           date: selectedDate,
           sign: selectedSign,
+          offset: selectedOffset,
         }).catch(() => null),
       ]);
 
@@ -61,9 +102,49 @@ export const AdminRashifalCronView: React.FC = () => {
     }
   };
 
+  const loadUserRashifals = async () => {
+    try {
+      setUserRashifalsLoading(true);
+      const res = await getAdminUserRashifalList({ search: userSearch.trim() || undefined, limit: 100 });
+      const items = res?.data?.items || [];
+      setUserRashifals(Array.isArray(items) ? items : []);
+    } catch (err) {
+      console.warn('Failed to load user personal rashifals:', err);
+    } finally {
+      setUserRashifalsLoading(false);
+    }
+  };
+
   useEffect(() => {
     loadData();
-  }, [selectedDate, selectedSign]);
+  }, [selectedDate, selectedSign, selectedOffset]);
+
+  useEffect(() => {
+    if (activeTab === 'user_rashifals') {
+      const timer = setTimeout(() => {
+        loadUserRashifals();
+      }, 250);
+      return () => clearTimeout(timer);
+    }
+  }, [activeTab, userSearch]);
+
+  const handleConfirmDeleteUserRashifal = async () => {
+    if (!deleteTargetUserRashifal) return;
+    try {
+      await deleteAdminUserRashifal(deleteTargetUserRashifal._id);
+      if (selectedUserRashifal?._id === deleteTargetUserRashifal._id) {
+        setSelectedUserRashifal(null);
+      }
+      setToastMessage(`Deleted personal Rashifal for ${deleteTargetUserRashifal.name}.`);
+      setTimeout(() => setToastMessage(null), 3500);
+      setDeleteTargetUserRashifal(null);
+      await loadUserRashifals();
+    } catch (err: any) {
+      setToastMessage(`Delete failed: ${err?.message || 'Unknown error'}`);
+      setTimeout(() => setToastMessage(null), 3500);
+      setDeleteTargetUserRashifal(null);
+    }
+  };
 
   const handleManualTrigger = async () => {
     try {
@@ -128,7 +209,7 @@ export const AdminRashifalCronView: React.FC = () => {
 
         <div style={{ display: 'flex', gap: '12px' }}>
           <button
-            onClick={loadData}
+            onClick={activeTab === 'daily' ? loadData : loadUserRashifals}
             style={{
               padding: '10px 16px',
               backgroundColor: '#FFFFFF',
@@ -166,6 +247,42 @@ export const AdminRashifalCronView: React.FC = () => {
         </div>
       </div>
 
+      {/* Mode Switcher */}
+      <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', flexWrap: 'wrap' }}>
+        <button
+          onClick={() => setActiveTab('daily')}
+          style={{
+            padding: '10px 18px',
+            borderRadius: '8px',
+            border: activeTab === 'daily' ? '1px solid #8B0D18' : '1px solid #CBD5E1',
+            backgroundColor: activeTab === 'daily' ? '#8B0D18' : '#FFFFFF',
+            color: activeTab === 'daily' ? '#FFFFFF' : '#334155',
+            fontWeight: 700,
+            fontSize: '13.5px',
+            cursor: 'pointer',
+          }}
+        >
+          Daily Zodiac Cache & Cron
+        </button>
+        <button
+          onClick={() => setActiveTab('user_rashifals')}
+          style={{
+            padding: '10px 18px',
+            borderRadius: '8px',
+            border: activeTab === 'user_rashifals' ? '1px solid #8B0D18' : '1px solid #CBD5E1',
+            backgroundColor: activeTab === 'user_rashifals' ? '#8B0D18' : '#FFFFFF',
+            color: activeTab === 'user_rashifals' ? '#FFFFFF' : '#334155',
+            fontWeight: 700,
+            fontSize: '13.5px',
+            cursor: 'pointer',
+          }}
+        >
+          User Personal Rashifals ({cronStatus?.totalPersonalRashifals ?? userRashifals.length})
+        </button>
+      </div>
+
+      {activeTab === 'daily' && (
+      <>
       {/* Cron Job Status Card */}
       <div
         style={{
@@ -209,37 +326,48 @@ export const AdminRashifalCronView: React.FC = () => {
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
-          <div style={{ backgroundColor: '#F8FAFC', padding: '14px', borderRadius: '8px' }}>
-            <div style={{ fontSize: '12px', color: '#64748B', marginBottom: '4px' }}>Scheduled Cadence</div>
-            <div style={{ fontSize: '14px', fontWeight: '700', color: '#1E293B' }}>
-              {cronStatus?.scheduleDescription || 'Every night at 00:05 AM IST'}
+        {loading && !cronStatus ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
+            {[0, 1, 2, 3].map((idx) => (
+              <div key={idx} style={{ backgroundColor: '#F8FAFC', padding: '14px', borderRadius: '8px' }}>
+                <Skeleton width="55%" height="12px" style={{ marginBottom: '8px' }} />
+                <Skeleton width="80%" height="18px" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
+            <div style={{ backgroundColor: '#F8FAFC', padding: '14px', borderRadius: '8px' }}>
+              <div style={{ fontSize: '12px', color: '#64748B', marginBottom: '4px' }}>Scheduled Cadence</div>
+              <div style={{ fontSize: '14px', fontWeight: '700', color: '#1E293B' }}>
+                {cronStatus?.scheduleDescription || 'Every night at 00:05 AM IST'}
+              </div>
+            </div>
+            <div style={{ backgroundColor: '#F8FAFC', padding: '14px', borderRadius: '8px' }}>
+              <div style={{ fontSize: '12px', color: '#64748B', marginBottom: '4px' }}>Today's Cached Coverage</div>
+              <div style={{ fontSize: '14px', fontWeight: '700', color: '#047857' }}>
+                {cronStatus?.todayCachedSigns ?? 12} / {cronStatus?.expectedSignsPerDay ?? 12} Signs Generated
+              </div>
+            </div>
+            <div style={{ backgroundColor: '#F8FAFC', padding: '14px', borderRadius: '8px' }}>
+              <div style={{ fontSize: '12px', color: '#64748B', marginBottom: '4px' }}>Total In-DB Horoscopes</div>
+              <div style={{ fontSize: '14px', fontWeight: '700', color: '#1E293B' }}>
+                {cronStatus?.totalCachedRecords || predictions.length} Records
+              </div>
+            </div>
+            <div style={{ backgroundColor: '#F8FAFC', padding: '14px', borderRadius: '8px' }}>
+              <div style={{ fontSize: '12px', color: '#64748B', marginBottom: '4px' }}>Last Executed At</div>
+              <div style={{ fontSize: '13px', fontWeight: '600', color: '#334155' }}>
+                {cronStatus?.lastRunTimestamp
+                  ? new Date(cronStatus.lastRunTimestamp).toLocaleString('en-IN', {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })
+                  : 'Just now'}
+              </div>
             </div>
           </div>
-          <div style={{ backgroundColor: '#F8FAFC', padding: '14px', borderRadius: '8px' }}>
-            <div style={{ fontSize: '12px', color: '#64748B', marginBottom: '4px' }}>Today's Cached Coverage</div>
-            <div style={{ fontSize: '14px', fontWeight: '700', color: '#047857' }}>
-              {cronStatus?.todayCachedSigns ?? 12} / {cronStatus?.expectedSignsPerDay ?? 12} Signs Generated
-            </div>
-          </div>
-          <div style={{ backgroundColor: '#F8FAFC', padding: '14px', borderRadius: '8px' }}>
-            <div style={{ fontSize: '12px', color: '#64748B', marginBottom: '4px' }}>Total In-DB Horoscopes</div>
-            <div style={{ fontSize: '14px', fontWeight: '700', color: '#1E293B' }}>
-              {cronStatus?.totalCachedRecords || predictions.length} Records
-            </div>
-          </div>
-          <div style={{ backgroundColor: '#F8FAFC', padding: '14px', borderRadius: '8px' }}>
-            <div style={{ fontSize: '12px', color: '#64748B', marginBottom: '4px' }}>Last Executed At</div>
-            <div style={{ fontSize: '13px', fontWeight: '600', color: '#334155' }}>
-              {cronStatus?.lastRunTimestamp
-                ? new Date(cronStatus.lastRunTimestamp).toLocaleString('en-IN', {
-                    dateStyle: 'medium',
-                    timeStyle: 'short',
-                  })
-                : 'Just now'}
-            </div>
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Filters Bar */}
@@ -269,6 +397,27 @@ export const AdminRashifalCronView: React.FC = () => {
               color: '#1E293B',
             }}
           />
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <label style={{ fontSize: '13px', fontWeight: '600', color: '#475569' }}>Day Horizon:</label>
+          <select
+            value={selectedOffset}
+            onChange={(e) => setSelectedOffset(e.target.value)}
+            style={{
+              padding: '8px 12px',
+              borderRadius: '6px',
+              border: '1px solid #CBD5E1',
+              fontSize: '13px',
+              color: '#1E293B',
+              backgroundColor: '#FFFFFF',
+            }}
+          >
+            <option value="0">Today (0)</option>
+            <option value="-1">Yesterday (-1)</option>
+            <option value="1">Tomorrow (+1)</option>
+            <option value="all">All Horizons</option>
+          </select>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -308,10 +457,7 @@ export const AdminRashifalCronView: React.FC = () => {
 
       {/* Predictions Grid */}
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '60px 20px', color: '#64748B' }}>
-          <div style={{ fontSize: '24px', marginBottom: '12px' }}>⏳</div>
-          <div style={{ fontWeight: '600' }}>Loading daily rashifal records...</div>
-        </div>
+        <CardGridSkeleton count={6} />
       ) : predictions.length === 0 ? (
         <div
           style={{
@@ -454,6 +600,272 @@ export const AdminRashifalCronView: React.FC = () => {
               </button>
             </div>
           ))}
+        </div>
+      )}
+      </>
+      )}
+
+      {activeTab === 'user_rashifals' && (
+        <div>
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              padding: '16px 20px',
+              borderRadius: '12px',
+              border: '1px solid #E2E8F0',
+              marginBottom: '18px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '14px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <input
+              type="text"
+              value={userSearch}
+              onChange={(e) => setUserSearch(e.target.value)}
+              placeholder="Search by devotee name, phone, userId, Moon Sign (Rashi), or city..."
+              style={{
+                flex: '1 1 300px',
+                padding: '9px 14px',
+                borderRadius: '8px',
+                border: '1px solid #CBD5E1',
+                fontSize: '13.5px',
+                color: '#1E293B',
+              }}
+            />
+            <div style={{ fontSize: '13px', color: '#64748B' }}>
+              Showing <strong>{userRashifals.length}</strong> personal Rashifal generations
+            </div>
+          </div>
+
+          {userRashifalsLoading ? (
+            <TableSkeleton rows={6} columns={6} />
+          ) : (
+            <div
+              style={{
+                backgroundColor: '#FFFFFF',
+                borderRadius: '12px',
+                border: '1px solid #E2E8F0',
+                overflowX: 'auto',
+              }}
+            >
+              <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '820px' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0' }}>
+                    {['Devotee', 'Birth Details', 'Moon Sign (Rashi)', 'Lucky Meta', 'Generated At', 'Actions'].map(
+                      (col) => (
+                        <th
+                          key={col}
+                          style={{
+                            textAlign: 'left',
+                            padding: '12px 14px',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            color: '#475569',
+                            textTransform: 'uppercase',
+                          }}
+                        >
+                          {col}
+                        </th>
+                      )
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {userRashifals.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ padding: '36px', textAlign: 'center', color: '#64748B' }}>
+                      No personalized Rashifals generated yet.
+                    </td>
+                  </tr>
+                ) : (
+                  userRashifals.map((r) => (
+                    <tr key={r._id} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                      <td style={{ padding: '12px 14px' }}>
+                        <div style={{ fontWeight: 700, color: '#1E293B', fontSize: '13.5px' }}>{r.name}</div>
+                        {r.userPhone && <div style={{ fontSize: '12px', color: '#64748B' }}>{r.userPhone}</div>}
+                        <div style={{ fontSize: '11px', color: '#94A3B8', fontFamily: 'monospace' }}>{r.userId}</div>
+                      </td>
+                      <td style={{ padding: '12px 14px', fontSize: '12.5px', color: '#334155' }}>
+                        <div>{r.dateOfBirth} • {r.birthTime || '10:30'} {r.birthPeriod || 'AM'}</div>
+                        <div style={{ fontSize: '11.5px', color: '#64748B' }}>{r.birthPlace?.city || 'Varanasi'}</div>
+                      </td>
+                      <td style={{ padding: '12px 14px' }}>
+                        <span
+                          style={{
+                            padding: '4px 10px',
+                            borderRadius: '14px',
+                            backgroundColor: '#FEF3C7',
+                            color: '#92400E',
+                            fontWeight: 700,
+                            fontSize: '12px',
+                          }}
+                        >
+                          {r.rashi}
+                        </span>
+                      </td>
+                      <td style={{ padding: '12px 14px', fontSize: '12.5px', color: '#334155' }}>
+                        #{r.luckyNumber ?? '—'} • {r.luckyColor || '—'}
+                      </td>
+                      <td style={{ padding: '12px 14px', fontSize: '12px', color: '#64748B' }}>
+                        {r.createdAt ? new Date(r.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—'}
+                      </td>
+                      <td style={{ padding: '12px 14px' }}>
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <button
+                            onClick={() => setSelectedUserRashifal(r)}
+                            style={{
+                              padding: '6px 10px',
+                              borderRadius: '6px',
+                              border: '1px solid #CBD5E1',
+                              backgroundColor: '#F8FAFC',
+                              color: '#8B0D18',
+                              fontWeight: 600,
+                              fontSize: '12px',
+                            }}
+                          >
+                            Guidance
+                          </button>
+                          <button
+                            onClick={() => setDeleteTargetUserRashifal(r)}
+                            style={{
+                              padding: '6px 10px',
+                              borderRadius: '6px',
+                              border: '1px solid #FECACA',
+                              backgroundColor: '#FEF2F2',
+                              color: '#B91C1C',
+                              fontWeight: 600,
+                              fontSize: '12px',
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Personal Rashifal Guidance Modal */}
+      {selectedUserRashifal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0,0,0,0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: '20px',
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: '14px',
+              maxWidth: '640px',
+              width: '100%',
+              maxHeight: '88vh',
+              overflowY: 'auto',
+              padding: '24px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: '19px', color: '#1E293B' }}>
+                  {selectedUserRashifal.name} — {selectedUserRashifal.rashi}
+                </h2>
+                <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
+                  {selectedUserRashifal.dateOfBirth} • {selectedUserRashifal.birthPlace?.city}
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedUserRashifal(null)}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '6px',
+                  border: '1px solid #CBD5E1',
+                  backgroundColor: '#FFFFFF',
+                  fontWeight: 700,
+                }}
+              >
+                Close
+              </button>
+            </div>
+            {selectedUserRashifal.guidance?.overview && (
+              <p style={{ fontSize: '13.5px', color: '#334155', lineHeight: 1.55 }}>
+                <strong>Overview:</strong> {selectedUserRashifal.guidance.overview}
+              </p>
+            )}
+            {selectedUserRashifal.guidance?.career && (
+              <p style={{ fontSize: '13.5px', color: '#334155', lineHeight: 1.55 }}>
+                <strong>Career:</strong> {selectedUserRashifal.guidance.career}
+              </p>
+            )}
+            {selectedUserRashifal.guidance?.love && (
+              <p style={{ fontSize: '13.5px', color: '#334155', lineHeight: 1.55 }}>
+                <strong>Love:</strong> {selectedUserRashifal.guidance.love}
+              </p>
+            )}
+            {selectedUserRashifal.guidance?.wellbeing && (
+              <p style={{ fontSize: '13.5px', color: '#334155', lineHeight: 1.55 }}>
+                <strong>Wellbeing:</strong> {selectedUserRashifal.guidance.wellbeing}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Custom Delete Modal for User Personal Rashifal */}
+      {deleteTargetUserRashifal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 10000,
+            padding: '16px',
+          }}
+        >
+          <div style={{ backgroundColor: '#FFFFFF', borderRadius: '12px', padding: '22px', maxWidth: '400px', width: '100%' }}>
+            <h3 style={{ margin: '0 0 8px 0', color: '#1E293B', fontSize: '17px' }}>Delete Personal Rashifal?</h3>
+            <p style={{ margin: '0 0 18px 0', color: '#475569', fontSize: '13px' }}>
+              Delete personal horoscope record for <strong>{deleteTargetUserRashifal.name}</strong>?
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                onClick={() => setDeleteTargetUserRashifal(null)}
+                style={{ padding: '7px 14px', borderRadius: '6px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF' }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmDeleteUserRashifal}
+                style={{
+                  padding: '7px 14px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  backgroundColor: '#B91C1C',
+                  color: '#FFFFFF',
+                  fontWeight: 600,
+                }}
+              >
+                Delete
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

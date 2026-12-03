@@ -1,5 +1,14 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
+export interface IDailyRashifalTranslation {
+  overview: string;
+  career: string;
+  love: string;
+  health: string;
+  tipOfTheDay?: string;
+  luckyColor?: string;
+}
+
 export interface IDailyRashifal extends Document {
   sign: string; // 'aries', 'taurus', etc.
   rashiName: string; // 'Mesha (Aries)', etc.
@@ -18,8 +27,12 @@ export interface IDailyRashifal extends Document {
   career: string;
   love: string;
   health: string;
+  emotions?: string;
+  travel?: string;
+  luck?: string;
   remedy?: string;
   mantra?: string;
+  translations?: Record<string, IDailyRashifalTranslation>;
   source: string;
   createdAt: Date;
   updatedAt: Date;
@@ -44,15 +57,17 @@ const dailyRashifalSchema = new Schema<IDailyRashifal>(
     career: { type: String, default: '' },
     love: { type: String, default: '' },
     health: { type: String, default: '' },
+    emotions: { type: String, default: '' },
+    travel: { type: String, default: '' },
+    luck: { type: String, default: '' },
     remedy: { type: String, default: '' },
     mantra: { type: String, default: '' },
-    source: { type: String, default: 'vedic_cron_engine' },
+    translations: { type: Schema.Types.Mixed, default: {} },
+    source: { type: String, default: 'astrologyapi_live' },
   },
   { timestamps: true }
 );
 
-// Compound unique index so each sign has exactly 1 entry per date & offset
 dailyRashifalSchema.index({ sign: 1, date: 1, dayOffset: 1 }, { unique: true });
 
 export const DailyRashifal = mongoose.model<IDailyRashifal>('DailyRashifal', dailyRashifalSchema);
-

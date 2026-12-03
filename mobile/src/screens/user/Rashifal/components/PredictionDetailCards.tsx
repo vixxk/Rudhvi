@@ -1,7 +1,9 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
 import { useResponsive } from '../../../../theme/useResponsive';
+import { typography } from '../../../../theme/typography';
 import { DailyPredictionData, ZodiacSign } from '../rashifalData';
 
 interface PredictionDetailCardsProps {
@@ -22,30 +24,40 @@ export const PredictionDetailCards: React.FC<PredictionDetailCardsProps> = ({
 }) => {
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
 
-  const cards = [
+  const cards: {
+    id: string;
+    title: string;
+    score: number;
+    text: string;
+    icon: keyof typeof Ionicons.glyphMap;
+  }[] = [
     {
       id: 'overview',
       title: strings?.overview || 'Overview',
       score: prediction.scores.overall,
       text: prediction.overview,
+      icon: 'sunny-outline',
     },
     {
       id: 'career_finance',
       title: strings?.careerAndFinance || 'Career & Finance',
       score: prediction.scores.finance,
       text: prediction.careerAndFinance,
+      icon: 'trending-up-outline',
     },
     {
       id: 'love_relationship',
       title: strings?.loveAndRelationship || 'Love & Relationship',
       score: prediction.scores.love,
       text: prediction.loveAndRelationship,
+      icon: 'heart-outline',
     },
     {
       id: 'health',
       title: strings?.health || 'Health',
       score: prediction.scores.health,
       text: prediction.health,
+      icon: 'fitness-outline',
     },
   ];
 
@@ -57,27 +69,65 @@ export const PredictionDetailCards: React.FC<PredictionDetailCardsProps> = ({
           style={[
             styles.card,
             {
-              padding: scaleWidth(18),
+              padding: scaleWidth(16),
               borderRadius: scaleWidth(16),
-              marginBottom: scaleHeight(14),
+              marginBottom: scaleHeight(12),
             },
           ]}
         >
-          {/* Header Row: Title & Score */}
+          {/* Header Row: Icon + Title + Score Pill */}
           <View style={styles.cardHeaderRow}>
-            <Text style={[styles.cardTitle, { fontSize: scaleFont(16.5) }]}>
-              {card.title}
-            </Text>
-            <Text style={[styles.cardScore, { fontSize: scaleFont(15.5) }]}>
-              {card.score}%
-            </Text>
+            <View style={styles.titleLeftGroup}>
+              <View
+                style={[
+                  styles.iconCircle,
+                  {
+                    width: scaleWidth(30),
+                    height: scaleWidth(30),
+                    borderRadius: scaleWidth(15),
+                    backgroundColor: sign.theme.lightBg,
+                    marginRight: scaleWidth(10),
+                  },
+                ]}
+              >
+                <Ionicons name={card.icon} size={scaleFont(16)} color={sign.theme.primary} />
+              </View>
+              <Text
+                numberOfLines={2}
+                style={[styles.cardTitle, { fontSize: scaleFont(16), flex: 1 }]}
+              >
+                {card.title}
+              </Text>
+            </View>
+
+            <View
+              style={[
+                styles.scorePill,
+                {
+                  backgroundColor: sign.theme.lightBg,
+                  borderColor: sign.theme.primary + '2E',
+                  paddingHorizontal: scaleWidth(10),
+                  paddingVertical: scaleHeight(4),
+                  borderRadius: scaleWidth(12),
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.cardScore,
+                  { fontSize: scaleFont(12.5), color: sign.theme.primary },
+                ]}
+              >
+                {Math.round(Number(card.score) || 0)}%
+              </Text>
+            </View>
           </View>
 
           {/* Thin Gradient Accent Underline */}
           <View
             style={[
               styles.accentLineWrapper,
-              { width: scaleWidth(120), height: scaleHeight(2.5), marginTop: scaleHeight(6) },
+              { width: scaleWidth(88), height: scaleHeight(2.5), marginTop: scaleHeight(8) },
             ]}
           >
             <LinearGradient
@@ -93,9 +143,9 @@ export const PredictionDetailCards: React.FC<PredictionDetailCardsProps> = ({
             style={[
               styles.cardReadingText,
               {
-                fontSize: scaleFont(14),
-                lineHeight: scaleFont(22),
-                marginTop: scaleHeight(12),
+                fontSize: scaleFont(13.5),
+                lineHeight: scaleFont(21),
+                marginTop: scaleHeight(10),
               },
             ]}
           >
@@ -114,26 +164,43 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
+    borderColor: '#EFE7DA',
+    shadowColor: '#8B0D18',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 5,
     elevation: 2,
   },
   cardHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+  },
+  titleLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  iconCircle: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   cardTitle: {
-    color: '#0F172A',
+    fontFamily: typography.serifBold,
+    color: '#1C1917',
     fontWeight: '700',
     letterSpacing: -0.2,
   },
+  scorePill: {
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   cardScore: {
-    color: '#0F172A',
-    fontWeight: '600',
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
+    fontWeight: '700',
   },
   accentLineWrapper: {
     borderRadius: 2,
@@ -144,7 +211,8 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   cardReadingText: {
-    color: '#475569',
+    fontFamily: typography.sansRegular,
+    color: '#44403C',
     fontWeight: '400',
   },
 });

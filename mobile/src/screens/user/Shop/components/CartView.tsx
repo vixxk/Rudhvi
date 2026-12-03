@@ -1324,7 +1324,8 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   bottomBarPrice: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     fontWeight: '800',
     color: '#8B0D18',
     marginTop: 1,

@@ -8,19 +8,29 @@ import { useResponsive } from '../../../../theme/useResponsive';
 interface AiChatHeaderProps {
   astrologerName?: string;
   avatarSource?: any;
+  badgeText?: string;
+  liveStatusText?: string;
+  isPaidActive?: boolean;
+  isTimerPaused?: boolean;
+  endLabel?: string;
   onBackPress?: () => void;
-  onInfoPress?: () => void;
+  onEndPress?: () => void;
   onMenuPress?: () => void;
 }
 
 export default function AiChatHeader({
   astrologerName = 'Rishi Vedant',
   avatarSource,
+  badgeText = 'AI Astrologer · Chat only',
+  liveStatusText,
+  isPaidActive = false,
+  isTimerPaused = false,
+  endLabel = 'End',
   onBackPress,
-  onInfoPress,
+  onEndPress,
   onMenuPress,
 }: AiChatHeaderProps): React.JSX.Element {
-  const { scaleFont, scaleWidth } = useResponsive();
+  const { scaleFont, scaleWidth, scaleHeight } = useResponsive();
 
   const avatar =
     avatarSource || require('../../../../../assets/astrologers/verified_acharya.jpg');
@@ -45,44 +55,69 @@ export default function AiChatHeader({
           resizeMode="cover"
         />
 
-        {/* Astrologer Name & Tag */}
+        {/* Astrologer Name & Tag / Live Cost Timer */}
         <View style={styles.nameBlock}>
-          <Text style={[styles.nameText, { fontSize: scaleFont(16) }]}>
+          <Text style={[styles.nameText, { fontSize: scaleFont(16) }]} numberOfLines={1}>
             {astrologerName}
           </Text>
 
           <View style={styles.subRow}>
-            <View style={styles.pillBadge}>
-              <Text style={[styles.pillText, { fontSize: scaleFont(9.5) }]}>
-                AI Astrologer · Chat only
-              </Text>
-            </View>
-
-            <View style={styles.onlineStatus}>
-              <View style={styles.greenDot} />
-              <Text style={[styles.statusText, { fontSize: scaleFont(10) }]}>
-                Available
-              </Text>
-            </View>
+            {liveStatusText && (isPaidActive || isTimerPaused) ? (
+              <View style={styles.liveStatusPill}>
+                <View
+                  style={[
+                    styles.liveDot,
+                    isTimerPaused && { backgroundColor: '#F59E0B' },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.liveStatusText,
+                    { fontSize: scaleFont(10.5) },
+                    isTimerPaused && { color: '#B45309' },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {liveStatusText}
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.pillBadge}>
+                <Text style={[styles.pillText, { fontSize: scaleFont(9.5) }]}>
+                  {badgeText}
+                </Text>
+              </View>
+            )}
           </View>
         </View>
       </View>
 
-      {/* Right icons: (i) & 3 dots */}
+      {/* Right actions: End session pill + 3 dots menu (Info button removed) */}
       <View style={styles.rightGroup}>
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={onInfoPress}
-          style={styles.iconBtn}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Ionicons name="information-circle-outline" size={scaleFont(22)} color="#1C1C1E" />
-        </TouchableOpacity>
+        {onEndPress && (
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={onEndPress}
+            style={[
+              styles.endBtn,
+              {
+                paddingHorizontal: scaleWidth(10),
+                paddingVertical: scaleHeight(5),
+                borderRadius: scaleWidth(14),
+                marginRight: scaleWidth(6),
+              },
+            ]}
+          >
+            <Text style={[styles.endBtnText, { fontSize: scaleFont(11.5) }]}>
+              {endLabel}
+            </Text>
+          </TouchableOpacity>
+        )}
 
         <TouchableOpacity
           activeOpacity={0.7}
           onPress={onMenuPress}
-          style={[styles.iconBtn, { marginLeft: 8 }]}
+          style={styles.iconBtn}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
           <Ionicons name="ellipsis-vertical" size={scaleFont(20)} color="#1C1C1E" />
@@ -144,24 +179,35 @@ const styles = StyleSheet.create({
     color: '#C2185B',
     fontWeight: '700',
   },
-  onlineStatus: {
+  liveStatusPill: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-  greenDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#2E7D32',
-    marginRight: 4,
+  liveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#16A34A',
+    marginRight: 5,
   },
-  statusText: {
-    fontFamily: typography.sansRegular,
-    color: '#2E7D32',
+  liveStatusText: {
+    fontFamily: typography.sansBold,
+    color: '#15803D',
+    fontWeight: '700',
   },
   rightGroup: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  endBtn: {
+    backgroundColor: '#FFF1F2',
+    borderWidth: 1,
+    borderColor: '#FECDD3',
+  },
+  endBtnText: {
+    fontFamily: typography.sansBold,
+    color: '#C62828',
+    fontWeight: '700',
   },
   iconBtn: {
     padding: 2,

@@ -180,7 +180,8 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   priceText: {
-    fontFamily: typography.serifBold,
+    fontFamily: typography.sansBold,
+    fontVariant: ['tabular-nums'],
     color: colors.primary,
   },
   plusIcon: {

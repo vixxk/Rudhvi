@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { Rashifal } from '../models/rashifal.model';
 import { DailyRashifal } from '../models/dailyRashifal.model';
+import UserProfile from '../models/userProfile.model';
 import { AstrologyApiService } from '../services/astrologyApi.service';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 import { getISTDateKey } from '../utils/timeUtils';
@@ -9,29 +10,46 @@ import { ALL_ZODIAC_SIGNS, generatePredictionForSign, runDailyRashifalJob } from
 
 export async function generateRashifal(req: Request, res: Response): Promise<void> {
   try {
-    const { name, dateOfBirth, birthTime, birthPeriod, birthPlace, userId } = req.body;
+    const {
+      name,
+      dateOfBirth,
+      birthTime,
+      birthPeriod,
+      birthPlace,
+      userId = 'default_user',
+      userPhone,
+      language = 'English',
+    } = req.body;
 
     if (!name || !dateOfBirth) {
       sendError(res, 400, 'Name and Date of Birth are required');
       return;
     }
 
-    const birthParams = AstrologyApiService.parseBirthInput(
+    const langCode = AstrologyApiService.mapLanguageCode(language);
+    const birthParams = await AstrologyApiService.resolveBirthInput(
       dateOfBirth,
       birthTime,
       birthPeriod,
       birthPlace
     );
 
-    // Get astro details to determine Moon sign
-    const astroDetails = await AstrologyApiService.getAstroDetails(birthParams);
+    const astroDetails = await AstrologyApiService.getAstroDetails(birthParams, langCode);
     const rashiName = astroDetails.sign;
 
-    // Get daily prediction via Astrology API
-    const dailyPrediction = await AstrologyApiService.getDailyRashifal(rashiName);
+    const dailyPrediction = await AstrologyApiService.getDailyRashifal(rashiName, 0, langCode);
+
+    let resolvedPhone = userPhone || '';
+    if (!resolvedPhone && mongoose.connection.readyState === 1 && userId) {
+      try {
+        const profile = await UserProfile.findOne({ userId }).lean();
+        if (profile?.mobileNumber) resolvedPhone = profile.mobileNumber;
+      } catch {}
+    }
 
     const rashifalData = {
-      userId: userId || 'default_user',
+      userId,
+      userPhone: resolvedPhone,
       name,
       dateOfBirth,
       birthTime: birthTime || '10:30',
@@ -43,11 +61,16 @@ export async function generateRashifal(req: Request, res: Response): Promise<voi
         pincode: '221001',
         country: 'India',
       },
+      language,
       rashi: rashiName,
       guidance: {
+        overview: dailyPrediction.overview,
         love: dailyPrediction.love,
         career: dailyPrediction.career,
-        wellbeing: `${dailyPrediction.health} • Finance: ${dailyPrediction.finance}`,
+        wellbeing: `${dailyPrediction.health}${dailyPrediction.finance ? ` • Finance: ${dailyPrediction.finance}` : ''}`,
+        emotions: dailyPrediction.emotions,
+        travel: dailyPrediction.travel,
+        luck: dailyPrediction.luck,
       },
       luckyNumber: dailyPrediction.luckyNumber,
       luckyColor: dailyPrediction.luckyColor,
@@ -58,6 +81,12 @@ export async function generateRashifal(req: Request, res: Response): Promise<voi
     if (mongoose.connection.readyState === 1) {
       try {
         saved = await Rashifal.create(rashifalData);
+        if (userId && userId !== 'default_user') {
+          await UserProfile.findOneAndUpdate(
+            { userId },
+            { $set: { rashi: rashiName, nakshatra: astroDetails.nakshatra, lagna: astroDetails.ascendant } }
+          ).catch(() => null);
+        }
       } catch {
         saved = { _id: 'rashifal_' + Date.now(), ...rashifalData, createdAt: new Date() };
       }
@@ -71,9 +100,24 @@ export async function generateRashifal(req: Request, res: Response): Promise<voi
   }
 }
 
+export async function getUserRashifalList(req: Request, res: Response): Promise<void> {
+  try {
+    const userId = (req.query.userId as string) || 'default_user';
+    let list: any[] = [];
+    if (mongoose.connection.readyState === 1) {
+      list = await Rashifal.find({ userId }).sort({ createdAt: -1 }).limit(20).lean();
+    }
+    sendSuccess(res, 200, 'Personal Rashifal history retrieved', list);
+  } catch (error: any) {
+    sendError(res, 500, error.message || 'Failed to fetch Rashifal history');
+  }
+}
+
 export async function getLatestRashifal(req: Request, res: Response): Promise<void> {
   try {
     const userId = (req.query.userId as string) || 'default_user';
+    const language = (req.query.language as string) || 'English';
+    const langCode = AstrologyApiService.mapLanguageCode(language);
     let data: any = null;
 
     if (mongoose.connection.readyState === 1) {
@@ -85,7 +129,7 @@ export async function getLatestRashifal(req: Request, res: Response): Promise<vo
     }
 
     if (!data) {
-      const dailyPrediction = await AstrologyApiService.getDailyRashifal('Mesha (Aries)');
+      const dailyPrediction = await AstrologyApiService.getDailyRashifal('Mesha (Aries)', 0, langCode);
       data = {
         _id: 'sample_rashifal_default',
         userId,
@@ -100,8 +144,10 @@ export async function getLatestRashifal(req: Request, res: Response): Promise<vo
           pincode: '221001',
           country: 'India',
         },
+        language,
         rashi: 'Mesha (Aries)',
         guidance: {
+          overview: dailyPrediction.overview,
           love: dailyPrediction.love,
           career: dailyPrediction.career,
           wellbeing: `${dailyPrediction.health} • Finance: ${dailyPrediction.finance}`,
@@ -129,14 +175,17 @@ export async function getRashifalBySign(req: Request, res: Response): Promise<vo
     }
 
     const normalizedSlug = signStr.toLowerCase().split(/[\s(]/)[0];
-    const signDef = ALL_ZODIAC_SIGNS.find(
-      (s) => s.id === normalizedSlug || s.name.toLowerCase().includes(normalizedSlug)
-    ) || ALL_ZODIAC_SIGNS[0];
+    const signDef =
+      ALL_ZODIAC_SIGNS.find(
+        (s) => s.id === normalizedSlug || s.name.toLowerCase().includes(normalizedSlug)
+      ) || ALL_ZODIAC_SIGNS[0];
 
-    const targetDate = (req.query.date as string) || getISTDateKey();
     const offset = parseInt((req.query.offset as string) || '0', 10);
+    const targetDate = (req.query.date as string) || getISTDateKey(new Date(Date.now() + offset * 86400000));
+    const language = (req.query.language as string) || (req.query.lang as string) || 'English';
+    const langCode = AstrologyApiService.mapLanguageCode(language);
 
-    // 1. Check if DailyRashifal exists in MongoDB (seeded by midnight cron)
+    // 1. Check DB cache for this sign/date/offset
     let cachedPrediction: any = null;
     if (mongoose.connection.readyState === 1) {
       try {
@@ -145,37 +194,86 @@ export async function getRashifalBySign(req: Request, res: Response): Promise<vo
           date: targetDate,
           dayOffset: offset,
         }).lean();
-
-        if (!cachedPrediction) {
-          // Check by date & sign regardless of offset
-          cachedPrediction = await DailyRashifal.findOne({
-            sign: signDef.id,
-            date: targetDate,
-          }).lean();
-        }
       } catch {
         cachedPrediction = null;
       }
     }
 
-    if (cachedPrediction) {
-      sendSuccess(res, 200, `Daily Rashifal for ${signDef.name} (cached cron)`, cachedPrediction);
+    if (cachedPrediction && cachedPrediction.source === 'astrologyapi_live') {
+      // If requesting a non-English language, serve cached translation or fetch localized from AstrologyAPI
+      if (langCode !== 'en') {
+        const localized = cachedPrediction.translations?.[langCode];
+        if (localized) {
+          sendSuccess(res, 200, `Daily Rashifal for ${signDef.name} (${langCode})`, {
+            ...cachedPrediction,
+            ...localized,
+          });
+          return;
+        }
+        const generatedLoc = await generatePredictionForSign(signDef, targetDate, offset, langCode);
+        const translationEntry = {
+          overview: generatedLoc.overview,
+          career: generatedLoc.career,
+          love: generatedLoc.love,
+          health: generatedLoc.health,
+          tipOfTheDay: generatedLoc.tipOfTheDay,
+          luckyColor: generatedLoc.luckyColor,
+        };
+        if (mongoose.connection.readyState === 1) {
+          await DailyRashifal.findOneAndUpdate(
+            { sign: signDef.id, date: targetDate, dayOffset: offset },
+            { $set: { [`translations.${langCode}`]: translationEntry } }
+          ).catch(() => null);
+        }
+        sendSuccess(res, 200, `Daily Rashifal for ${signDef.name} (${langCode})`, {
+          ...cachedPrediction,
+          ...translationEntry,
+        });
+        return;
+      }
+
+      sendSuccess(res, 200, `Daily Rashifal for ${signDef.name} (cached)`, cachedPrediction);
       return;
     }
 
-    // 2. If not found in DB cache, generate on-demand, persist to DB, and return
-    const generated = await generatePredictionForSign(signDef, targetDate, offset);
-    if (mongoose.connection.readyState === 1) {
-      try {
+    // 2. Fetch live from AstrologyAPI and cache
+    const generatedEn = await generatePredictionForSign(signDef, targetDate, offset, 'en');
+    let finalPayload: any = { ...generatedEn };
+
+    if (langCode !== 'en') {
+      const generatedLoc = await generatePredictionForSign(signDef, targetDate, offset, langCode);
+      const translationEntry = {
+        overview: generatedLoc.overview,
+        career: generatedLoc.career,
+        love: generatedLoc.love,
+        health: generatedLoc.health,
+        tipOfTheDay: generatedLoc.tipOfTheDay,
+        luckyColor: generatedLoc.luckyColor,
+      };
+      finalPayload.translations = { [langCode]: translationEntry };
+      if (mongoose.connection.readyState === 1) {
         await DailyRashifal.findOneAndUpdate(
           { sign: signDef.id, date: targetDate, dayOffset: offset },
-          { $set: generated },
+          { $set: finalPayload },
           { upsert: true, new: true, setDefaultsOnInsert: true }
-        );
-      } catch {}
+        ).catch(() => null);
+      }
+      sendSuccess(res, 200, `Daily Rashifal for ${signDef.name} (${langCode})`, {
+        ...finalPayload,
+        ...translationEntry,
+      });
+      return;
     }
 
-    sendSuccess(res, 200, `Daily Rashifal for ${signDef.name} (on-demand generated)`, generated);
+    if (mongoose.connection.readyState === 1) {
+      await DailyRashifal.findOneAndUpdate(
+        { sign: signDef.id, date: targetDate, dayOffset: offset },
+        { $set: finalPayload },
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+      ).catch(() => null);
+    }
+
+    sendSuccess(res, 200, `Daily Rashifal for ${signDef.name} (live)`, finalPayload);
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to fetch sign horoscope');
   }

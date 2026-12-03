@@ -13,6 +13,7 @@ import {
   sendAstrologerOtpApi,
   loginAstrologerOtpApi,
 } from '../../../api/apiClient';
+import { persistPendingAstrologerSession } from '../../../context/AuthContext';
 
 import { AstrologerLoginHeader } from './components/AstrologerLoginHeader';
 import { AstrologerLoginFormCard } from './components/AstrologerLoginFormCard';
@@ -195,6 +196,11 @@ export default function AstrologerLoginScreen({
           (astrologerData.status === 'approved' || astrologerData.isVerified === true);
 
         if (isApproved) {
+          const sessionAstro = await persistPendingAstrologerSession({
+            ...astrologerData,
+            token: res?.data?.token || astrologerData.token,
+          });
+          setLoggedInAstro(sessionAstro);
           setWelcomeModalVisible(true);
         } else if (onLoginSuccess) {
           onLoginSuccess(astrologerData);

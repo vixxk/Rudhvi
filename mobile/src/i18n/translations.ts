@@ -2460,9 +2460,12 @@ export function getTranslation(lang?: string): TranslationDictionary {
   const exact = TRANSLATIONS[lang];
   if (exact) return exact;
 
-  const foundKey = Object.keys(TRANSLATIONS).find(
-    (k) => k.toLowerCase().includes(lang.toLowerCase()) || lang.toLowerCase().includes(k.toLowerCase())
-  );
+  const lower = lang.toLowerCase();
+  const parenMatch = lower.match(/\(([^)]+)\)/)?.[1];
+  const foundKey = Object.keys(TRANSLATIONS).find((k) => {
+    const kl = k.toLowerCase();
+    return kl.includes(lower) || lower.includes(kl) || (parenMatch ? kl.includes(parenMatch) : false);
+  });
 
   return foundKey ? TRANSLATIONS[foundKey] : TRANSLATIONS['English'];
 }
