@@ -67,6 +67,7 @@ export default function PalmReadingScreen({
   const [scanProgress, setScanProgress] = useState(0);
   const [readingResult, setReadingResult] = useState<any | null>(null);
   const [pastReadings, setPastReadings] = useState<any[]>([]);
+  const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(true);
   const [showHelpModal, setShowHelpModal] = useState(false);
   const [feedbackModal, setFeedbackModal] = useState<{
     visible: boolean;
@@ -75,6 +76,7 @@ export default function PalmReadingScreen({
   }>({ visible: false, title: '', message: '' });
 
   const progressTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const scrollViewRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const loadHistory = async () => {
     try {
@@ -82,7 +84,11 @@ export default function PalmReadingScreen({
       if (Array.isArray(res?.data)) {
         setPastReadings(res.data);
       }
-    } catch {}
+    } catch {
+      // keep empty list cleanly
+    } finally {
+      setIsLoadingHistory(false);
+    }
   };
 
   useEffect(() => {
@@ -94,6 +100,14 @@ export default function PalmReadingScreen({
 
   useEffect(() => {
     const handleHardwareBack = () => {
+      if (feedbackModal.visible) {
+        setFeedbackModal((p) => ({ ...p, visible: false }));
+        return true;
+      }
+      if (showHelpModal) {
+        setShowHelpModal(false);
+        return true;
+      }
       if (onBackPress) {
         onBackPress();
         return true;
@@ -107,7 +121,7 @@ export default function PalmReadingScreen({
 
     const backSub = BackHandler.addEventListener('hardwareBackPress', handleHardwareBack);
     return () => backSub.remove();
-  }, [onBackPress, onNavigateHome]);
+  }, [feedbackModal.visible, showHelpModal, onBackPress, onNavigateHome]);
 
   const startPalmAnalysis = async (asset: ImagePicker.ImagePickerAsset) => {
     const previewUri = asset.uri;
@@ -131,6 +145,19 @@ export default function PalmReadingScreen({
         } catch {}
       }
 
+      if (!base64Str || base64Str.trim().length < 100) {
+        if (progressTimerRef.current) clearInterval(progressTimerRef.current);
+        setScanProgress(0);
+        setSelectedImageUri(null);
+        setFeedbackModal({
+          visible: true,
+          title: aiStrings.noPalmTitle,
+          message:
+            'Unable to read the selected image file. Please capture or choose a clear palm photo.',
+        });
+        return;
+      }
+
       const res = await analyzePalmReadingApi({
         userId,
         userName: user?.fullName || 'Devotee',
@@ -146,8 +173,10 @@ export default function PalmReadingScreen({
         setScanProgress(100);
         setReadingResult(res.data);
         loadHistory();
+        setTimeout(() => scrollViewRef.current?.scrollTo({ y: 0, animated: true }), 120);
       } else {
         setScanProgress(0);
+        setSelectedImageUri(null);
         setFeedbackModal({
           visible: true,
           title: aiStrings.noPalmTitle,
@@ -159,6 +188,7 @@ export default function PalmReadingScreen({
     } catch (err: any) {
       if (progressTimerRef.current) clearInterval(progressTimerRef.current);
       setScanProgress(0);
+      setSelectedImageUri(null);
       setFeedbackModal({
         visible: true,
         title: aiStrings.noPalmTitle,
@@ -184,7 +214,8 @@ export default function PalmReadingScreen({
       }
       const res = await ImagePicker.launchCameraAsync({
         allowsEditing: false,
-        quality: 0.85,
+        cameraType: ImagePicker.CameraType.back,
+        quality: 0.65,
         base64: true,
       });
       if (!res.canceled && res.assets?.[0]) {
@@ -211,9 +242,9 @@ export default function PalmReadingScreen({
         return;
       }
       const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         allowsEditing: false,
-        quality: 0.85,
+        quality: 0.65,
         base64: true,
       });
       if (!res.canceled && res.assets?.[0]) {
@@ -238,12 +269,36 @@ export default function PalmReadingScreen({
 
   const currentStep = readingResult ? 3 : isScanning ? 2 : 1;
 
-  const formatLineMeta = (lineObj?: Record<string, any>) => {
-    if (!lineObj || typeof lineObj !== 'object') return 'Detected';
-    const parts = Object.entries(lineObj)
-      .filter(([, val]) => val !== undefined && val !== null && val !== '' && typeof val !== 'object')
-      .map(([k, val]) => `${k.replace(/_/g, ' ')}: ${String(val)}`);
-    return parts.join(' • ') || 'Clear line detected';
+  const formatLineMeta = (lineVal: any): string => {
+    if (lineVal === null || lineVal === undefined) return '';
+    if (typeof lineVal === 'string' || typeof lineVal === 'number' || typeof lineVal === 'boolean') {
+      return String(lineVal).trim();
+    }
+    if (Array.isArray(lineVal)) {
+      return lineVal.map((item) => formatLineMeta(item)).filter(Boolean).join(', ');
+    }
+    if (typeof lineVal === 'object') {
+      const preferred =
+        lineVal.interpretation ||
+        lineVal.meaning ||
+        lineVal.description ||
+        lineVal.summary ||
+        lineVal.notes;
+      if (typeof preferred === 'string' && preferred.trim()) {
+        return preferred.trim();
+      }
+      const parts = Object.entries(lineVal)
+        .filter(([, val]) => val !== undefined && val !== null && val !== '')
+        .map(([k, val]) => {
+          const rendered = formatLineMeta(val);
+          if (!rendered) return '';
+          const cleanKey = k.replace(/_/g, ' ').replace(/([A-Z])/g, ' $1').trim();
+          return `${cleanKey.charAt(0).toUpperCase()}${cleanKey.slice(1)}: ${rendered}`;
+        })
+        .filter(Boolean);
+      return parts.join(' • ');
+    }
+    return '';
   };
 
   const categoryItems = readingResult?.summary?.categories
@@ -270,12 +325,13 @@ export default function PalmReadingScreen({
       />
 
       <ScrollView
+        ref={scrollViewRef}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContainer,
           {
             paddingHorizontal: horizontalPadding,
-            paddingBottom: Math.max(insets.bottom, 16) + 75,
+            paddingBottom: Math.max(insets.bottom, 16) + scaleHeight(75),
           },
         ]}
       >
@@ -286,17 +342,23 @@ export default function PalmReadingScreen({
           {strings.palmReadingSubtitle}
         </Text>
 
-        <PalmStepTracker currentStep={currentStep} strings={strings} />
+        <PalmStepTracker
+          currentStep={currentStep}
+          handSide={handSide}
+          placeRightPalmText={aiStrings.placeRightPalm}
+          strings={strings}
+        />
 
         {/* Left / Right Palm Toggle */}
         {!readingResult && (
-          <View style={[styles.handToggleRow, { marginVertical: scaleHeight(8) }]}>
+          <View style={[styles.handToggleRow, { marginVertical: scaleHeight(8), gap: scaleWidth(10) }]}>
             {(['left', 'right'] as const).map((side) => {
               const active = handSide === side;
               return (
                 <TouchableOpacity
                   key={side}
                   activeOpacity={0.85}
+                  disabled={isScanning}
                   onPress={() => setHandSide(side)}
                   style={[
                     styles.handToggleBtn,
@@ -310,6 +372,7 @@ export default function PalmReadingScreen({
                     color={active ? '#FFFFFF' : colors.primary}
                   />
                   <Text
+                    numberOfLines={1}
                     style={[
                       styles.handToggleText,
                       active && styles.handToggleTextActive,
@@ -370,8 +433,17 @@ export default function PalmReadingScreen({
                     resizeMode="cover"
                   />
                 ) : null}
-                <View style={{ flex: 1, marginLeft: scaleWidth(12) }}>
-                  <View style={styles.badgePill}>
+                <View style={{ flex: 1, marginLeft: selectedImageUri || readingResult.imageUrl ? scaleWidth(12) : 0 }}>
+                  <View
+                    style={[
+                      styles.badgePill,
+                      {
+                        borderRadius: scaleWidth(12),
+                        paddingHorizontal: scaleWidth(10),
+                        paddingVertical: scaleHeight(3),
+                      },
+                    ]}
+                  >
                     <Text style={[styles.badgePillText, { fontSize: scaleFont(10) }]}>
                       {readingResult.handSide === 'right' ? aiStrings.rightPalm : aiStrings.leftPalm}
                       {readingResult.handType?.element ? ` • ${readingResult.handType.element}` : ''}
@@ -380,66 +452,120 @@ export default function PalmReadingScreen({
                   <Text style={[styles.resultTitle, { fontSize: scaleFont(17), marginTop: scaleHeight(4) }]}>
                     {aiStrings.overallReading}
                   </Text>
-                  {readingResult.handType?.shape ? (
+                  {(readingResult.handType?.shape || readingResult.handType?.element) ? (
                     <Text style={[styles.handMetaText, { fontSize: scaleFont(12), marginTop: scaleHeight(2) }]}>
-                      {aiStrings.handTypeElement}: {readingResult.handType.shape} ({readingResult.handType.element || 'Air'})
+                      {aiStrings.handTypeElement}: {[readingResult.handType?.shape, readingResult.handType?.element].filter(Boolean).join(' • ')}
+                    </Text>
+                  ) : null}
+                  {(readingResult.fingers?.generalLength || readingResult.fingers?.spacing) ? (
+                    <Text style={[styles.handMetaText, { fontSize: scaleFont(11.5), marginTop: scaleHeight(2) }]}>
+                      {aiStrings.fingersHeading}: {[readingResult.fingers?.generalLength, readingResult.fingers?.spacing].filter(Boolean).join(' • ')}
                     </Text>
                   ) : null}
                 </View>
               </View>
 
-              <Text style={[styles.overallBody, { fontSize: scaleFont(13.5), lineHeight: scaleFont(20), marginTop: scaleHeight(12) }]}>
-                {readingResult.summary?.overall}
-              </Text>
+              {!!readingResult.summary?.overall && (
+                <Text style={[styles.overallBody, { fontSize: scaleFont(13.5), lineHeight: scaleFont(20), marginTop: scaleHeight(12) }]}>
+                  {readingResult.summary.overall}
+                </Text>
+              )}
             </View>
 
             {/* Major Lines */}
-            <Text style={[styles.sectionHeader, { fontSize: scaleFont(16), marginTop: scaleHeight(16), marginBottom: scaleHeight(8) }]}>
-              {aiStrings.majorLinesHeading}
-            </Text>
-            <View style={styles.linesGrid}>
-              {[
-                { label: strings.heartLine, icon: 'heart', data: readingResult.majorLines?.heartLine },
-                { label: strings.headLine, icon: 'bulb', data: readingResult.majorLines?.headLine },
-                { label: strings.lifeLine, icon: 'leaf', data: readingResult.majorLines?.lifeLine },
-                { label: aiStrings.fateLine, icon: 'compass', data: readingResult.majorLines?.fateLine },
-              ]
-                .filter((item) => item.data)
-                .map((item) => (
-                  <View key={item.label} style={[styles.lineCard, { borderRadius: scaleWidth(12), padding: scaleWidth(12) }]}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                      <Ionicons name={item.icon as any} size={scaleFont(16)} color={colors.primary} />
-                      <Text style={[styles.lineCardTitle, { fontSize: scaleFont(13.5), marginLeft: 6 }]}>
-                        {item.label}
-                      </Text>
-                    </View>
-                    <Text style={[styles.lineCardBody, { fontSize: scaleFont(12) }]}>
-                      {formatLineMeta(item.data)}
-                    </Text>
+            {(() => {
+              const lineEntries = [
+                { label: strings.heartLine, icon: 'heart', text: formatLineMeta(readingResult.majorLines?.heartLine) },
+                { label: strings.headLine, icon: 'bulb', text: formatLineMeta(readingResult.majorLines?.headLine) },
+                { label: strings.lifeLine, icon: 'leaf', text: formatLineMeta(readingResult.majorLines?.lifeLine) },
+                { label: aiStrings.fateLine, icon: 'compass', text: formatLineMeta(readingResult.majorLines?.fateLine) },
+              ].filter((item) => Boolean(item.text));
+
+              if (lineEntries.length === 0) return null;
+
+              return (
+                <>
+                  <Text style={[styles.sectionHeader, { fontSize: scaleFont(16), marginTop: scaleHeight(16), marginBottom: scaleHeight(8) }]}>
+                    {aiStrings.majorLinesHeading}
+                  </Text>
+                  <View style={[styles.linesGrid, { gap: scaleHeight(10) }]}>
+                    {lineEntries.map((item) => (
+                      <View key={item.label} style={[styles.lineCard, { borderRadius: scaleWidth(12), padding: scaleWidth(12) }]}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: scaleHeight(4) }}>
+                          <Ionicons name={item.icon as any} size={scaleFont(16)} color={colors.primary} />
+                          <Text style={[styles.lineCardTitle, { fontSize: scaleFont(13.5), marginLeft: scaleWidth(6) }]}>
+                            {item.label}
+                          </Text>
+                        </View>
+                        <Text style={[styles.lineCardBody, { fontSize: scaleFont(12.5), lineHeight: scaleFont(18) }]}>
+                          {item.text}
+                        </Text>
+                      </View>
+                    ))}
                   </View>
-                ))}
-            </View>
+                </>
+              );
+            })()}
 
             {/* Planetary Mounts */}
             {readingResult.mounts && Object.keys(readingResult.mounts).length > 0 && (
               <>
-                <Text style={[styles.sectionHeader, { fontSize: scaleFont(16), marginTop: scaleHeight(14), marginBottom: scaleHeight(8) }]}>
+                <Text style={[styles.sectionHeader, { fontSize: scaleFont(16), marginTop: scaleHeight(16), marginBottom: scaleHeight(8) }]}>
                   {aiStrings.planetaryMounts}
                 </Text>
-                <View style={styles.mountsWrap}>
-                  {Object.entries(readingResult.mounts).map(([mountName, mountVal]: [string, any]) => (
-                    <View key={mountName} style={[styles.mountChip, { borderRadius: scaleWidth(10), padding: scaleWidth(10) }]}>
-                      <Text style={[styles.mountName, { fontSize: scaleFont(12) }]}>
-                        {mountName.toUpperCase()}
-                      </Text>
-                      <Text style={[styles.mountStatus, { fontSize: scaleFont(11.5) }]}>
-                        {mountVal?.prominence || 'Normal'}
-                      </Text>
-                    </View>
-                  ))}
+                <View style={[styles.mountsWrap, { rowGap: scaleHeight(8) }]}>
+                  {Object.entries(readingResult.mounts)
+                    .filter(([k]) => !['status', 'msg', 'message', 'palm_id'].includes(k))
+                    .map(([mountName, mountVal]: [string, any]) => {
+                    const detail =
+                      typeof mountVal === 'string'
+                        ? mountVal
+                        : mountVal?.prominence || mountVal?.status || formatLineMeta(mountVal) || '—';
+                    return (
+                      <View
+                        key={mountName}
+                        style={[styles.mountChip, { borderRadius: scaleWidth(12), padding: scaleWidth(10) }]}
+                      >
+                        <Text style={[styles.mountName, { fontSize: scaleFont(12) }]}>
+                          {mountName.toUpperCase()}
+                        </Text>
+                        <Text numberOfLines={3} style={[styles.mountStatus, { fontSize: scaleFont(11.5), marginTop: scaleHeight(3) }]}>
+                          {detail}
+                        </Text>
+                      </View>
+                    );
+                  })}
                 </View>
               </>
             )}
+
+            {/* Minor Lines */}
+            {readingResult.minorLines &&
+              Object.entries(readingResult.minorLines).some(([, v]) => Boolean(formatLineMeta(v))) && (
+                <>
+                  <Text style={[styles.sectionHeader, { fontSize: scaleFont(16), marginTop: scaleHeight(16), marginBottom: scaleHeight(8) }]}>
+                    {aiStrings.minorLinesHeading}
+                  </Text>
+                  <View style={[styles.linesGrid, { gap: scaleHeight(8) }]}>
+                    {Object.entries(readingResult.minorLines)
+                      .filter(([k]) => !['status', 'msg', 'message', 'palm_id'].includes(k))
+                      .map(([minorKey, minorVal]) => {
+                      const minorText = formatLineMeta(minorVal);
+                      if (!minorText) return null;
+                      return (
+                        <View key={minorKey} style={[styles.lineCard, { borderRadius: scaleWidth(12), padding: scaleWidth(12) }]}>
+                          <Text style={[styles.lineCardTitle, { fontSize: scaleFont(13), textTransform: 'capitalize' }]}>
+                            {minorKey.replace(/_/g, ' ').replace(/([A-Z])/g, ' $1').trim()}
+                          </Text>
+                          <Text style={[styles.lineCardBody, { fontSize: scaleFont(12), marginTop: scaleHeight(3) }]}>
+                            {minorText}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                </>
+              )}
 
             {/* Category Life Insights */}
             {categoryItems.length > 0 && (
@@ -450,10 +576,19 @@ export default function PalmReadingScreen({
                 {categoryItems.map((cat) => (
                   <View key={cat.key} style={[styles.insightCard, { borderRadius: scaleWidth(14), padding: scaleWidth(14), marginBottom: scaleHeight(10) }]}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: scaleHeight(6) }}>
-                      <View style={styles.insightIconCircle}>
+                      <View
+                        style={[
+                          styles.insightIconCircle,
+                          {
+                            width: scaleWidth(28),
+                            height: scaleWidth(28),
+                            borderRadius: scaleWidth(14),
+                          },
+                        ]}
+                      >
                         <Ionicons name={cat.icon as any} size={scaleFont(15)} color={colors.primary} />
                       </View>
-                      <Text style={[styles.insightTitle, { fontSize: scaleFont(14.5), marginLeft: scaleWidth(8) }]}>
+                      <Text style={[styles.insightTitle, { fontSize: scaleFont(14.5), marginLeft: scaleWidth(8), flex: 1 }]}>
                         {cat.label}
                       </Text>
                     </View>
@@ -472,10 +607,11 @@ export default function PalmReadingScreen({
                 setReadingResult(null);
                 setSelectedImageUri(null);
                 setScanProgress(0);
+                setTimeout(() => scrollViewRef.current?.scrollTo({ y: 0, animated: true }), 80);
               }}
               style={[styles.rescanBtn, { height: scaleHeight(46), borderRadius: scaleWidth(23), marginTop: scaleHeight(10) }]}
             >
-              <Ionicons name="refresh" size={scaleFont(17)} color="#FFFFFF" style={{ marginRight: 8 }} />
+              <Ionicons name="refresh" size={scaleFont(17)} color="#FFFFFF" style={{ marginRight: scaleWidth(8) }} />
               <Text style={[styles.rescanBtnText, { fontSize: scaleFont(14) }]}>
                 {aiStrings.scanAnotherPalm}
               </Text>
@@ -484,9 +620,17 @@ export default function PalmReadingScreen({
         )}
 
         {/* Past Palm Readings History */}
-        {pastReadings.length > 0 && (
+        {isLoadingHistory ? (
           <View style={{ marginTop: scaleHeight(22) }}>
-            <Text style={[styles.sectionHeader, { fontSize: scaleFont(15.5), marginBottom: scaleHeight(8) }]}>
+            <Skeleton width="52%" height={scaleHeight(16)} borderRadius={4} />
+            <View style={{ marginTop: scaleHeight(10), gap: scaleHeight(8) }}>
+              <Skeleton width="100%" height={scaleHeight(64)} borderRadius={scaleWidth(12)} />
+              <Skeleton width="100%" height={scaleHeight(64)} borderRadius={scaleWidth(12)} />
+            </View>
+          </View>
+        ) : pastReadings.length > 0 ? (
+          <View style={{ marginTop: scaleHeight(22) }}>
+            <Text style={[styles.sectionHeader, styles.historyHeaderText, { fontSize: scaleFont(15.5), marginBottom: scaleHeight(8) }]}>
               {aiStrings.pastPalmReadings} ({pastReadings.length})
             </Text>
             {pastReadings.slice(0, 5).map((item) => (
@@ -494,13 +638,24 @@ export default function PalmReadingScreen({
                 key={item._id}
                 activeOpacity={0.82}
                 onPress={() => {
+                  setHandSide(item.handSide === 'right' ? 'right' : 'left');
                   setReadingResult(item);
                   setSelectedImageUri(item.imageUrl || null);
                   setScanProgress(100);
+                  setTimeout(() => scrollViewRef.current?.scrollTo({ y: 0, animated: true }), 100);
                 }}
                 style={[styles.historyCard, { borderRadius: scaleWidth(12), padding: scaleWidth(12), marginBottom: scaleHeight(8) }]}
               >
-                <View style={styles.historyIconBox}>
+                <View
+                  style={[
+                    styles.historyIconBox,
+                    {
+                      width: scaleWidth(44),
+                      height: scaleWidth(44),
+                      borderRadius: scaleWidth(10),
+                    },
+                  ]}
+                >
                   {item.imageUrl ? (
                     <Image source={{ uri: item.imageUrl }} style={styles.historyThumb} />
                   ) : (
@@ -513,14 +668,14 @@ export default function PalmReadingScreen({
                     {item.handType?.element ? ` • ${item.handType.element}` : ''}
                   </Text>
                   <Text numberOfLines={1} style={[styles.historySub, { fontSize: scaleFont(11.5) }]}>
-                    {item.summary?.overall || 'View full palm report'}
+                    {item.summary?.overall || aiStrings.viewFullReport}
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={scaleFont(18)} color="#94A3B8" />
               </TouchableOpacity>
             ))}
           </View>
-        )}
+        ) : null}
       </ScrollView>
 
       <BottomNavBar
@@ -649,9 +804,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFF7E6',
     borderWidth: 1,
     borderColor: '#FDE68A',
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
   },
   badgePillText: {
     fontFamily: typography.sansBold,
@@ -675,9 +827,10 @@ const styles = StyleSheet.create({
     fontFamily: typography.serifBold,
     color: colors.primary,
   },
-  linesGrid: {
-    gap: 10,
+  historyHeaderText: {
+    fontVariant: ['tabular-nums'],
   },
+  linesGrid: {},
   lineCard: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
@@ -691,15 +844,14 @@ const styles = StyleSheet.create({
   lineCardBody: {
     fontFamily: typography.sansRegular,
     color: '#57534E',
-    textTransform: 'capitalize',
   },
   mountsWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    justifyContent: 'space-between',
   },
   mountChip: {
-    width: '31%',
+    width: '48.5%',
     backgroundColor: '#FFFBF2',
     borderWidth: 1,
     borderColor: '#EFE3C3',
@@ -713,7 +865,7 @@ const styles = StyleSheet.create({
   mountStatus: {
     fontFamily: typography.sansMedium,
     color: '#57534E',
-    marginTop: 2,
+    textAlign: 'center',
     textTransform: 'capitalize',
   },
   insightCard: {
@@ -722,9 +874,6 @@ const styles = StyleSheet.create({
     borderColor: '#EFE7DA',
   },
   insightIconCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
     backgroundColor: '#FFF1F2',
     alignItems: 'center',
     justifyContent: 'center',
@@ -756,9 +905,6 @@ const styles = StyleSheet.create({
     borderColor: '#EFE7DA',
   },
   historyIconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 10,
     backgroundColor: '#FFF8ED',
     borderWidth: 1,
     borderColor: '#FDE68A',

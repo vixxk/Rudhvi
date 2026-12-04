@@ -1123,7 +1123,14 @@ export class AstrologyApiService {
 
     const unwrapData = (res: { ok: boolean; data: any }) => {
       if (!res?.ok || !res.data) return {};
-      return res.data.data && typeof res.data.data === 'object' ? res.data.data : res.data;
+      const inner = res.data.data && typeof res.data.data === 'object' ? res.data.data : res.data;
+      if (!inner || typeof inner !== 'object' || Array.isArray(inner)) return {};
+      const cleaned: Record<string, any> = { ...inner };
+      delete cleaned.status;
+      delete cleaned.msg;
+      delete cleaned.message;
+      delete cleaned.palm_id;
+      return cleaned;
     };
 
     const summaryData = unwrapData(summaryRes);
