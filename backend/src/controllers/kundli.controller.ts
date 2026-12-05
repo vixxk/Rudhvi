@@ -6,34 +6,6 @@ import UserProfile from '../models/userProfile.model';
 import { AstrologyApiService } from '../services/astrologyApi.service';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 
-const SIGN_ORDER = [
-  'Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo',
-  'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces',
-];
-
-function buildFallbackHouses(ascendant: string, planetPositions: any[]) {
-  const cleanAsc = (ascendant || '').toLowerCase();
-  const startIdx = Math.max(
-    0,
-    SIGN_ORDER.findIndex((s) => cleanAsc.includes(s.toLowerCase()))
-  );
-
-  return Array.from({ length: 12 }, (_, i) => {
-    const houseNumber = i + 1;
-    const signIndex = (startIdx + i) % 12;
-    const occupyingPlanets = planetPositions
-      .filter((p) => p.house === houseNumber)
-      .map((p) => p.name);
-
-    return {
-      houseNumber,
-      signNumber: signIndex + 1,
-      sign: SIGN_ORDER[signIndex],
-      planets: occupyingPlanets,
-    };
-  });
-}
-
 export async function generateKundli(req: Request, res: Response): Promise<void> {
   try {
     const {
@@ -82,10 +54,7 @@ export async function generateKundli(req: Request, res: Response): Promise<void>
       AstrologyApiService.getAscendantReport(birthParams, langCode),
     ]);
 
-    const houses =
-      horoChartD1 && horoChartD1.length === 12
-        ? horoChartD1
-        : buildFallbackHouses(astroDetails.ascendant, planetPositions);
+    const houses = horoChartD1;
 
     let resolvedPhone = userPhone || '';
     if (!resolvedPhone && mongoose.connection.readyState === 1 && userId) {
@@ -245,7 +214,7 @@ export async function getLatestKundli(req: Request, res: Response): Promise<void
           percentage: manglik.percentage,
           report: manglik.report,
         },
-        houses: d1 && d1.length === 12 ? d1 : buildFallbackHouses(details.ascendant, planets),
+        houses: d1,
         planets,
         apiSource: details.source,
         createdAt: new Date(),

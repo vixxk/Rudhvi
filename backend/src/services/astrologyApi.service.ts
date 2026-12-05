@@ -30,7 +30,7 @@ export interface AstroDetailsResponse {
   tatva?: string;
   nameAlphabet?: string;
   paya?: string;
-  source: 'astrologyapi_live' | 'astrologyapi_vedic_engine';
+  source: 'astrologyapi_live';
 }
 
 export interface PlanetPosition {
@@ -86,7 +86,7 @@ export interface AiAstroChatResponse {
   reply: string;
   sessionId: string;
   messageId?: number | string;
-  source: 'astrologyapi_chat_live' | 'astrologyapi_vedic_fallback';
+  source: 'astrologyapi_chat_live';
 }
 
 export interface PalmAnalysisResult {
@@ -175,14 +175,6 @@ const VEDIC_RASHIS = [
   { name: 'Makara (Capricorn)', lord: 'Saturn / Shani', element: 'Earth' },
   { name: 'Kumbha (Aquarius)', lord: 'Saturn / Shani', element: 'Air' },
   { name: 'Meena (Pisces)', lord: 'Jupiter / Guru', element: 'Water' },
-];
-
-const VEDIC_NAKSHATRAS = [
-  'Ashwini', 'Bharani', 'Krittika', 'Rohini', 'Mrigashira', 'Ardra',
-  'Punarvasu', 'Pushya', 'Ashlesha', 'Magha', 'Purva Phalguni', 'Uttara Phalguni',
-  'Hasta', 'Chitra', 'Swati', 'Vishakha', 'Anuradha', 'Jyeshtha',
-  'Mula', 'Purva Ashadha', 'Uttara Ashadha', 'Shravana', 'Dhanishta', 'Shatabhisha',
-  'Purva Bhadrapada', 'Uttara Bhadrapada', 'Revati',
 ];
 
 const geoCache = new Map<string, { lat: number; lon: number; tzone: number }>();
@@ -477,49 +469,30 @@ export class AstrologyApiService {
     langCode = 'en'
   ): Promise<AstroDetailsResponse> {
     const apiRes = await this.requestAstrologyApi<any>('/astro_details', params, langCode);
-    if (apiRes && (apiRes.ascendant || apiRes.sign)) {
-      return {
-        ascendant: apiRes.ascendant || 'Mesha (Aries)',
-        ascendantLord: apiRes.ascendant_lord || 'Mars',
-        varna: apiRes.Varna || 'Brahmin',
-        vashya: apiRes.Vashya || 'Chatushpada',
-        yoni: apiRes.Yoni || 'Ashwa',
-        gan: apiRes.Gan || 'Deva',
-        nadi: apiRes.Nadi || 'Antya',
-        signLord: apiRes.SignLord || 'Mars',
-        sign: apiRes.sign || 'Mesha',
-        nakshatra: apiRes.Naksahtra || apiRes.nakshatra || 'Ashwini',
-        nakshatraLord: apiRes.NaksahtraLord || apiRes.nakshatra_lord || 'Ketu',
-        charan: Number(apiRes.Charan) || 1,
-        tithi: apiRes.Tithi || '',
-        yog: apiRes.Yog || '',
-        karan: apiRes.Karan || '',
-        tatva: apiRes.tatva || '',
-        nameAlphabet: apiRes.name_alphabet || '',
-        paya: apiRes.paya || '',
-        source: 'astrologyapi_live',
-      };
+    if (!apiRes || (!apiRes.ascendant && !apiRes.sign)) {
+      throw new Error('AstrologyAPI /astro_details did not return valid data.');
     }
 
-    const seed = params.year * 365 + params.month * 31 + params.day + params.hour * 60 + params.min;
-    const ascIndex = Math.abs(seed) % 12;
-    const moonSignIndex = Math.abs(seed + 4) % 12;
-    const nakIndex = Math.abs(seed + 7) % 27;
-
     return {
-      ascendant: VEDIC_RASHIS[ascIndex].name,
-      ascendantLord: VEDIC_RASHIS[ascIndex].lord,
-      varna: ['Brahmin', 'Kshatriya', 'Vaishya', 'Shudra'][seed % 4],
-      vashya: ['Chatushpada', 'Manava', 'Jalchar', 'Keeta', 'Vanachara'][seed % 5],
-      yoni: ['Ashwa (Horse)', 'Gaja (Elephant)', 'Mesha (Ram)', 'Sarpa (Serpent)', 'Simha (Lion)', 'Marjara (Cat)', 'Mushaka (Rat)'][seed % 7],
-      gan: ['Deva', 'Manushya', 'Rakshasa'][seed % 3],
-      nadi: ['Aadi (Initial)', 'Madhya (Middle)', 'Antya (End)'][seed % 3],
-      signLord: VEDIC_RASHIS[moonSignIndex].lord,
-      sign: VEDIC_RASHIS[moonSignIndex].name,
-      nakshatra: VEDIC_NAKSHATRAS[nakIndex],
-      nakshatraLord: ['Ketu', 'Venus', 'Sun', 'Moon', 'Mars', 'Rahu', 'Jupiter', 'Saturn', 'Mercury'][nakIndex % 9],
-      charan: (seed % 4) + 1,
-      source: 'astrologyapi_vedic_engine',
+      ascendant: apiRes.ascendant || 'Mesha (Aries)',
+      ascendantLord: apiRes.ascendant_lord || 'Mars',
+      varna: apiRes.Varna || 'Brahmin',
+      vashya: apiRes.Vashya || 'Chatushpada',
+      yoni: apiRes.Yoni || 'Ashwa',
+      gan: apiRes.Gan || 'Deva',
+      nadi: apiRes.Nadi || 'Antya',
+      signLord: apiRes.SignLord || 'Mars',
+      sign: apiRes.sign || 'Mesha',
+      nakshatra: apiRes.Naksahtra || apiRes.nakshatra || 'Ashwini',
+      nakshatraLord: apiRes.NaksahtraLord || apiRes.nakshatra_lord || 'Ketu',
+      charan: Number(apiRes.Charan) || 1,
+      tithi: apiRes.Tithi || '',
+      yog: apiRes.Yog || '',
+      karan: apiRes.Karan || '',
+      tatva: apiRes.tatva || '',
+      nameAlphabet: apiRes.name_alphabet || '',
+      paya: apiRes.paya || '',
+      source: 'astrologyapi_live',
     };
   }
 
@@ -531,48 +504,22 @@ export class AstrologyApiService {
     langCode = 'en'
   ): Promise<PlanetPosition[]> {
     const apiRes = await this.requestAstrologyApi<any[]>('/planets', params, langCode);
-    if (Array.isArray(apiRes) && apiRes.length > 0) {
-      return apiRes.map((p) => ({
-        name: p.name,
-        fullDegree: Number(p.fullDegree || 0),
-        normDegree: Number(p.normDegree || 0),
-        isRetrograde: p.isRetro === true || String(p.isRetro).toLowerCase() === 'true',
-        sign: p.sign || '',
-        signLord: p.signLord || '',
-        nakshatra: p.nakshatra || '',
-        nakshatraPad: p.nakshatra_pad ? Number(p.nakshatra_pad) : undefined,
-        house: Number(p.house) || 1,
-        awastha: p.planet_awastha || '',
-      }));
+    if (!Array.isArray(apiRes) || apiRes.length === 0) {
+      throw new Error('AstrologyAPI /planets did not return valid data.');
     }
 
-    const seed = params.year * 365 + params.month * 31 + params.day + params.hour * 60 + params.min;
-    const planetNames = [
-      { name: 'Surya (Sun)', speed: 1.0 },
-      { name: 'Chandra (Moon)', speed: 13.2 },
-      { name: 'Mangal (Mars)', speed: 0.5 },
-      { name: 'Budha (Mercury)', speed: 1.2 },
-      { name: 'Brihaspati (Jupiter)', speed: 0.08 },
-      { name: 'Shukra (Venus)', speed: 1.1 },
-      { name: 'Shani (Saturn)', speed: 0.03 },
-      { name: 'Rahu (North Node)', speed: -0.05 },
-      { name: 'Ketu (South Node)', speed: -0.05 },
-    ];
-
-    return planetNames.map((p, idx) => {
-      const house = (Math.abs(seed + idx * 2) % 12) + 1;
-      const signIndex = (house - 1) % 12;
-      return {
-        name: p.name,
-        fullDegree: Number(((seed * (idx + 1) * 31.7) % 360).toFixed(2)),
-        normDegree: Number(((seed * (idx + 1) * 7.3) % 30).toFixed(2)),
-        isRetrograde: p.speed < 0 || (idx === 6 && seed % 2 === 0),
-        sign: VEDIC_RASHIS[signIndex].name,
-        signLord: VEDIC_RASHIS[signIndex].lord,
-        nakshatra: VEDIC_NAKSHATRAS[(seed + idx * 3) % 27],
-        house,
-      };
-    });
+    return apiRes.map((p) => ({
+      name: p.name,
+      fullDegree: Number(p.fullDegree || 0),
+      normDegree: Number(p.normDegree || 0),
+      isRetrograde: p.isRetro === true || String(p.isRetro).toLowerCase() === 'true',
+      sign: p.sign || '',
+      signLord: p.signLord || '',
+      nakshatra: p.nakshatra || '',
+      nakshatraPad: p.nakshatra_pad ? Number(p.nakshatra_pad) : undefined,
+      house: Number(p.house) || 1,
+      awastha: p.planet_awastha || '',
+    }));
   }
 
   /**
@@ -581,9 +528,11 @@ export class AstrologyApiService {
   public static async getHoroChartD1(
     params: AstrologyBirthParams,
     langCode = 'en'
-  ): Promise<HoroChartHouse[] | null> {
+  ): Promise<HoroChartHouse[]> {
     const apiRes = await this.requestAstrologyApi<any[]>('/horo_chart/D1', params, langCode);
-    if (!Array.isArray(apiRes) || apiRes.length === 0) return null;
+    if (!Array.isArray(apiRes) || apiRes.length === 0) {
+      throw new Error('AstrologyAPI /horo_chart/D1 did not return valid data.');
+    }
 
     return apiRes.map((h, idx) => ({
       houseNumber: idx + 1,
@@ -619,30 +568,21 @@ export class AstrologyApiService {
     statusLabel?: string;
   }> {
     const apiRes = await this.requestAstrologyApi<any>('/manglik', params, langCode);
-    if (apiRes && typeof apiRes.is_present !== 'undefined') {
-      return {
-        isManglik: Boolean(apiRes.is_present),
-        percentage: Number(
-          apiRes.percentage_manglik_after_cancellation ??
-            apiRes.percentage_manglik_present ??
-            apiRes.percentage_presence ??
-            0
-        ),
-        report: apiRes.manglik_report || 'Vedic analysis completed.',
-        cancelled: Boolean(apiRes.is_mars_manglik_cancelled || (Array.isArray(apiRes.manglik_cancel_rule) && apiRes.manglik_cancel_rule.length > 0)),
-        statusLabel: apiRes.manglik_status || '',
-      };
+    if (!apiRes || typeof apiRes.is_present === 'undefined') {
+      throw new Error('AstrologyAPI /manglik did not return valid data.');
     }
 
-    const seed = params.day + params.month + params.year + params.hour;
-    const isManglik = seed % 3 === 0;
     return {
-      isManglik,
-      percentage: isManglik ? 45 : 0,
-      report: isManglik
-        ? 'Mild Anshik Manglik Dosha is observed in 4th/12th house placement, comfortably pacified with regular Hanuman Chalisa and Lord Shiva worship.'
-        : 'No adverse Manglik Dosha detected in the planetary chart. Mars rests in an auspicious quadrant.',
-      cancelled: isManglik && seed % 2 === 0,
+      isManglik: Boolean(apiRes.is_present),
+      percentage: Number(
+        apiRes.percentage_manglik_after_cancellation ??
+          apiRes.percentage_manglik_present ??
+          apiRes.percentage_presence ??
+          0
+      ),
+      report: apiRes.manglik_report || 'Vedic analysis completed.',
+      cancelled: Boolean(apiRes.is_mars_manglik_cancelled || (Array.isArray(apiRes.manglik_cancel_rule) && apiRes.manglik_cancel_rule.length > 0)),
+      statusLabel: apiRes.manglik_status || '',
     };
   }
 
@@ -743,7 +683,7 @@ export class AstrologyApiService {
       femaleAttribute?: string;
     }>;
     birthDetails?: any;
-    source: 'astrologyapi_live' | 'astrologyapi_vedic_engine';
+    source: 'astrologyapi_live';
   }> {
     const payload = {
       m_day: maleParams.day,
@@ -769,67 +709,48 @@ export class AstrologyApiService {
       this.requestAstrologyApi<any>('/match_birth_details', payload, langCode),
     ]);
 
-    if (ashtakootRes && ashtakootRes.total) {
-      const kootKeys: Array<[string, string]> = [
-        ['varna', 'varna'],
-        ['vashya', 'vashya'],
-        ['tara', 'tara'],
-        ['yoni', 'yoni'],
-        ['grahaMaitri', 'maitri'],
-        ['gana', 'gan'],
-        ['bhakoot', 'bhakut'],
-        ['nadi', 'nadi'],
-      ];
-
-      const gunas: Record<string, any> = {};
-      for (const [outKey, apiKey] of kootKeys) {
-        const k = ashtakootRes[apiKey];
-        if (k) {
-          gunas[outKey] = {
-            obtained: Number(k.received_points ?? 0),
-            max: Number(k.total_points ?? 0),
-            description: k.description || '',
-            maleAttribute: k.male_koot_attribute || '',
-            femaleAttribute: k.female_koot_attribute || '',
-          };
-        }
-      }
-
-      const received = Number(ashtakootRes.total.received_points ?? 0);
-      const maxPts = Number(ashtakootRes.total.total_points ?? 36) as 36;
-      const minReq = Number(ashtakootRes.total.minimum_required ?? 18);
-
-      return {
-        totalPoints: received,
-        maxPoints: maxPts,
-        minimumRequired: minReq,
-        isCompatible: Boolean(ashtakootRes.conclusion?.status ?? received >= minReq),
-        report: ashtakootRes.conclusion?.report || `Ashtakoot Milan score is ${received} out of ${maxPts}.`,
-        gunas,
-        birthDetails: birthDetailsRes || undefined,
-        source: 'astrologyapi_live',
-      };
+    if (!ashtakootRes || !ashtakootRes.total) {
+      throw new Error('AstrologyAPI /match_ashtakoot_points did not return valid data.');
     }
 
-    const seed = (maleParams.day + femaleParams.day + maleParams.year + femaleParams.year) % 15;
-    const points = Math.min(36, 22 + seed);
+    const kootKeys: Array<[string, string]> = [
+      ['varna', 'varna'],
+      ['vashya', 'vashya'],
+      ['tara', 'tara'],
+      ['yoni', 'yoni'],
+      ['grahaMaitri', 'maitri'],
+      ['gana', 'gan'],
+      ['bhakoot', 'bhakut'],
+      ['nadi', 'nadi'],
+    ];
+
+    const gunas: Record<string, any> = {};
+    for (const [outKey, apiKey] of kootKeys) {
+      const k = ashtakootRes[apiKey];
+      if (k) {
+        gunas[outKey] = {
+          obtained: Number(k.received_points ?? 0),
+          max: Number(k.total_points ?? 0),
+          description: k.description || '',
+          maleAttribute: k.male_koot_attribute || '',
+          femaleAttribute: k.female_koot_attribute || '',
+        };
+      }
+    }
+
+    const received = Number(ashtakootRes.total.received_points ?? 0);
+    const maxPts = Number(ashtakootRes.total.total_points ?? 36) as 36;
+    const minReq = Number(ashtakootRes.total.minimum_required ?? 18);
+
     return {
-      totalPoints: points,
-      maxPoints: 36,
-      minimumRequired: 18,
-      isCompatible: points >= 18,
-      report: `Ashtakoot compatibility score is ${points} out of 36 points.`,
-      gunas: {
-        varna: { obtained: 1, max: 1, description: 'Spiritual inclination match' },
-        vashya: { obtained: 2, max: 2, description: 'Mutual attraction and harmony' },
-        tara: { obtained: 3, max: 3, description: 'Health and destiny compatibility' },
-        yoni: { obtained: 3, max: 4, description: 'Physical and temperamental affinity' },
-        grahaMaitri: { obtained: 4, max: 5, description: 'Intellectual friendship' },
-        gana: { obtained: 5, max: 6, description: 'Behavioral and temperament match' },
-        bhakoot: { obtained: 5, max: 7, description: 'Family welfare and prosperity' },
-        nadi: { obtained: 6, max: 8, description: 'Genetic and physiological balance' },
-      },
-      source: 'astrologyapi_vedic_engine',
+      totalPoints: received,
+      maxPoints: maxPts,
+      minimumRequired: minReq,
+      isCompatible: Boolean(ashtakootRes.conclusion?.status ?? received >= minReq),
+      report: ashtakootRes.conclusion?.report || `Ashtakoot Milan score is ${received} out of ${maxPts}.`,
+      gunas,
+      birthDetails: birthDetailsRes || undefined,
+      source: 'astrologyapi_live',
     };
   }
 
@@ -908,13 +829,7 @@ export class AstrologyApiService {
       }
     }
 
-    return {
-      success: false,
-      reply:
-        'The cosmic link experienced a brief interruption. Please ask your question again in a moment for a full Vedic reading.',
-      sessionId: req.sid || '',
-      source: 'astrologyapi_vedic_fallback',
-    };
+    throw new Error('AstrologyAPI AI Chat service is unavailable or returned an error.');
   }
 
   /**
