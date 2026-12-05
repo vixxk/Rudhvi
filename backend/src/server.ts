@@ -1,7 +1,6 @@
 import app from './app';
 import { env } from './config/env';
 import { connectDB } from './config/db';
-import { seedDatabase } from './seed/seedDatabase';
 import { initRashifalCron } from './jobs/rashifalCron';
 import { initScheduleReminderCron } from './jobs/scheduleReminderCron';
 import { initAbandonedCartCron } from './jobs/abandonedCartCron';
@@ -9,11 +8,6 @@ import { initAbandonedCartCron } from './jobs/abandonedCartCron';
 const startServer = async (): Promise<void> => {
   // Connect to MongoDB Atlas
   await connectDB();
-
-  // Ensure DB is seeded with production data
-  await seedDatabase().catch((err) => {
-    console.warn('⚠️ Seeding error during startup (continuing):', err.message);
-  });
 
   // Initialize Daily Rashifal midnight cron job
   initRashifalCron();

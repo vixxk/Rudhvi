@@ -6,9 +6,7 @@
   "scripts": {
     "build": "tsc",
     "start": "nodemon",
-    "seed": "npm run build && node dist/seed/seedDatabase.js",
-    "dev": "nodemon",
-    "test": "npm run build && node dist/test/verifyAllFunctional.js"
+    "dev": "nodemon"
   },
   "keywords": [
     "express",

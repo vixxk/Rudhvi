@@ -52,6 +52,7 @@ export interface AiFeatureTranslation {
   viewFullReport: string;
   minorLinesHeading: string;
   fingersHeading: string;
+  connectionErrorTitle: string;
   tryAgain: string;
 
   // Kundli
@@ -141,6 +142,7 @@ const AI_FEATURE_TRANSLATIONS: Record<string, AiFeatureTranslation> = {
     viewFullReport: 'View full palm report',
     minorLinesHeading: 'Minor Palm Lines',
     fingersHeading: 'Fingers & Palm Form',
+    connectionErrorTitle: 'Connection Error',
     tryAgain: 'Try Again',
 
     generateKundliTab: 'Janam Kundli',
@@ -226,6 +228,7 @@ const AI_FEATURE_TRANSLATIONS: Record<string, AiFeatureTranslation> = {
     viewFullReport: 'पूरी हस्तरेखा रिपोर्ट देखें',
     minorLinesHeading: 'गौण हस्तरेखाएं',
     fingersHeading: 'उंगलियां और हाथ की बनावट',
+    connectionErrorTitle: 'कनेक्शन त्रुटि',
     tryAgain: 'पुनः प्रयास करें',
 
     generateKundliTab: 'जन्म कुंडली',
@@ -311,6 +314,7 @@ const AI_FEATURE_TRANSLATIONS: Record<string, AiFeatureTranslation> = {
     viewFullReport: 'সম্পূর্ণ হস্তরেখা রিপোর্ট দেখুন',
     minorLinesHeading: 'অন্যান্য সূক্ষ্ম রেখা',
     fingersHeading: 'আঙুল ও হাতের গঠন',
+    connectionErrorTitle: 'সংযোগ ত্রুটি',
     tryAgain: 'আবার চেষ্টা করুন',
 
     generateKundliTab: 'জন্ম কুষ্ঠি',
@@ -396,6 +400,7 @@ const AI_FEATURE_TRANSLATIONS: Record<string, AiFeatureTranslation> = {
     viewFullReport: 'పూర్తి హస్తరేఖ నివేదిక చూడండి',
     minorLinesHeading: 'ఇతర చిన్న రేఖలు',
     fingersHeading: 'వేళ్లు & చేతి ఆకారం',
+    connectionErrorTitle: 'కనెక్షన్ లోపం',
     tryAgain: 'మళ్లీ ప్రయత్నించండి',
 
     generateKundliTab: 'జన్మ కుండలి',
@@ -481,6 +486,7 @@ const AI_FEATURE_TRANSLATIONS: Record<string, AiFeatureTranslation> = {
     viewFullReport: 'संपूर्ण हस्तरेषा अहवाल पहा',
     minorLinesHeading: 'दुय्यम रेषा',
     fingersHeading: 'बोटे आणि हाताचा आकार',
+    connectionErrorTitle: 'कनेक्शन त्रुटी',
     tryAgain: 'पुन्हा प्रयत्न करा',
 
     generateKundliTab: 'जन्म कुंडली',
@@ -566,6 +572,7 @@ const AI_FEATURE_TRANSLATIONS: Record<string, AiFeatureTranslation> = {
     viewFullReport: 'முழு கைரேகை அறிக்கையைக் காண்க',
     minorLinesHeading: 'துணை ரேகைகள்',
     fingersHeading: 'விரல்கள் & கை அமைப்பு',
+    connectionErrorTitle: 'இணைப்புப் பிழை',
     tryAgain: 'மீண்டும் முயற்சிக்கவும்',
 
     generateKundliTab: 'பிறப்பு ஜாதகம்',
@@ -651,6 +658,7 @@ const AI_FEATURE_TRANSLATIONS: Record<string, AiFeatureTranslation> = {
     viewFullReport: 'સંપૂર્ણ હસ્તરેખા રિપોર્ટ જુઓ',
     minorLinesHeading: 'ગૌણ રેખાઓ',
     fingersHeading: 'આંગળીઓ અને હાથની રચના',
+    connectionErrorTitle: 'કનેક્શન ભૂલ',
     tryAgain: 'ફરી પ્રયાસ કરો',
 
     generateKundliTab: 'જન્મ કુંડળી',
@@ -736,6 +744,7 @@ const AI_FEATURE_TRANSLATIONS: Record<string, AiFeatureTranslation> = {
     viewFullReport: 'ಸಂಪೂರ್ಣ ಹಸ್ತರೇಖಾ ವರದಿ ನೋಡಿ',
     minorLinesHeading: 'ಉಪ ರೇಖೆಗಳು',
     fingersHeading: 'ಬೆರಳುಗಳು ಮತ್ತು ಕೈ ಆಕಾರ',
+    connectionErrorTitle: 'ಸಂಪರ್ಕ ದೋಷ',
     tryAgain: 'ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ',
 
     generateKundliTab: 'ಜನ್ಮ ಕುಂಡಲಿ',
@@ -821,6 +830,7 @@ const AI_FEATURE_TRANSLATIONS: Record<string, AiFeatureTranslation> = {
     viewFullReport: 'പൂർണ്ണ ഹസ്തരേഖാ റിപ്പോർട്ട് കാണുക',
     minorLinesHeading: 'ഉപ രേഖകൾ',
     fingersHeading: 'വിരലുകളും കൈപ്പത്തി രൂപവും',
+    connectionErrorTitle: 'കണക്ഷൻ പിശക്',
     tryAgain: 'വീണ്ടും ശ്രമിക്കുക',
 
     generateKundliTab: 'ജനന ജാതകം',
@@ -906,6 +916,7 @@ const AI_FEATURE_TRANSLATIONS: Record<string, AiFeatureTranslation> = {
     viewFullReport: 'ਪੂਰੀ ਹਸਤ ਰੇਖਾ ਰਿਪੋਰਟ ਦੇਖੋ',
     minorLinesHeading: 'ਸਹਾਇਕ ਰੇਖਾਵਾਂ',
     fingersHeading: 'ਉਂਗਲਾਂ ਅਤੇ ਹੱਥ ਦੀ ਬਣਤਰ',
+    connectionErrorTitle: 'ਕਨੈਕਸ਼ਨ ਗਲਤੀ',
     tryAgain: 'ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ',
 
     generateKundliTab: 'ਜਨਮ ਕੁੰਡਲੀ',
@@ -991,6 +1002,7 @@ const AI_FEATURE_TRANSLATIONS: Record<string, AiFeatureTranslation> = {
     viewFullReport: 'ସମ୍ପୂର୍ଣ୍ଣ ହସ୍ତରେଖା ରିପୋର୍ଟ ଦେଖନ୍ତୁ',
     minorLinesHeading: 'ଅନ୍ୟାନ୍ୟ ସୂକ୍ଷ୍ମ ରେଖା',
     fingersHeading: 'ଆଙ୍ଗୁଠି ଓ ହାତର ଗଠନ',
+    connectionErrorTitle: 'ସଂଯୋଗ ତ୍ରୁଟି',
     tryAgain: 'ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ',
 
     generateKundliTab: 'ଜନ୍ମ କୁଣ୍ଡଳୀ',

@@ -1,5 +1,14 @@
-import { API_BASE_URL } from '../config/env';
-import { getSessionToken } from '../api/apiClient';
+import {
+  API_BASE_URL,
+  AWS_REGION,
+  AWS_S3_BUCKET_NAME,
+  AWS_S3_BASE_URL,
+} from '../config/env';
+import {
+  fetchWithTimeout,
+  getSessionToken,
+  LONG_API_TIMEOUT_MS,
+} from '../api/apiClient';
 
 /**
  * AWS S3 Media Utilities for Rudhvi Mobile App (React Native / Expo)
@@ -17,9 +26,9 @@ export const getS3ImageUrl = (keyOrPath: string): string => {
     return keyOrPath;
   }
 
-  const region = process.env.EXPO_PUBLIC_AWS_REGION || 'ap-south-1';
-  const bucketName = process.env.EXPO_PUBLIC_AWS_S3_BUCKET_NAME || '';
-  const explicitBaseUrl = process.env.EXPO_PUBLIC_AWS_S3_BASE_URL || '';
+  const region = AWS_REGION || 'ap-south-1';
+  const bucketName = AWS_S3_BUCKET_NAME || '';
+  const explicitBaseUrl = AWS_S3_BASE_URL || '';
 
   const baseUrl = explicitBaseUrl
     ? explicitBaseUrl.replace(/\/+$/, '')
@@ -59,11 +68,15 @@ export const uploadMediaToS3 = async (params: {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}/media/upload`, {
-    method: 'POST',
-    headers,
-    body: formData,
-  });
+  const response = await fetchWithTimeout(
+    `${API_BASE_URL}/media/upload`,
+    {
+      method: 'POST',
+      headers,
+      body: formData,
+    },
+    LONG_API_TIMEOUT_MS
+  );
 
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload?.success || !payload?.data?.url) {

@@ -23,7 +23,11 @@ import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { useResponsive } from '../../../theme/useResponsive';
 import { getUserAuthTranslation } from '../../../i18n/userAuthTranslations';
-import { sendUserOtpApi, signupUserOtpApi } from '../../../api/apiClient';
+import {
+  sendUserOtpApi,
+  signupUserOtpApi,
+  isApiConnectionError,
+} from '../../../api/apiClient';
 import { persistPendingUserSession } from '../../../context/AuthContext';
 import VedicPopupModal from '../../common/VedicPopupModal';
 import DobPickerModal from './components/DobPickerModal';
@@ -124,12 +128,14 @@ export default function UserSignUpScreen({
 
     try {
       setIsLoading(true);
-      await sendUserOtpApi(cleanPhone);
+      const res = await sendUserOtpApi(cleanPhone);
       setStep('otp');
-      setOtp('1234'); // Pre-fill mock OTP for developer and tester ease
-    } catch {
-      setStep('otp');
-      setOtp('1234');
+      setOtp(res?.data?.otp ? String(res.data.otp).slice(0, 4) : '1234');
+    } catch (err: any) {
+      const msg = isApiConnectionError(err)
+        ? strings.networkError || err?.message || 'Unable to connect to the server.'
+        : err?.data?.message || err?.message || strings.networkError || 'Failed to send OTP.';
+      setErrorMsg(msg);
     } finally {
       setIsLoading(false);
     }
@@ -169,10 +175,13 @@ export default function UserSignUpScreen({
       setSignedUpUser(sessionUser);
       setSignupSuccessModalVisible(true);
     } catch (err: any) {
-      const msg =
-        err?.data?.message ||
-        err?.message ||
-        'Could not create account. Please check your connection and try again.';
+      const msg = isApiConnectionError(err)
+        ? strings.networkError ||
+          err?.message ||
+          'Unable to connect to the server. Please check your Wi-Fi connection and ensure the backend server is running.'
+        : err?.data?.message ||
+          err?.message ||
+          'Could not create account. Please check your connection and try again.';
       setErrorMsg(msg);
     } finally {
       setIsLoading(false);
@@ -438,8 +447,16 @@ export default function UserSignUpScreen({
                     setErrorMsg('');
                   }}
                   onResendOtp={() => {
-                    sendUserOtpApi(mobileNumber);
-                    setOtpResentModalVisible(true);
+                    setErrorMsg('');
+                    sendUserOtpApi(mobileNumber)
+                      .then(() => setOtpResentModalVisible(true))
+                      .catch((err: any) => {
+                        setErrorMsg(
+                          isApiConnectionError(err)
+                            ? strings.networkError || err?.message || 'Unable to connect to the server.'
+                            : err?.data?.message || err?.message || 'Failed to resend OTP.'
+                        );
+                      });
                   }}
                   strings={strings}
                   error={errorMsg}

@@ -12,6 +12,7 @@ import { getAstrologerPortalTranslation } from '../../../i18n/astrologerPortalTr
 import {
   sendAstrologerOtpApi,
   loginAstrologerOtpApi,
+  isApiConnectionError,
 } from '../../../api/apiClient';
 import { persistPendingAstrologerSession } from '../../../context/AuthContext';
 
@@ -157,10 +158,16 @@ export default function AstrologerLoginScreen({
       const autoOtp = res?.data?.otp ? String(res.data.otp).slice(0, 4) : '1234';
       setOtpSent(true);
       setOtp(autoOtp);
-    } catch {
-      // Offline fallback
-      setOtpSent(true);
-      setOtp('1234');
+    } catch (err: any) {
+      showNotice({
+        type: 'info',
+        title: strings.connectionErrorTitle || 'Connection Failed',
+        badgeText: '+91 ' + phone,
+        message: isApiConnectionError(err)
+          ? strings.networkError || err?.message || 'Unable to connect to the server.'
+          : err?.data?.message || err?.message || strings.networkError || 'Failed to send OTP.',
+        confirmText: 'OK',
+      });
     } finally {
       setIsLoading(false);
     }
@@ -221,6 +228,20 @@ export default function AstrologerLoginScreen({
         });
       }
     } catch (err: any) {
+      if (isApiConnectionError(err)) {
+        showNotice({
+          type: 'info',
+          title: strings.connectionErrorTitle || 'Connection Failed',
+          badgeText: '+91 ' + phone,
+          message:
+            strings.networkError ||
+            err?.message ||
+            'Unable to connect to the server. Please check your Wi-Fi connection and ensure the backend server is running.',
+          confirmText: 'OK',
+        });
+        return;
+      }
+
       const msg = err?.data?.message || err?.message || 'No astrologer account found with this phone number. Please apply first.';
       showNotice({
         type: 'confirm',
@@ -284,8 +305,19 @@ export default function AstrologerLoginScreen({
                 setOtp('');
               }}
               onResendOtp={() => {
-                handleSendOtp();
-                setOtpResentModalVisible(true);
+                sendAstrologerOtpApi(phone)
+                  .then(() => setOtpResentModalVisible(true))
+                  .catch((err: any) => {
+                    showNotice({
+                      type: 'info',
+                      title: strings.connectionErrorTitle || 'Connection Failed',
+                      badgeText: '+91 ' + phone,
+                      message: isApiConnectionError(err)
+                        ? strings.networkError || err?.message || 'Unable to connect to the server.'
+                        : err?.data?.message || err?.message || 'Failed to resend OTP.',
+                      confirmText: 'OK',
+                    });
+                  });
               }}
               onVerifyOtp={handleVerifyOtp}
               onApply={handleApply}

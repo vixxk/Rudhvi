@@ -189,11 +189,16 @@ export default function PalmReadingScreen({
       if (progressTimerRef.current) clearInterval(progressTimerRef.current);
       setScanProgress(0);
       setSelectedImageUri(null);
+      const errMsg = String(err?.message || '');
+      const isNetworkOrServerError =
+        !err?.status ||
+        err.status >= 500 ||
+        /fetch failed|network request failed|cleartext|timeout|econn|unknownservice/i.test(errMsg);
       setFeedbackModal({
         visible: true,
-        title: aiStrings.noPalmTitle,
+        title: isNetworkOrServerError ? aiStrings.connectionErrorTitle : aiStrings.noPalmTitle,
         message:
-          err?.message ||
+          errMsg ||
           'Please capture a clear, well-lit photo of a single open palm with all five fingers visible.',
       });
     } finally {

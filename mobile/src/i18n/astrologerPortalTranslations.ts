@@ -205,6 +205,8 @@ export interface AstrologerPortalTranslationDictionary {
   accessRejectedDesc: string;
   accessRejectedActionApply: string;
   accessRejectedActionSignOut: string;
+  connectionErrorTitle?: string;
+  networkError?: string;
 }
 
 const englishTranslations: AstrologerPortalTranslationDictionary = {
@@ -407,6 +409,8 @@ const englishTranslations: AstrologerPortalTranslationDictionary = {
   accessRejectedDesc: 'Your astrologer partner profile was reviewed and declined by the Rudhvi Vedic Council. Access to live consultations and the partner dashboard is suspended.',
   accessRejectedActionApply: 'Submit New Partner Application',
   accessRejectedActionSignOut: 'Sign Out & Return',
+  connectionErrorTitle: 'Connection Failed',
+  networkError: 'Unable to connect to the server. Please check your Wi-Fi connection and ensure the backend server is running.',
 };
 
 export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTranslationDictionary> = {
@@ -587,6 +591,8 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     declarationRequiredConfirm: 'मैं सहमत हूँ और आगे बढ़ें',
     declarationRequiredCancel: 'पुनः समीक्षा करें',
     declarationBadge: '📜 वैदिक आचार संहिता',
+    connectionErrorTitle: 'कनेक्शन विफल',
+    networkError: 'सर्वर से कनेक्ट नहीं हो सका। कृपया अपना वाई-फाई कनेक्शन जांचें और सुनिश्चित करें कि बैकएंड सर्वर चल रहा है।',
   },
   'বাংলা (Bengali)': {
     ...englishTranslations,
@@ -624,6 +630,8 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     declarationRequiredConfirm: 'আমি সম্মত ও এগিয়ে যান',
     declarationRequiredCancel: 'আবার পর্যালোচনা করুন',
     declarationBadge: '📜 বৈদিক আচরণবিধি',
+    connectionErrorTitle: 'সংযোগ ব্যর্থ হয়েছে',
+    networkError: 'সার্ভারের সাথে সংযোগ করা যায়নি। অনুগ্রহ করে আপনার ওয়াই-ফাই সংযোগ পরীক্ষা করুন এবং নিশ্চিত করুন যে ব্যাকএন্ড সার্ভার চলছে।',
   },
   'తెలుగు (Telugu)': {
     ...englishTranslations,
@@ -661,6 +669,8 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     declarationRequiredConfirm: 'నేను అంగీకరిస్తున్నాను & కొనసాగండి',
     declarationRequiredCancel: 'మళ్ళీ సమీక్షించండి',
     declarationBadge: '📜 వైదిక నీతి నియమావళి',
+    connectionErrorTitle: 'కనెక్షన్ విఫలమైంది',
+    networkError: 'సర్వర్‌కు కనెక్ట్ చేయడం సాధ్యం కాలేదు. దయచేసి మీ వై-ఫై కనెక్షన్‌ను తనిఖీ చేసి, బ్యాకెండ్ సర్వర్ నడుస్తుందని నిర్ధారించుకోండి.',
   },
   'मराठी (Marathi)': {
     ...englishTranslations,
@@ -698,6 +708,8 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     declarationRequiredConfirm: 'मी सहमत आहे & पुढे जा',
     declarationRequiredCancel: 'पुन्हा पुनरावलोकन करा',
     declarationBadge: '📜 वैदिक आचारसंहिता',
+    connectionErrorTitle: 'कनेक्शन अयशस्वी',
+    networkError: 'सर्व्हरशी कनेक्ट होऊ शकले नाही. कृपया तुमचे वाय-फाय कनेक्शन तपासा आणि बॅकएंड सर्व्हर चालू असल्याची खात्री करा.',
   },
   'தமிழ் (Tamil)': {
     ...englishTranslations,
@@ -735,6 +747,8 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     declarationRequiredConfirm: 'ஏற்கிறேன் & தொடரவும்',
     declarationRequiredCancel: 'மீண்டும் மதிப்பாய்வு செய்',
     declarationBadge: '📜 வேத நடத்தை விதிகள்',
+    connectionErrorTitle: 'இணைப்பு தோல்வியடைந்தது',
+    networkError: 'சேவையகத்துடன் இணைக்க முடியவில்லை. உங்கள் Wi-Fi இணைப்பைச் சரிபார்த்து, பின்தளச் சேவையகம் இயங்குகிறதா என உறுதிப்படுத்தவும்.',
   },
   'ગુજરાતી (Gujarati)': {
     ...englishTranslations,
@@ -772,6 +786,8 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     declarationRequiredConfirm: 'હું સંમત છું & આગળ વધો',
     declarationRequiredCancel: 'ફરી સમીક્ષા કરો',
     declarationBadge: '📜 વૈદિક આચારસંહિતા',
+    connectionErrorTitle: 'કનેક્શન નિષ્ફળ ગયું',
+    networkError: 'સર્વર સાથે કનેક્ટ થઈ શક્યું નથી. કૃપા કરીને તમારું Wi-Fi કનેક્શન તપાસો અને ખાતરી કરો કે બેકએન્ડ સર્વર ચાલી રહ્યું છે.',
   },
   'ಕನ್ನಡ (Kannada)': {
     ...englishTranslations,
@@ -809,6 +825,8 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     declarationRequiredConfirm: 'ನಾನು ಒಪ್ಪುತ್ತೇನೆ & ಮುಂದುವರಿಯಿರಿ',
     declarationRequiredCancel: 'ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ',
     declarationBadge: '📜 ವೈದಿಕ ನೀತಿ ಸಂಹಿತೆ',
+    connectionErrorTitle: 'ಸಂಪರ್ಕ ವಿಫಲವಾಗಿದೆ',
+    networkError: 'ಸರ್ವರ್‌ಗೆ ಸಂಪರ್ಕಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ನಿಮ್ಮ Wi-Fi ಸಂಪರ್ಕವನ್ನು ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಬ್ಯಾಕೆಂಡ್ ಸರ್ವರ್ ಚಾಲನೆಯಲ್ಲಿದೆ ಎಂದು ಖಚಿತಪಡಿಸಿಕೊಳ್ಳಿ.',
   },
   'മലയാളം (Malayalam)': {
     ...englishTranslations,
@@ -846,6 +864,8 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     declarationRequiredConfirm: 'ഞാൻ സമ്മതിക്കുന്നു & തുടരുക',
     declarationRequiredCancel: 'വീണ്ടും അവലോകനം ചെയ്യുക',
     declarationBadge: '📜 വൈദിക ധാർമ്മിക കോഡ്',
+    connectionErrorTitle: 'കണക്ഷൻ പരാജയപ്പെട്ടു',
+    networkError: 'സെർവറുമായി ബന്ധപ്പെടാൻ കഴിഞ്ഞില്ല. ദയവായി നിങ്ങളുടെ Wi-Fi കണക്ഷൻ പരിശോധിച്ച് ബാക്കെൻഡ് സെർവർ പ്രവർത്തിക്കുന്നുണ്ടെന്ന് ഉറപ്പാക്കുക.',
   },
   'ਪੰਜਾਬੀ (Punjabi)': {
     ...englishTranslations,
@@ -883,6 +903,8 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     declarationRequiredConfirm: 'ਮੈਂ ਸਹਿਮਤ ਹਾਂ & ਅੱਗੇ ਵਧੋ',
     declarationRequiredCancel: 'ਦੁਬਾਰਾ ਸਮੀਖਿਆ ਕਰੋ',
     declarationBadge: '📜 ਵੈਦਿਕ ਆਚਾਰ ਸੰਹਿਤਾ',
+    connectionErrorTitle: 'ਕਨੈਕਸ਼ਨ ਅਸਫਲ',
+    networkError: 'ਸਰਵਰ ਨਾਲ ਕਨੈਕਟ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਕਿਰਪਾ ਕਰਕੇ ਆਪਣਾ Wi-Fi ਕਨੈਕਸ਼ਨ ਚੈੱਕ ਕਰੋ ਅਤੇ ਯਕੀਨੀ ਬਣਾਓ ਕਿ ਬੈਕਐਂਡ ਸਰਵਰ ਚੱਲ ਰਿਹਾ ਹੈ।',
   },
   'ଓଡ଼ିଆ (Odia)': {
     ...englishTranslations,
@@ -920,6 +942,8 @@ export const ASTROLOGER_PORTAL_TRANSLATIONS: Record<string, AstrologerPortalTran
     declarationRequiredConfirm: 'ମୁଁ ସହମତ & ଆଗକୁ ବଢ଼ନ୍ତୁ',
     declarationRequiredCancel: 'ପୁନର୍ବାର ସମୀକ୍ଷା କରନ୍ତୁ',
     declarationBadge: '📜 ବୈଦିକ ଆଚରଣ ସଂହିତା',
+    connectionErrorTitle: 'ସଂଯୋଗ ବିଫଳ ହେଲା',
+    networkError: 'ସର୍ଭର ସହିତ ସଂଯୋଗ ହୋଇପାରିଲା ନାହିଁ। ଦୟାକରି ଆପଣଙ୍କ Wi-Fi ସଂଯୋଗ ଯାଞ୍ଚ କରନ୍ତୁ ଏବଂ ବ୍ୟାକଏଣ୍ଡ ସର୍ଭର ଚାଲୁଛି କି ନାହିଁ ନିଶ୍ଚିତ କରନ୍ତୁ।',
   },
 };
 

@@ -22,25 +22,6 @@ function sanitizeAstrologerAccount(acc: any) {
 
 export const inMemoryAstrologerAccounts = new Map<string, any>();
 
-// Seed default approved master astrologer for testing & demonstration
-inMemoryAstrologerAccounts.set('acharya.arjun@rudhvi.in', {
-  _id: 'astro_master_arjun',
-  email: 'acharya.arjun@rudhvi.in',
-  name: 'Acharya Arjun Sharma',
-  displayName: 'Acharya Arjun',
-  phone: '+91 98765 43210',
-  specializations: ['Vedic Astrology', 'Kundli Milan', 'Prashna Chart'],
-  languages: ['Hindi', 'English', 'Sanskrit'],
-  consultationCategories: ['Love & Relationships', 'Career & Business', 'Marriage'],
-  experience: 12,
-  isVerified: true,
-  isOnline: true,
-  kycStatus: 'Verified',
-  status: 'approved',
-  pricing: { chatRate: 25, callRate: 35, videoRate: 50 },
-  createdAt: new Date(),
-});
-
 export async function loginAstrologer(req: Request, res: Response): Promise<void> {
   try {
     const { email, password, rememberMe } = req.body;
@@ -263,22 +244,8 @@ export async function getAstrologerMe(req: Request, res: Response): Promise<void
     }
 
     if (!account) {
-      account = {
-        _id: 'astro_partner_default',
-        name: 'Acharya Arjun Sharma',
-        displayName: 'Acharya Arjun',
-        email: 'acharya.arjun@rudhvi.in',
-        phone: '+91 98765 43210',
-        specializations: ['Vedic Astrology', 'Kundli Milan', 'Prashna Chart'],
-        languages: ['Hindi', 'English', 'Sanskrit'],
-        consultationCategories: ['Love & Relationships', 'Career & Business', 'Marriage'],
-        experience: 12,
-        isVerified: true,
-        isOnline: true,
-        kycStatus: 'Verified',
-        status: 'approved',
-        pricing: { chatRate: 25, callRate: 35, videoRate: 50 },
-      };
+      sendError(res, 404, 'No astrologer account found.');
+      return;
     }
 
     // Aggregate overall consultation metrics across all time & channels

@@ -79,7 +79,8 @@
           "speechRecognitionPermission": "Allow Rudhvi to recognize your voice for spoken queries across all languages."
         }
       ],
-      "./plugins/withIncomingCall"
+      "./plugins/withIncomingCall",
+      "./plugins/withAndroidBuildFixes"
     ],
     "extra": {
       "eas": {

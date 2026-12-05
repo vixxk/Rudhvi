@@ -10,12 +10,19 @@
     },
     "preview": {
       "distribution": "internal",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://43.204.219.64.sslip.io/api/v1"
+      },
       "android": {
         "buildType": "apk"
       }
     },
     "production": {
       "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://43.204.219.64.sslip.io/api/v1"
+      },
       "android": {
         "buildType": "apk"
       }

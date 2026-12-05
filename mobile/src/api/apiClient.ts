@@ -4,6 +4,9 @@ import { API_BASE_URL } from '../config/env';
 
 let currentSessionToken: string | null = null;
 
+export const DEFAULT_API_TIMEOUT_MS = 12000;
+export const LONG_API_TIMEOUT_MS = 60000;
+
 export function setSessionToken(token: string | null): void {
   currentSessionToken = token;
 }
@@ -12,9 +15,76 @@ export function getSessionToken(): string | null {
   return currentSessionToken;
 }
 
+export function isApiConnectionError(err: any): boolean {
+  if (!err) return false;
+  if (err.isNetworkError) return true;
+  if (err.name === 'AbortError') return true;
+  if (typeof err.status === 'number') return false;
+  const msg = String(err.message || err).toLowerCase();
+  return (
+    msg.includes('network request failed') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('timed out') ||
+    msg.includes('cleartext') ||
+    msg.includes('unable to connect') ||
+    msg.includes('econnrefused') ||
+    msg.includes('etimedout') ||
+    msg.includes('enotfound')
+  );
+}
+
+export async function fetchWithTimeout(
+  url: string,
+  options: RequestInit = {},
+  timeoutMs = DEFAULT_API_TIMEOUT_MS
+): Promise<Response> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+
+  const fetchPromise = fetch(url, {
+    ...options,
+    signal: options.signal ?? controller?.signal,
+  });
+
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timerId = setTimeout(() => {
+      if (controller && !options.signal) {
+        try {
+          controller.abort();
+        } catch {}
+      }
+      const timeoutErr: any = new Error(
+        `Request timed out after ${Math.round(timeoutMs / 1000)}s while connecting to ${API_BASE_URL}`
+      );
+      timeoutErr.name = 'AbortError';
+      timeoutErr.isNetworkError = true;
+      reject(timeoutErr);
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([fetchPromise, timeoutPromise]);
+  } catch (err: any) {
+    if (err?.isNetworkError || err?.name === 'AbortError' || typeof err?.status !== 'number') {
+      const netErr: any = new Error(
+        err?.message || `Unable to connect to server at ${API_BASE_URL}`
+      );
+      netErr.name = err?.name || 'NetworkError';
+      netErr.isNetworkError = true;
+      throw netErr;
+    }
+    throw err;
+  } finally {
+    if (timerId !== null) {
+      clearTimeout(timerId);
+    }
+  }
+}
+
 export async function apiRequest<T = any>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  timeoutMs = DEFAULT_API_TIMEOUT_MS
 ): Promise<T> {
   const url = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
 
@@ -24,10 +94,14 @@ export async function apiRequest<T = any>(
     ...(options.headers as Record<string, string> || {}),
   };
 
-  const response = await fetch(url, {
-    ...options,
-    headers,
-  });
+  const response = await fetchWithTimeout(
+    url,
+    {
+      ...options,
+      headers,
+    },
+    timeoutMs
+  );
 
   const data = await response.json().catch(() => null);
 
@@ -228,10 +302,14 @@ export async function fetchUserPujaBookings(userId = 'default_user', phone?: str
 }
 
 export async function generateKundliApi(data: any): Promise<any> {
-  return apiRequest('/kundli/generate', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  });
+  return apiRequest(
+    '/kundli/generate',
+    {
+      method: 'POST',
+      body: JSON.stringify(data),
+    },
+    LONG_API_TIMEOUT_MS
+  );
 }
 
 export async function fetchLatestKundliApi(userId = 'default_user'): Promise<any> {
@@ -286,10 +364,14 @@ export async function analyzePalmReadingApi(payload: {
   mimeType?: string;
   language?: string;
 }): Promise<any> {
-  return apiRequest('/palm-reading/analyze', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  return apiRequest(
+    '/palm-reading/analyze',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    LONG_API_TIMEOUT_MS
+  );
 }
 
 export async function fetchPalmReadingHistoryApi(userId = 'default_user'): Promise<any> {
@@ -308,19 +390,10 @@ export async function loginAstrologerApi(credentials: { email: string; password:
 }
 
 export async function sendAstrologerOtpApi(mobileNumber: string): Promise<any> {
-  try {
-    return await apiRequest('/astrologer-auth/send-otp', {
-      method: 'POST',
-      body: JSON.stringify({ mobileNumber }),
-    });
-  } catch {
-    // Offline fallback
-    return {
-      success: true,
-      message: 'OTP sent to astrologer registered mobile',
-      data: { otp: '1234' },
-    };
-  }
+  return apiRequest('/astrologer-auth/send-otp', {
+    method: 'POST',
+    body: JSON.stringify({ mobileNumber }),
+  });
 }
 
 export async function loginAstrologerOtpApi(mobileNumber: string, otp: string): Promise<any> {
@@ -354,15 +427,10 @@ export async function fetchAstrologerApplicationStatusApi(identifier: string): P
 }
 
 export async function sendUserOtpApi(mobileNumber: string): Promise<any> {
-  try {
-    return await apiRequest('/auth/user/send-otp', {
-      method: 'POST',
-      body: JSON.stringify({ mobileNumber }),
-    });
-  } catch (err) {
-    // Graceful offline fallback
-    return { success: true, message: 'OTP sent', data: { otp: '1234' } };
-  }
+  return apiRequest('/auth/user/send-otp', {
+    method: 'POST',
+    body: JSON.stringify({ mobileNumber }),
+  });
 }
 
 export async function loginUserOtpApi(mobileNumber: string, otp: string): Promise<any> {
@@ -415,14 +483,18 @@ export async function sendAiChatMessageApi(
     ratePerMin?: number;
   }
 ): Promise<any> {
-  return apiRequest('/ai-chat/message', {
-    method: 'POST',
-    body: JSON.stringify({
-      message,
-      userId,
-      ...(options || {}),
-    }),
-  });
+  return apiRequest(
+    '/ai-chat/message',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        message,
+        userId,
+        ...(options || {}),
+      }),
+    },
+    LONG_API_TIMEOUT_MS
+  );
 }
 
 export async function updateAstrologerAvailabilityApi(isOnline: boolean): Promise<any> {
@@ -444,10 +516,14 @@ export async function matchKundliApi(
   female: any,
   meta?: { userId?: string; userName?: string; language?: string }
 ): Promise<any> {
-  return apiRequest('/kundli/match', {
-    method: 'POST',
-    body: JSON.stringify({ male, female, ...(meta || {}) }),
-  });
+  return apiRequest(
+    '/kundli/match',
+    {
+      method: 'POST',
+      body: JSON.stringify({ male, female, ...(meta || {}) }),
+    },
+    LONG_API_TIMEOUT_MS
+  );
 }
 
 export async function fetchHoroscopeBySignApi(sign: string): Promise<any> {
@@ -729,19 +805,23 @@ export async function uploadMediaFile(
 
   if (base64Payload) {
     try {
-      const res = await fetch(`${API_BASE_URL}/media/upload`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
+      const res = await fetchWithTimeout(
+        `${API_BASE_URL}/media/upload`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            base64: base64Payload,
+            mimeType,
+            originalName,
+            folder,
+          }),
         },
-        body: JSON.stringify({
-          base64: base64Payload,
-          mimeType,
-          originalName,
-          folder,
-        }),
-      });
+        LONG_API_TIMEOUT_MS
+      );
       const data = await res.json();
       if (data?.success && data?.data?.url) {
         return data;
@@ -758,19 +838,23 @@ export async function uploadMediaFile(
         encoding: 'base64' as any,
       });
       if (base64Data) {
-        const res = await fetch(`${API_BASE_URL}/media/upload`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
+        const res = await fetchWithTimeout(
+          `${API_BASE_URL}/media/upload`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({
+              base64: base64Data,
+              mimeType,
+              originalName,
+              folder,
+            }),
           },
-          body: JSON.stringify({
-            base64: base64Data,
-            mimeType,
-            originalName,
-            folder,
-          }),
-        });
+          LONG_API_TIMEOUT_MS
+        );
         const data = await res.json();
         if (data?.success && data?.data?.url) {
           return data;
@@ -806,13 +890,17 @@ export async function uploadMediaFile(
       formData.append('folder', folder);
     }
 
-    const res = await fetch(`${API_BASE_URL}/media/upload`, {
-      method: 'POST',
-      body: formData,
-      headers: {
-        Accept: 'application/json',
+    const res = await fetchWithTimeout(
+      `${API_BASE_URL}/media/upload`,
+      {
+        method: 'POST',
+        body: formData,
+        headers: {
+          Accept: 'application/json',
+        },
       },
-    });
+      LONG_API_TIMEOUT_MS
+    );
     return res.json();
   }
 }
@@ -830,7 +918,7 @@ export interface FeedbackPayload {
 }
 
 export async function submitFeedbackApi(payload: FeedbackPayload): Promise<any> {
-  const res = await fetch(`${API_BASE_URL}/feedback`, {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/feedback`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -870,7 +958,7 @@ export async function startCallApi(payload: {
   userName?: string;
   userAvatar?: string;
 }): Promise<any> {
-  const res = await fetch(`${API_BASE_URL}/calls/start`, {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/calls/start`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(payload),
@@ -882,7 +970,7 @@ export async function acceptCallApi(payload: {
   sessionId: string;
   astrologerId?: string;
 }): Promise<any> {
-  const res = await fetch(`${API_BASE_URL}/calls/accept`, {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/calls/accept`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(payload),
@@ -893,7 +981,7 @@ export async function acceptCallApi(payload: {
 export async function connectCallApi(payload: {
   sessionId: string;
 }): Promise<any> {
-  const res = await fetch(`${API_BASE_URL}/calls/connect`, {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/calls/connect`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(payload),
@@ -905,7 +993,7 @@ export async function rejectCallApi(payload: {
   sessionId: string;
   reason?: string;
 }): Promise<any> {
-  const res = await fetch(`${API_BASE_URL}/calls/reject`, {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/calls/reject`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(payload),
@@ -917,7 +1005,7 @@ export async function endCallApi(payload: {
   sessionId: string;
   reason?: string;
 }): Promise<any> {
-  const res = await fetch(`${API_BASE_URL}/calls/end`, {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/calls/end`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(payload),
@@ -926,7 +1014,7 @@ export async function endCallApi(payload: {
 }
 
 export async function getCallSessionApi(sessionId: string): Promise<any> {
-  const res = await fetch(`${API_BASE_URL}/calls/session/${encodeURIComponent(sessionId)}`, {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/calls/session/${encodeURIComponent(sessionId)}`, {
     headers: { Accept: 'application/json' },
   });
   return res.json();
@@ -942,7 +1030,7 @@ export async function getActiveIncomingCallApi(
   const params = new URLSearchParams();
   if (astrologerId) params.set('astrologerId', astrologerId);
   if (astrologerName) params.set('astrologerName', astrologerName);
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `${API_BASE_URL}/calls/active-incoming?${params.toString()}`,
     { headers: { Accept: 'application/json' } }
   );
@@ -954,7 +1042,7 @@ export async function registerCallPushTokenApi(payload: {
   role: 'user' | 'astrologer';
   pushToken: string;
 }): Promise<any> {
-  const res = await fetch(`${API_BASE_URL}/calls/push-token`, {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/calls/push-token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(payload),

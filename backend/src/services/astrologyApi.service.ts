@@ -1,5 +1,4 @@
 import { env } from '../config/env';
-import { getISTDateKey } from '../utils/timeUtils';
 
 export interface AstrologyBirthParams {
   day: number;
@@ -65,22 +64,6 @@ export interface BasicPanchangResponse {
   sunset: string;
   vedicSunrise?: string;
   vedicSunset?: string;
-}
-
-export interface DailyPredictionResponse {
-  zodiac: string;
-  predictionDate: string;
-  overview: string;
-  love: string;
-  career: string;
-  health: string;
-  finance: string;
-  emotions?: string;
-  travel?: string;
-  luck?: string;
-  luckyNumber: number;
-  luckyColor: string;
-  source: 'astrologyapi_live' | 'astrologyapi_vedic_engine';
 }
 
 export interface AiAstroChatRequest {
@@ -737,106 +720,6 @@ export class AstrologyApiService {
       },
       langCode
     );
-  }
-
-  /**
-   * Fetch Daily Rashifal / Horoscope Prediction with real date offset & language support
-   */
-  public static async getDailyRashifal(
-    rashiName: string,
-    dayOffset = 0,
-    langCode = 'en'
-  ): Promise<DailyPredictionResponse> {
-    const zodiacMap: Record<string, string> = {
-      mesha: 'aries',
-      aries: 'aries',
-      vrishabha: 'taurus',
-      taurus: 'taurus',
-      mithuna: 'gemini',
-      gemini: 'gemini',
-      karka: 'cancer',
-      cancer: 'cancer',
-      simha: 'leo',
-      leo: 'leo',
-      kanya: 'virgo',
-      virgo: 'virgo',
-      tula: 'libra',
-      libra: 'libra',
-      vrishchika: 'scorpio',
-      scorpio: 'scorpio',
-      dhanu: 'sagittarius',
-      sagittarius: 'sagittarius',
-      makara: 'capricorn',
-      capricorn: 'capricorn',
-      kumbha: 'aquarius',
-      aquarius: 'aquarius',
-      meena: 'pisces',
-      pisces: 'pisces',
-    };
-
-    const firstWord = (rashiName || 'mesha').toLowerCase().split(/[\s(]/)[0];
-    const zodiacSlug = zodiacMap[firstWord] || 'aries';
-
-    const suffix = dayOffset <= -1 ? '/previous' : dayOffset >= 1 ? '/next' : '';
-    const sunEndpoint = `/sun_sign_prediction/daily${suffix}/${zodiacSlug}`;
-    const horoEndpoint = `/horoscope_prediction/daily${suffix}/${zodiacSlug}`;
-
-    const [apiRes, horoRes] = await Promise.all([
-      this.requestAstrologyApi<any>(sunEndpoint, {}, langCode),
-      this.requestAstrologyApi<any>(horoEndpoint, {}, langCode),
-    ]);
-
-    if (apiRes && apiRes.prediction) {
-      const pred = apiRes.prediction;
-      const targetDate = getISTDateKey(new Date(Date.now() + dayOffset * 86400000));
-      const dateSeed = targetDate.split('-').reduce((acc, n) => acc + parseInt(n, 10), 0);
-      const signIdx = Math.max(0, VEDIC_RASHIS.findIndex((r) => r.name.toLowerCase().includes(zodiacSlug) || r.name.toLowerCase().includes(firstWord)));
-      const luckySeed = (dateSeed * 7 + signIdx * 13) % 9;
-      const luckyColors = ['Saffron Gold', 'Sacred Crimson', 'Emerald Green', 'Turmeric Yellow', 'Royal Blue', 'Pearlescent White', 'Rose Quartz', 'Deep Ochre', 'Amethyst'];
-
-      const overviewText =
-        (typeof horoRes?.prediction === 'string' && horoRes.prediction.trim()) ||
-        [pred.emotions, pred.luck].filter(Boolean).join(' ') ||
-        pred.personal_life ||
-        'Auspicious planetary alignments guide your day with clarity and composure.';
-
-      return {
-        zodiac: rashiName,
-        predictionDate: apiRes.prediction_date || targetDate,
-        overview: overviewText,
-        love: pred.personal_life || 'Harmony and sincere understanding bless your relationships.',
-        career: pred.profession || 'Favorable planetary transits support steady professional progress.',
-        health: pred.health || 'Balanced routine and mindful rest nourish your vitality.',
-        finance: pred.luck || pred.travel || 'Measured decisions foster steady prosperity.',
-        emotions: pred.emotions || '',
-        travel: pred.travel || '',
-        luck: pred.luck || '',
-        luckyNumber: Number(pred.lucky_number) || luckySeed + 1,
-        luckyColor: pred.lucky_color || luckyColors[luckySeed % luckyColors.length],
-        source: 'astrologyapi_live',
-      };
-    }
-
-    // Fallback when API is unreachable
-    const daySeed = new Date().getDate() + new Date().getMonth() * 31 + dayOffset;
-    const rashiIdx = Math.max(
-      0,
-      VEDIC_RASHIS.findIndex((r) => r.name.toLowerCase().includes(firstWord))
-    );
-    const combinedHash = Math.abs(daySeed * 7 + rashiIdx * 13) % 100;
-
-    return {
-      zodiac: VEDIC_RASHIS[rashiIdx]?.name || rashiName,
-      predictionDate: getISTDateKey(new Date(Date.now() + dayOffset * 86400000)),
-      overview: 'Favorable planetary transits encourage steady focus, calm communication, and mindful progress.',
-      love: 'Sincere listening and kindness strengthen family and personal bonds today.',
-      career: 'Structured effort and clear documentation bring steady recognition in your work.',
-      health: 'Nourish your vitality with regular meals, hydration, and brief evening relaxation.',
-      finance: 'Prudent financial planning safeguards resources and invites steady gains.',
-      luckyNumber: (combinedHash % 9) + 1,
-      luckyColor: combinedHash % 2 === 0 ? 'Saffron Gold' : 'Sacred Crimson',
-      source: 'astrologyapi_vedic_engine',
-    };
   }
 
   /**

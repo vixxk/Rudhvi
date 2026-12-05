@@ -6,7 +6,7 @@ import { Kundli } from '../models/kundli.model';
 import { KundliMatch } from '../models/kundliMatch.model';
 import { AiChatSession } from '../models/aiChatSession.model';
 import { PalmReading } from '../models/palmReading.model';
-import { runDailyRashifalJob, ALL_ZODIAC_SIGNS } from '../jobs/rashifalCron';
+import { runDailyRashifalJob, ALL_ZODIAC_SIGNS, LIVE_RASHIFAL_SOURCE } from '../jobs/rashifalCron';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 import { getISTDateKey } from '../utils/timeUtils';
 
@@ -22,7 +22,7 @@ export async function getAdminRashifalCronStatus(req: Request, res: Response): P
       try {
         [totalCached, todayCached, totalPersonalRashifals, lastRecord] = await Promise.all([
           DailyRashifal.countDocuments(),
-          DailyRashifal.countDocuments({ date: todayStr, dayOffset: 0 }),
+          DailyRashifal.countDocuments({ date: todayStr, dayOffset: 0, source: LIVE_RASHIFAL_SOURCE }),
           Rashifal.countDocuments(),
           DailyRashifal.findOne().sort({ updatedAt: -1 }).lean(),
         ]);
@@ -162,7 +162,8 @@ export async function deleteAdminUserRashifal(req: Request, res: Response): Prom
 export async function triggerAdminRashifalCron(req: Request, res: Response): Promise<void> {
   try {
     console.log('⚡ [Admin] Manual trigger initiated for Daily Rashifal cron job...');
-    const result = await runDailyRashifalJob();
+    const force = req.body?.force === true || req.query?.force === 'true';
+    const result = await runDailyRashifalJob(force);
     sendSuccess(res, 200, 'Daily Rashifal batch executed successfully', result);
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to trigger Rashifal cron job');

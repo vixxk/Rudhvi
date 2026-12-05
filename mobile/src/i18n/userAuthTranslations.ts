@@ -63,6 +63,7 @@ export interface UserAuthTranslation {
   accountNotFoundMessage?: string;
   signUpNow?: string;
   cancel?: string;
+  networkError?: string;
 }
 
 export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
@@ -131,6 +132,7 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountNotFoundMessage: 'No devotee account was found with mobile number +91 {phone}. Please sign up first before logging in.',
     signUpNow: 'Sign Up Now',
     cancel: 'Cancel',
+    networkError: 'Unable to connect to the server. Please check your Wi-Fi connection and ensure the backend server is running.',
   },
 
   'हिन्दी (Hindi)': {
@@ -198,6 +200,7 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountNotFoundMessage: 'मोबाइल नंबर +91 {phone} के साथ कोई भक्त खाता नहीं मिला। कृपया लॉगिन करने से पहले साइन अप करें।',
     signUpNow: 'अभी साइन अप करें',
     cancel: 'रद्द करें',
+    networkError: 'सर्वर से कनेक्ट नहीं हो सका। कृपया अपना वाई-फाई कनेक्शन जांचें और सुनिश्चित करें कि बैकएंड सर्वर चल रहा है।',
   },
 
   'বাংলা (Bengali)': {
@@ -265,6 +268,7 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountNotFoundMessage: '+91 {phone} মোবাইল নম্বরে কোনো ভক্ত অ্যাকাউন্ট পাওয়া যায়নি। লগইন করার আগে অনুগ্রহ করে সাইন আপ করুন।',
     signUpNow: 'এখনই সাইন আপ করুন',
     cancel: 'বাতিল',
+    networkError: 'সার্ভারের সাথে সংযোগ করা যায়নি। অনুগ্রহ করে আপনার ওয়াই-ফাই সংযোগ পরীক্ষা করুন এবং নিশ্চিত করুন যে ব্যাকএন্ড সার্ভার চলছে।',
   },
 
   'తెలుగు (Telugu)': {
@@ -332,6 +336,7 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountNotFoundMessage: '+91 {phone} మొబైల్ నంబర్‌తో భక్తుని ఖాతా కనుగొనబడలేదు. దయచేసి లాగిన్ చేయడానికి ముందు సైన్ అప్ చేయండి.',
     signUpNow: 'ఇప్పుడే సైన్ అప్ చేయండి',
     cancel: 'రద్దు చేయండి',
+    networkError: 'సర్వర్‌కు కనెక్ట్ చేయడం సాధ్యం కాలేదు. దయచేసి మీ వై-ఫై కనెక్షన్‌ను తనిఖీ చేసి, బ్యాకెండ్ సర్వర్ నడుస్తుందని నిర్ధారించుకోండి.',
   },
 
   'मराठी (Marathi)': {
@@ -399,6 +404,7 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountNotFoundMessage: '+91 {phone} मोबाईल क्रमांकावर कोणतेही भक्त खाते आढळले नाही. कृपया लॉगिन करण्यापूर्वी साइन अप करा.',
     signUpNow: 'आता साइन अप करा',
     cancel: 'रद्द करा',
+    networkError: 'सर्व्हरशी कनेक्ट होऊ शकले नाही. कृपया तुमचे वाय-फाय कनेक्शन तपासा आणि बॅकएंड सर्व्हर चालू असल्याची खात्री करा.',
   },
 
   'தமிழ் (Tamil)': {
@@ -466,6 +472,7 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountNotFoundMessage: '+91 {phone} மொபைல் எண்ணுடன் பக்தர் கணக்கு எதுவும் கிடைக்கவில்லை. உள்நுழைவதற்கு முன் பதிவு செய்யவும்.',
     signUpNow: 'இப்போதே பதிவு செய்யவும்',
     cancel: 'ரத்து செய்',
+    networkError: 'சேவையகத்துடன் இணைக்க முடியவில்லை. உங்கள் Wi-Fi இணைப்பைச் சரிபார்த்து, பின்தளச் சேவையகம் இயங்குகிறதா என உறுதிப்படுத்தவும்.',
   },
 
   'ગુજરાતી (Gujarati)': {
@@ -533,6 +540,7 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountNotFoundMessage: 'મોબાઇલ નંબર +91 {phone} સાથે કોઈ ભક્ત ખાતું મળ્યું નથી. કૃપા કરીને લૉગિન કરતાં પહેલાં સાઇન અપ કરો.',
     signUpNow: 'હમણાં સાઇન અપ કરો',
     cancel: 'રદ કરો',
+    networkError: 'સર્વર સાથે કનેક્ટ થઈ શક્યું નથી. કૃપા કરીને તમારું Wi-Fi કનેક્શન તપાસો અને ખાતરી કરો કે બેકએન્ડ સર્વર ચાલી રહ્યું છે.',
   },
 
   'ಕನ್ನಡ (Kannada)': {
@@ -600,6 +608,7 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountNotFoundMessage: '+91 {phone} ಮೊಬೈಲ್ ಸಂಖ್ಯೆಯೊಂದಿಗೆ ಯಾವುದೇ ಭಕ್ತ ಖಾತೆ ಕಂಡುಬಂದಿಲ್ಲ. ದಯವಿಟ್ಟು ಲಾಗಿನ್ ಮಾಡುವ ಮೊದಲು ಸೈನ್ ಅಪ್ ಮಾಡಿ.',
     signUpNow: 'ಈಗ ಸೈನ್ ಅಪ್ ಮಾಡಿ',
     cancel: 'ರದ್ದುಮಾಡಿ',
+    networkError: 'ಸರ್ವರ್‌ಗೆ ಸಂಪರ್ಕಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ನಿಮ್ಮ Wi-Fi ಸಂಪರ್ಕವನ್ನು ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಬ್ಯಾಕೆಂಡ್ ಸರ್ವರ್ ಚಾಲನೆಯಲ್ಲಿದೆ ಎಂದು ಖಚಿತಪಡಿಸಿಕೊಳ್ಳಿ.',
   },
 
   'മലയാളം (Malayalam)': {
@@ -667,6 +676,7 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountNotFoundMessage: '+91 {phone} മൊബൈൽ നമ്പറിൽ ഭക്തന്റെ അക്കൗണ്ട് കണ്ടെത്താനായില്ല. ലോഗിൻ ചെയ്യുന്നതിന് മുമ്പ് ദയവായി സൈൻ അപ്പ് ചെയ്യുക.',
     signUpNow: 'ഇപ്പോൾ സൈൻ അപ്പ് ചെയ്യുക',
     cancel: 'റദ്ദാക്കുക',
+    networkError: 'സെർവറുമായി ബന്ധപ്പെടാൻ കഴിഞ്ഞില്ല. ദയവായി നിങ്ങളുടെ Wi-Fi കണക്ഷൻ പരിശോധിച്ച് ബാക്കെൻഡ് സെർവർ പ്രവർത്തിക്കുന്നുണ്ടെന്ന് ഉറപ്പാക്കുക.',
   },
 
   'ਪੰਜਾਬੀ (Punjabi)': {
@@ -734,6 +744,7 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountNotFoundMessage: '+91 {phone} ਮੋਬਾਈਲ ਨੰਬਰ ਨਾਲ ਕੋਈ ਭਗਤ ਖਾਤਾ ਨਹੀਂ ਮਿਲਿਆ। ਕਿਰਪਾ ਕਰਕੇ ਲੌਗਇਨ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਸਾਈਨ ਅੱਪ ਕਰੋ।',
     signUpNow: 'ਹੁਣੇ ਸਾਈਨ ਅੱਪ ਕਰੋ',
     cancel: 'ਰੱਦ ਕਰੋ',
+    networkError: 'ਸਰਵਰ ਨਾਲ ਕਨੈਕਟ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਕਿਰਪਾ ਕਰਕੇ ਆਪਣਾ Wi-Fi ਕਨੈਕਸ਼ਨ ਚੈੱਕ ਕਰੋ ਅਤੇ ਯਕੀਨੀ ਬਣਾਓ ਕਿ ਬੈਕਐਂਡ ਸਰਵਰ ਚੱਲ ਰਿਹਾ ਹੈ।',
   },
 
   'ଓଡ଼ିଆ (Odia)': {
@@ -801,6 +812,7 @@ export const USER_AUTH_TRANSLATIONS: Record<string, UserAuthTranslation> = {
     accountNotFoundMessage: '+91 {phone} ମୋବାଇଲ୍ ନମ୍ବର ସହିତ କୌଣସି ଭକ୍ତ ଖାତା ମିଳିଲା ନାହିଁ। ଦୟାକରି ଲଗଇନ୍ କରିବା ପୂର୍ବରୁ ସାଇନ୍ ଅପ୍ କରନ୍ତୁ।',
     signUpNow: 'ଏବେ ସାଇନ୍ ଅପ୍ କରନ୍ତୁ',
     cancel: 'ବାତିଲ୍ କରନ୍ତୁ',
+    networkError: 'ସର୍ଭର ସହିତ ସଂଯୋଗ ହୋଇପାରିଲା ନାହିଁ। ଦୟାକରି ଆପଣଙ୍କ Wi-Fi ସଂଯୋଗ ଯାଞ୍ଚ କରନ୍ତୁ ଏବଂ ବ୍ୟାକଏଣ୍ଡ ସର୍ଭର ଚାଲୁଛି କି ନାହିଁ ନିଶ୍ଚିତ କରନ୍ତୁ।',
   },
 };
 

@@ -23,7 +23,11 @@ import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { useResponsive } from '../../../theme/useResponsive';
 import { getUserAuthTranslation } from '../../../i18n/userAuthTranslations';
-import { sendUserOtpApi, loginUserOtpApi } from '../../../api/apiClient';
+import {
+  sendUserOtpApi,
+  loginUserOtpApi,
+  isApiConnectionError,
+} from '../../../api/apiClient';
 import { persistPendingUserSession } from '../../../context/AuthContext';
 import VedicPopupModal from '../../common/VedicPopupModal';
 
@@ -105,10 +109,12 @@ export default function UserLoginScreen({
         return;
       }
       setStep('otp');
-      setOtp('1234'); // Pre-fill mock OTP for optimal developer & reviewer convenience
-    } catch {
-      setStep('otp');
-      setOtp('1234');
+      setOtp(res?.data?.otp ? String(res.data.otp).slice(0, 4) : '1234');
+    } catch (err: any) {
+      const msg = isApiConnectionError(err)
+        ? strings.networkError || err?.message || 'Unable to connect to the server.'
+        : err?.data?.message || err?.message || strings.networkError || 'Failed to send OTP.';
+      setErrorMsg(msg);
     } finally {
       setIsLoading(false);
     }
@@ -139,9 +145,23 @@ export default function UserLoginScreen({
         setErrorMsg('Account not found. Please sign up first.');
       }
     } catch (err: any) {
-      const msg = err?.data?.message || err?.message || 'Account not found. Please sign up first before logging in.';
+      if (isApiConnectionError(err)) {
+        setErrorMsg(
+          strings.networkError ||
+            err?.message ||
+            'Unable to connect to the server. Please check your Wi-Fi connection and ensure the backend server is running.'
+        );
+        return;
+      }
+
+      const msg =
+        err?.data?.message ||
+        err?.message ||
+        'Account not found. Please sign up first before logging in.';
       setErrorMsg(msg);
-      setAccountNotFoundVisible(true);
+      if (err?.status === 404 || err?.data?.needsSignup) {
+        setAccountNotFoundVisible(true);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -292,8 +312,16 @@ export default function UserLoginScreen({
                     setErrorMsg('');
                   }}
                   onResendOtp={() => {
-                    sendUserOtpApi(mobileNumber);
-                    setOtpResentModalVisible(true);
+                    setErrorMsg('');
+                    sendUserOtpApi(mobileNumber)
+                      .then(() => setOtpResentModalVisible(true))
+                      .catch((err: any) => {
+                        setErrorMsg(
+                          isApiConnectionError(err)
+                            ? strings.networkError || err?.message || 'Unable to connect to the server.'
+                            : err?.data?.message || err?.message || 'Failed to resend OTP.'
+                        );
+                      });
                   }}
                   strings={strings}
                   error={errorMsg}

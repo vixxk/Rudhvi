@@ -7,92 +7,6 @@ import { sendSuccess, sendError } from '../utils/apiResponse';
 import { sanitizeCrossDeviceAvatar } from '../utils/mediaUrl';
 
 export const SEED_ASTROLOGERS: Partial<IAstrologer>[] = [
-  // VERIFIED HUMAN ASTROLOGERS
-  {
-    name: 'Acharya Somesh',
-    prefix: 'Acharya',
-    type: 'verified',
-    avatarUrl: '/assets/astrologers/verified_acharya.jpg',
-    isVerified: true,
-    isTopRated: true,
-    isOnline: true,
-    skills: ['Vedic Astrology', 'Kundli'],
-    categories: ['all', 'career', 'marriage'],
-    languages: ['Hindi', 'Bengali', 'English'],
-    experienceYears: 18,
-    rating: 4.9,
-    reviewCount: 12345,
-    pricePerMin: 20,
-    isFree: false,
-    callEnabled: true,
-    chatEnabled: true,
-    bio: 'Renowned expert in Parashara Vedic astrology, comprehensive Kundli analysis and career forecasting.',
-    waitMinutes: 0,
-  },
-  {
-    name: 'Jyotish Nandita',
-    prefix: 'Jyotish',
-    type: 'verified',
-    avatarUrl: '/assets/astrologers/ai_guru.jpg',
-    isVerified: true,
-    isTopRated: true,
-    isOnline: true,
-    skills: ['Love', 'Marriage'],
-    categories: ['all', 'love', 'marriage'],
-    languages: ['Hindi', 'English'],
-    experienceYears: 12,
-    rating: 4.8,
-    reviewCount: 8920,
-    pricePerMin: 18,
-    isFree: false,
-    callEnabled: true,
-    chatEnabled: true,
-    bio: 'Specialist in matchmaking, relationship harmony, and remedies for marital peace.',
-    waitMinutes: 0,
-  },
-  {
-    name: 'Pandit Arjun',
-    prefix: 'Pandit',
-    type: 'verified',
-    avatarUrl: '/assets/astrologers/verified_acharya.jpg',
-    isVerified: true,
-    isTopRated: false,
-    isOnline: true,
-    skills: ['Career', 'Business'],
-    categories: ['all', 'career', 'finance'],
-    languages: ['Hindi', 'Bengali'],
-    experienceYears: 10,
-    rating: 4.8,
-    reviewCount: 6430,
-    pricePerMin: 15,
-    isFree: false,
-    callEnabled: true,
-    chatEnabled: true,
-    bio: 'Practical career guidance, business ventures and auspicious muhurat consultation.',
-    waitMinutes: 0,
-  },
-  {
-    name: 'Acharya Raghav',
-    prefix: 'Acharya',
-    type: 'verified',
-    avatarUrl: '/assets/astrologers/verified_acharya.jpg',
-    isVerified: true,
-    isTopRated: false,
-    isOnline: true,
-    skills: ['Numerology', 'Family'],
-    categories: ['all', 'marriage', 'finance'],
-    languages: ['Hindi', 'English'],
-    experienceYears: 22,
-    rating: 4.7,
-    reviewCount: 4210,
-    pricePerMin: 22,
-    isFree: false,
-    callEnabled: true,
-    chatEnabled: true,
-    bio: '22+ years of Vedic numerology, ancestral dosha remedies and family peace consultations.',
-    waitMinutes: 0,
-  },
-
   // AI ASTROLOGERS
   {
     name: 'Acharya Somesh',
@@ -425,8 +339,8 @@ export async function getAstrologers(req: Request, res: Response): Promise<void>
       return true;
     });
 
-    // If database returned no documents, fallback to in-memory seed list
-    if (!items || items.length === 0) {
+    // If database is disconnected and returned no documents, fallback to in-memory seed list
+    if (mongoose.connection.readyState !== 1 && (!items || items.length === 0)) {
       items = SEED_ASTROLOGERS.filter((item) => {
         if (type && item.type !== type) return false;
         if (item.type === 'verified' && !item.isVerified) return false;
@@ -578,19 +492,5 @@ export async function getAstrologerById(req: Request, res: Response): Promise<vo
     sendSuccess(res, 200, 'Astrologer retrieved successfully', astrologer);
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to fetch astrologer');
-  }
-}
-
-/**
- * POST /api/astrologers/seed
- * Admin or dev helper to populate astrologers
- */
-export async function seedAstrologers(req: Request, res: Response): Promise<void> {
-  try {
-    await Astrologer.deleteMany({});
-    const inserted = await Astrologer.insertMany(SEED_ASTROLOGERS);
-    sendSuccess(res, 201, `Seeded ${inserted.length} astrologers successfully`, inserted);
-  } catch (error: any) {
-    sendError(res, 500, error.message || 'Failed to seed astrologers');
   }
 }

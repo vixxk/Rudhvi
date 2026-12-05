@@ -42,7 +42,7 @@ export function useSSE(targetUserId?: string): SSEUnreadState {
       }
 
       if (!resolvedUserId) {
-        resolvedUserId = 'astro_partner_default';
+        return;
       }
 
       if (xhrRef.current) {
@@ -52,7 +52,7 @@ export function useSSE(targetUserId?: string): SSEUnreadState {
         xhrRef.current = null;
       }
 
-      const baseUrl = (API_BASE_URL || 'http://localhost:5000/api').replace(/\/$/, '');
+      const baseUrl = API_BASE_URL.replace(/\/$/, '');
       const sseUrl = `${baseUrl}/consultations/unread-count/sse?userId=${encodeURIComponent(resolvedUserId)}`;
 
       const localXhr = new XMLHttpRequest();

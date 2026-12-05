@@ -19,6 +19,7 @@ export const env = {
   ASTROLOGY_API_BASE_URL: process.env.ASTROLOGY_API_BASE_URL || 'https://json.astrologyapi.com/v1',
   ASTROLOGY_CHAT_API_URL: process.env.ASTROLOGY_CHAT_API_URL || 'https://json-chat.astrologyapi.com/api/chat',
   ASTROLOGY_VISION_BASE_URL: process.env.ASTROLOGY_VISION_BASE_URL || 'https://vision.astrologyapi.com',
+  FIREWORKS_API_KEY: process.env.FIREWORKS_API_KEY || '',
   ADMIN_EMAIL: process.env.ADMIN_EMAIL || 'admin@rudhvi.com',
   ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || 'RudhviAdmin@2026',
   ADMIN_SECRET_KEY: process.env.ADMIN_SECRET_KEY || 'rudhvi_sacred_admin_secret_key_2026',

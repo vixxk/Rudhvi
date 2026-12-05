@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import mongoose from 'mongoose';
 import { Product, IProduct } from '../models/product.model';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 
@@ -125,17 +126,11 @@ export async function getProducts(req: Request, res: Response): Promise<void> {
       if (sort === 'price_desc') sortOption = { price: -1 };
 
       items = await Product.find(query).sort(sortOption).lean();
-
-      // Auto seed if empty collection
-      if (items.length === 0 && !search && (!category || category === 'all')) {
-        await Product.insertMany(SEED_PRODUCTS);
-        items = await Product.find(query).sort(sortOption).lean();
-      }
     } catch {
       items = [];
     }
 
-    if (!items || items.length === 0) {
+    if (mongoose.connection.readyState !== 1 && (!items || items.length === 0)) {
       items = SEED_PRODUCTS.filter((item) => {
         if (category && category !== 'all' && item.category !== category) return false;
         if (inStock === 'true' && !item.inStock) return false;
@@ -270,18 +265,5 @@ export async function deleteProduct(req: Request, res: Response): Promise<void> 
     sendSuccess(res, 200, 'Product deleted successfully', { id });
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to delete product');
-  }
-}
-
-/**
- * POST /api/products/seed
- */
-export async function seedProducts(req: Request, res: Response): Promise<void> {
-  try {
-    await Product.deleteMany({});
-    const inserted = await Product.insertMany(SEED_PRODUCTS);
-    sendSuccess(res, 201, `Seeded ${inserted.length} products successfully`, inserted);
-  } catch (error: any) {
-    sendError(res, 500, error.message || 'Failed to seed products');
   }
 }

@@ -9,21 +9,6 @@ import { sanitizeCrossDeviceAvatar } from '../utils/mediaUrl';
 const userOtpCache = new Map<string, string>();
 export const inMemoryDevotees = new Map<string, any>();
 
-// Seed a default demo devotee account so test flows have a pre-registered devotee if needed
-inMemoryDevotees.set('9876543210', {
-  userId: 'user_9876543210',
-  fullName: 'Soumyajit Mukherjee',
-  countryCode: '+91',
-  mobileNumber: '9876543210',
-  isMobileVerified: true,
-  email: 'soumyajit@rudhvi.in',
-  gender: 'Male',
-  dateOfBirth: '1995-10-15',
-  preferredLanguage: 'English',
-  createdAt: new Date(),
-  updatedAt: new Date(),
-});
-
 function normalizeMobileNumber(mobile: string): string {
   const digits = String(mobile || '').replace(/[^0-9]/g, '');
   if (digits.length >= 10) return digits.slice(-10);
