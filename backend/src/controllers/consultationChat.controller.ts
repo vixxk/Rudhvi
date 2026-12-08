@@ -718,6 +718,11 @@ export async function respondToConsultation(req: Request, res: Response): Promis
           type: 'consultation',
           isRead: false,
           actionRoute: 'consultation_chat',
+          actionParams: {
+            sessionId: session.consultationId,
+            astrologerId: session.astrologerId,
+            astrologerName: session.astrologerName,
+          },
           iconName: 'chatbubbles-outline',
           iconColor: '#2E7D32',
         }).catch(() => null);
@@ -727,7 +732,15 @@ export async function respondToConsultation(req: Request, res: Response): Promis
           title: 'Consultation Accepted! 🌟',
           body: `${session.astrologerName} has accepted your request. Your live consultation is now active.`,
           priority: 'high',
-          data: { type: 'consultation_accepted', consultationId: session.consultationId, channel: session.channel },
+          data: {
+            type: 'consultation_accepted',
+            actionRoute: 'consultation_chat',
+            consultationId: session.consultationId,
+            sessionId: session.consultationId,
+            astrologerId: session.astrologerId,
+            astrologerName: session.astrologerName,
+            channel: session.channel,
+          },
         }).catch(() => null);
       }
     } else {
@@ -744,6 +757,10 @@ export async function respondToConsultation(req: Request, res: Response): Promis
           type: 'consultation',
           isRead: false,
           actionRoute: 'verified_astrologers',
+          actionParams: {
+            astrologerId: session.astrologerId,
+            astrologerName: session.astrologerName,
+          },
           iconName: 'close-circle-outline',
           iconColor: '#C62828',
         }).catch(() => null);
@@ -752,7 +769,13 @@ export async function respondToConsultation(req: Request, res: Response): Promis
         PushService.sendPushNotification(session.userId, {
           title: 'Consultation Declined',
           body: `${session.astrologerName} was unable to accept your request: ${session.rejectionReason}`,
-          data: { type: 'consultation_rejected', consultationId: session.consultationId },
+          data: {
+            type: 'consultation_rejected',
+            actionRoute: 'verified_astrologers',
+            consultationId: session.consultationId,
+            astrologerId: session.astrologerId,
+            astrologerName: session.astrologerName,
+          },
         }).catch(() => null);
       }
     }

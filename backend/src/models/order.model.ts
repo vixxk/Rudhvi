@@ -5,6 +5,10 @@ export interface IOrderItem {
   title: string;
   price: number;
   quantity: number;
+  variantId?: string;
+  variantLabel?: string;
+  isAddOn?: boolean;
+  isFreeGift?: boolean;
   imageUrl?: string;
   category?: string;
 }
@@ -26,6 +30,7 @@ export interface IOrder extends Document {
   items: IOrderItem[];
   subtotal: number;
   discount: number;
+  couponCode?: string;
   deliveryFee: number;
   totalAmount: number;
   paymentStatus: 'Paid' | 'Pending';
@@ -49,6 +54,10 @@ const orderItemSchema = new Schema<IOrderItem>({
   title: { type: String, required: true },
   price: { type: Number, required: true },
   quantity: { type: Number, default: 1 },
+  variantId: { type: String, default: '' },
+  variantLabel: { type: String, default: '' },
+  isAddOn: { type: Boolean, default: false },
+  isFreeGift: { type: Boolean, default: false },
   imageUrl: { type: String, default: '' },
   category: { type: String, default: '' },
 });
@@ -89,6 +98,7 @@ const orderSchema = new Schema<IOrder>(
     items: [orderItemSchema],
     subtotal: { type: Number, required: true },
     discount: { type: Number, default: 0 },
+    couponCode: { type: String, default: '' },
     deliveryFee: { type: Number, default: 0 },
     totalAmount: { type: Number, required: true },
     paymentStatus: {

@@ -6,6 +6,10 @@ import {
   createPresignedReadUrl,
   verifyS3BucketHealth,
 } from '../utils/s3';
+import {
+  normalizeVideoBufferForStreaming,
+  getOrCreateSeekableMp4FromUrl,
+} from '../utils/videoNormalizer';
 
 const router = Router();
 
@@ -57,10 +61,27 @@ router.post('/upload', upload.single('file'), async (req: Request, res: Response
       'uploads';
 
     if (file) {
+      let uploadBuf = file.buffer;
+      let uploadName = file.originalname;
+      let uploadMime = file.mimetype;
+      let durationSeconds = 0;
+
+      if ((file.mimetype || '').toLowerCase().startsWith('video/')) {
+        const normalized = await normalizeVideoBufferForStreaming({
+          buffer: file.buffer,
+          originalName: file.originalname,
+          mimeType: file.mimetype,
+        });
+        uploadBuf = normalized.buffer;
+        uploadName = normalized.originalName;
+        uploadMime = normalized.mimeType;
+        durationSeconds = normalized.durationSeconds;
+      }
+
       const result = await uploadBufferToS3({
-        buffer: file.buffer,
-        originalName: file.originalname,
-        mimeType: file.mimetype,
+        buffer: uploadBuf,
+        originalName: uploadName,
+        mimeType: uploadMime,
         folder,
       });
 
@@ -68,7 +89,8 @@ router.post('/upload', upload.single('file'), async (req: Request, res: Response
         success: true,
         data: {
           ...result,
-          name: file.originalname,
+          name: uploadName,
+          durationSeconds,
         },
       });
       return;
@@ -87,8 +109,19 @@ router.post('/upload', upload.single('file'), async (req: Request, res: Response
         }
       }
 
-      const buffer = Buffer.from(rawBase64, 'base64');
-      const originalName = req.body?.originalName || `media_${Date.now()}.${mimeType.split('/')[1] || 'jpg'}`;
+      let buffer: Buffer = Buffer.from(rawBase64, 'base64');
+      let originalName = req.body?.originalName || `media_${Date.now()}.${mimeType.split('/')[1] || 'jpg'}`;
+
+      if ((mimeType || '').toLowerCase().startsWith('video/')) {
+        const normalized = await normalizeVideoBufferForStreaming({
+          buffer,
+          originalName,
+          mimeType,
+        });
+        buffer = normalized.buffer;
+        originalName = normalized.originalName;
+        mimeType = normalized.mimeType;
+      }
 
       const result = await uploadBufferToS3({
         buffer,
@@ -163,6 +196,33 @@ router.get('/signed-url', async (req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       message: err?.message || 'Failed to generate signed read URL',
+    });
+  }
+});
+
+/**
+ * GET /api/v1/media/stream-video?url=...
+ * Ensures legacy/unindexed S3 videos are remuxed to faststart MP4 with byte-range seeking.
+ */
+router.get('/stream-video', async (req: Request, res: Response) => {
+  try {
+    const rawUrl = typeof req.query?.url === 'string' ? req.query.url.trim() : '';
+    if (!rawUrl) {
+      res.status(400).json({ success: false, message: 'url query parameter is required' });
+      return;
+    }
+
+    const cachedMp4Path = await getOrCreateSeekableMp4FromUrl(rawUrl);
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.sendFile(cachedMp4Path, { acceptRanges: true, maxAge: 86400000 });
+  } catch (err: any) {
+    const msg = err?.message || 'Failed to prepare seekable video stream';
+    const statusCode = msg.includes('not permitted') ? 403 : 500;
+    res.status(statusCode).json({
+      success: false,
+      message: msg,
     });
   }
 });

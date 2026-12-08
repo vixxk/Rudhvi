@@ -1,6 +1,7 @@
 import app from './app';
 import { env } from './config/env';
 import { connectDB } from './config/db';
+import { migrateChadhavaDirectPricing, seedRevisionSpecOnce } from './services/revisionSeed.service';
 import { initRashifalCron } from './jobs/rashifalCron';
 import { initScheduleReminderCron } from './jobs/scheduleReminderCron';
 import { initAbandonedCartCron } from './jobs/abandonedCartCron';
@@ -8,6 +9,13 @@ import { initAbandonedCartCron } from './jobs/abandonedCartCron';
 const startServer = async (): Promise<void> => {
   // Connect to MongoDB Atlas
   await connectDB();
+  // Ensure Revision Spec demo data is seeded at most once
+  await seedRevisionSpecOnce().catch((err) => {
+    console.warn('⚠️ One-time revision seed check skipped:', (err as Error).message);
+  });
+  await migrateChadhavaDirectPricing().catch((err) => {
+    console.warn('⚠️ Chadhava direct pricing migration skipped:', (err as Error).message);
+  });
 
   // Initialize Daily Rashifal midnight cron job
   initRashifalCron();

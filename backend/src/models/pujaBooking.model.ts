@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { PujaModuleType } from './pujaCatalog.model';
 
 export interface IDevotee {
   name: string;
@@ -10,9 +11,36 @@ export interface IOptionalSeva {
   id: string;
   name: string;
   price: number;
+  quantity?: number;
+}
+
+export interface IBookedPackageLine {
+  id: string;
+  name: string;
+  devoteeCount: number;
+  price: number;
+  quantity: number;
+  purchaseType?: 'one_time' | 'subscription';
+  billingCycle?: 'Weekly' | 'Monthly' | 'Quarterly' | 'Yearly';
+}
+
+export type ChadhavaFulfilmentStatus =
+  | 'Confirmed'
+  | 'Sankalp Chanted'
+  | 'Seva Performed'
+  | 'Prasad Packing'
+  | 'Prasad Shipped'
+  | 'Completed';
+
+export interface IBookingAuditEntry {
+  action: string;
+  actor: string;
+  timestamp: Date;
 }
 
 export interface IPujaBooking extends Document {
+  moduleType: PujaModuleType;
+  pujaId?: string;
   userId: string;
   pujaTitle: string;
   templeLocation: string;
@@ -23,12 +51,16 @@ export interface IPujaBooking extends Document {
     devoteeCount: number;
     price: number;
   };
+  selectedPackages: IBookedPackageLine[];
   devotees: IDevotee[];
   contactDetails: {
     phone: string;
     email: string;
   };
   optionalSevas: IOptionalSeva[];
+  comboDiscountAmount?: number;
+  couponCode?: string;
+  discountAmount?: number;
   totalAmount: number;
   deliveryAddress?: {
     id?: string;
@@ -43,10 +75,19 @@ export interface IPujaBooking extends Document {
   };
   requiresShipping?: boolean;
   status: 'pending' | 'confirmed' | 'completed';
+  fulfilmentStatus?: string;
+  chadhavaImage?: string;
+  courierPartner?: string;
+  awbTracking?: string;
+  trackingLink?: string;
+  statusNote?: string;
+  auditActivity?: IBookingAuditEntry[];
   pujaSlot?: string;
   panditName?: string;
   gatewayRef?: string;
   proofVideoUrl?: string;
+  proofImageUrl?: string;
+  proofMediaType?: 'image' | 'video' | 'both' | '';
   proofUploadedAt?: Date;
   sentOnWhatsapp?: boolean;
   sentOnWhatsappAt?: Date;
@@ -64,10 +105,31 @@ const optionalSevaSchema = new Schema<IOptionalSeva>({
   id: { type: String, required: true },
   name: { type: String, required: true },
   price: { type: Number, required: true },
+  quantity: { type: Number, default: 1 },
 });
+
+const bookedPackageLineSchema = new Schema<IBookedPackageLine>(
+  {
+    id: { type: String, required: true },
+    name: { type: String, required: true },
+    devoteeCount: { type: Number, default: 1 },
+    price: { type: Number, required: true },
+    quantity: { type: Number, default: 1 },
+    purchaseType: { type: String, enum: ['one_time', 'subscription'], default: 'one_time' },
+    billingCycle: { type: String, enum: ['Weekly', 'Monthly', 'Quarterly', 'Yearly'] },
+  },
+  { _id: false }
+);
 
 const pujaBookingSchema = new Schema<IPujaBooking>(
   {
+    moduleType: {
+      type: String,
+      enum: ['puja', 'chadhava'],
+      default: 'puja',
+      index: true,
+    },
+    pujaId: { type: String, default: '' },
     userId: {
       type: String,
       default: 'default_user',
@@ -91,12 +153,19 @@ const pujaBookingSchema = new Schema<IPujaBooking>(
       devoteeCount: { type: Number, default: 1 },
       price: { type: Number, default: 499 },
     },
+    selectedPackages: {
+      type: [bookedPackageLineSchema],
+      default: [],
+    },
     devotees: [devoteeSchema],
     contactDetails: {
       phone: { type: String, default: '+91 9XXXX XX482' },
       email: { type: String, default: 'demo@example.com' },
     },
     optionalSevas: [optionalSevaSchema],
+    comboDiscountAmount: { type: Number, default: 0 },
+    couponCode: { type: String, default: '' },
+    discountAmount: { type: Number, default: 0 },
     totalAmount: {
       type: Number,
       default: 499,
@@ -121,6 +190,43 @@ const pujaBookingSchema = new Schema<IPujaBooking>(
       enum: ['pending', 'confirmed', 'completed'],
       default: 'confirmed',
     },
+    fulfilmentStatus: {
+      type: String,
+      default: 'Confirmed',
+    },
+    chadhavaImage: {
+      type: String,
+      default: '',
+    },
+    courierPartner: {
+      type: String,
+      default: '',
+    },
+    awbTracking: {
+      type: String,
+      default: '',
+    },
+    trackingLink: {
+      type: String,
+      default: '',
+    },
+    statusNote: {
+      type: String,
+      default: '',
+    },
+    auditActivity: {
+      type: [
+        new Schema<IBookingAuditEntry>(
+          {
+            action: { type: String, required: true },
+            actor: { type: String, default: 'Admin' },
+            timestamp: { type: Date, default: Date.now },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
     pujaSlot: {
       type: String,
       default: '',
@@ -134,6 +240,14 @@ const pujaBookingSchema = new Schema<IPujaBooking>(
       default: '',
     },
     proofVideoUrl: {
+      type: String,
+      default: '',
+    },
+    proofImageUrl: {
+      type: String,
+      default: '',
+    },
+    proofMediaType: {
       type: String,
       default: '',
     },

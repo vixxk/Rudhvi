@@ -9,6 +9,7 @@ import { Kundli } from '../models/kundli.model';
 import { Rashifal } from '../models/rashifal.model';
 import { WalletTransaction } from '../models/walletTransaction.model';
 import Notification from '../models/notification.model';
+import PushService from '../services/pushService';
 import sseService from '../services/sseService';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 
@@ -239,10 +240,16 @@ export async function adjustUserWallet(req: Request, res: Response): Promise<voi
       userId: canonicalUserId,
       title: isDebit ? 'Wallet Balance Adjusted' : 'Wallet Credited! ✨',
       message: `${isDebit ? 'Debited' : 'Credited'} ₹${effectiveAmount} (${note || 'Admin adjustment'}). New balance: ₹${newBalance}.`,
-      type: 'wallet',
+      type: 'recharge',
       isRead: false,
       actionRoute: 'recharge',
     }).catch(() => {});
+
+    await PushService.sendPushNotification(canonicalUserId, {
+      title: isDebit ? 'Wallet Balance Adjusted' : 'Wallet Credited! ✨',
+      body: `${isDebit ? 'Debited' : 'Credited'} ₹${effectiveAmount}. New balance: ₹${newBalance}.`,
+      data: { type: 'balance_updated', actionRoute: 'recharge', walletBalance: newBalance },
+    }).catch(() => null);
 
     await sseService.notifyUser(canonicalUserId, {
       type: 'balance_updated',

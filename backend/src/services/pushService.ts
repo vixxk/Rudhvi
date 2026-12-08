@@ -349,28 +349,28 @@ export const PushService = {
     PushService.sendPushNotification(recipientId, {
       title: 'Wallet Recharged',
       body: `₹${amountRupees} has been added to your Rudhvi wallet.`,
-      data: { type: 'payment_success', amount: amountRupees },
+      data: { type: 'payment_success', actionRoute: 'recharge', amount: amountRupees },
     }),
 
   sendZeroBalanceNotification: async (recipientId: string) =>
     PushService.sendPushNotification(recipientId, {
       title: 'Low Wallet Balance',
       body: 'Your Rudhvi wallet balance is low. Recharge to continue consultations.',
-      data: { type: 'zero_balance' },
+      data: { type: 'zero_balance', actionRoute: 'recharge' },
     }),
 
   sendAstrologerApprovalNotification: async (astrologerId: string) =>
     PushService.sendPushNotification(astrologerId, {
       title: 'Application Approved',
       body: 'Your astrologer profile has been verified. You can now receive consultations!',
-      data: { type: 'astrologer_approved' },
+      data: { type: 'astrologer_approved', actionRoute: 'profile' },
     }),
 
   sendAstrologerRejectionNotification: async (astrologerId: string, reason?: string) =>
     PushService.sendPushNotification(astrologerId, {
       title: 'Application Update',
       body: reason || 'Your astrologer application requires updates. Please check your status.',
-      data: { type: 'astrologer_rejected' },
+      data: { type: 'astrologer_rejected', actionRoute: 'profile' },
     }),
 };
 

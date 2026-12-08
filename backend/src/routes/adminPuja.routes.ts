@@ -39,6 +39,43 @@ import {
 } from '../controllers/adminPuja.controller';
 import { loginAdmin, getAdminSession } from '../controllers/adminAuth.controller';
 import { requireAdminAuth } from '../middlewares/adminAuth.middleware';
+import {
+  listCategories,
+  createCategory,
+  updateCategory,
+  deleteCategory,
+  listPackages,
+  createPackage,
+  updatePackage,
+  deletePackage,
+  listAddOns,
+  createAddOn,
+  updateAddOn,
+  deleteAddOn,
+  createAddOnGroup,
+  updateAddOnGroup,
+  deleteAddOnGroup,
+  getModuleSettings,
+  updateModuleSettings,
+  listAdminItems,
+  getAdminItemById,
+  createAdminItem,
+  updateAdminItem,
+  deleteAdminItem,
+  toggleItemFeatured,
+} from '../controllers/pujaCatalog.controller';
+import { listAdminSubscriptions } from '../controllers/chadhavaSubscription.controller';
+import {
+  getStoreSettingsEndpoint,
+  updateStoreSettingsEndpoint,
+  listAdminCoupons,
+  createAdminCoupon,
+  updateAdminCoupon,
+  toggleAdminCoupon,
+  deleteAdminCoupon,
+  getRevisionSeedStatusEndpoint,
+  runRevisionSeedOnceEndpoint,
+} from '../controllers/storeAndCoupon.controller';
 
 const router = Router();
 
@@ -105,5 +142,52 @@ router.delete('/astrologers/:id', deleteAdminAstrologer);
 // System Overview
 router.get('/overview', getAdminOverviewMetrics);
 router.get('/transactions', getDailyTransactions);
+
+// Modular Online Puja & Chadhava Management (?moduleType=puja|chadhava)
+router.get('/puja-module/categories', listCategories);
+router.post('/puja-module/categories', createCategory);
+router.put('/puja-module/categories/:id', updateCategory);
+router.delete('/puja-module/categories/:id', deleteCategory);
+
+router.get('/puja-module/packages', listPackages);
+router.post('/puja-module/packages', createPackage);
+router.put('/puja-module/packages/:id', updatePackage);
+router.delete('/puja-module/packages/:id', deletePackage);
+
+router.get('/puja-module/addons', listAddOns);
+router.post('/puja-module/addons', createAddOn);
+router.put('/puja-module/addons/:id', updateAddOn);
+router.delete('/puja-module/addons/:id', deleteAddOn);
+
+router.post('/puja-module/addon-groups', createAddOnGroup);
+router.put('/puja-module/addon-groups/:id', updateAddOnGroup);
+router.delete('/puja-module/addon-groups/:id', deleteAddOnGroup);
+
+router.get('/puja-module/settings', getModuleSettings);
+router.put('/puja-module/settings', updateModuleSettings);
+
+router.get('/puja-module/items', listAdminItems);
+router.get('/puja-module/items/:id', getAdminItemById);
+router.post('/puja-module/items', createAdminItem);
+router.put('/puja-module/items/:id', updateAdminItem);
+router.delete('/puja-module/items/:id', deleteAdminItem);
+router.patch('/puja-module/items/:id/featured', toggleItemFeatured);
+
+router.get('/chadhava-subscriptions', listAdminSubscriptions);
+
+// Store Global Settings (Trust Cards, Partner Logos, Pincode Rules)
+router.get('/store-settings', getStoreSettingsEndpoint);
+router.put('/store-settings', updateStoreSettingsEndpoint);
+
+// Coupons Management (Spec 3.2)
+router.get('/coupons', listAdminCoupons);
+router.post('/coupons', createAdminCoupon);
+router.put('/coupons/:id', updateAdminCoupon);
+router.patch('/coupons/:id/toggle', toggleAdminCoupon);
+router.delete('/coupons/:id', deleteAdminCoupon);
+
+// One-time Revision Spec Demo Seed (safe, idempotent)
+router.get('/seed-revision-demo/status', getRevisionSeedStatusEndpoint);
+router.post('/seed-revision-demo', runRevisionSeedOnceEndpoint);
 
 export default router;

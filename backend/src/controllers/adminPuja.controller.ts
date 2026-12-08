@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
 import { PujaConfig, IPujaConfig } from '../models/pujaConfig.model';
+import { PujaPackage } from '../models/pujaCatalog.model';
+import { classifyPackageTier, extractObjectIds } from './pujaCatalog.controller';
 import { PujaBooking } from '../models/pujaBooking.model';
 import { Astrologer } from '../models/astrologer.model';
 import { AstrologerAccount } from '../models/astrologerAccount.model';
@@ -26,7 +28,12 @@ export async function getAdminPujaCatalogue(req: Request, res: Response): Promis
   try {
     let configs: any[] = [];
     try {
-      configs = await PujaConfig.find().sort({ updatedAt: -1, createdAt: -1 }).lean();
+      const requestedModule = req.query.moduleType === 'chadhava' ? 'chadhava' : 'puja';
+      const filter =
+        requestedModule === 'chadhava'
+          ? { moduleType: 'chadhava' }
+          : { $or: [{ moduleType: 'puja' }, { moduleType: { $exists: false } }] };
+      configs = await PujaConfig.find(filter).sort({ updatedAt: -1, createdAt: -1 }).lean();
     } catch {
       configs = [];
     }
@@ -216,6 +223,82 @@ export async function updateAdminPujaConfig(req: Request, res: Response): Promis
       query = { $or: [{ pujaId }, { _id: rawId }] };
     }
 
+    // Sync enabled/disabled priceTiers with modular packageIds if this puja already uses modular packages
+    const existing = await PujaConfig.findOne(query).lean();
+    if (
+      existing &&
+      Array.isArray(existing.packageIds) &&
+      existing.packageIds.length > 0 &&
+      Array.isArray(data.priceTiers) &&
+      data.priceTiers.length > 0
+    ) {
+      const allPujaPkgs = await PujaPackage.find({
+        $or: [{ moduleType: 'puja' }, { moduleType: { $exists: false } }],
+      })
+        .sort({ sortOrder: 1, price: 1 })
+        .lean();
+      const pkgById = new Map(allPujaPkgs.map((p: any) => [String(p._id), p]));
+      let nextPkgIds = extractObjectIds(existing.packageIds);
+
+      for (const tier of data.priceTiers) {
+        const tierKind = classifyPackageTier(`${tier.id || ''} ${tier.name || ''}`);
+        if (!tierKind) continue;
+
+        const hasKindInAttached = nextPkgIds.some((id) => {
+          const pkg = pkgById.get(id);
+          return pkg && classifyPackageTier(pkg.packageName, pkg.devoteeCount) === tierKind;
+        });
+
+        if (tier.enabled !== false) {
+          if (!hasKindInAttached) {
+            let candidate = allPujaPkgs.find(
+              (p: any) =>
+                p.active !== false && classifyPackageTier(p.packageName, p.devoteeCount) === tierKind
+            );
+            if (!candidate) {
+              const fallbackDevoteeCount = tierKind === 'family' ? 4 : tierKind === 'couple' ? 2 : 1;
+              const fallbackPrice = Number(
+                tier.offerPrice || tier.basePrice || (tierKind === 'family' ? 1599 : tierKind === 'couple' ? 999 : 499)
+              );
+              const createdPkg = await PujaPackage.create({
+                moduleType: 'puja',
+                packageName: String(tier.name || `${tierKind[0].toUpperCase()}${tierKind.slice(1)} Package`).trim(),
+                price: fallbackPrice,
+                image: `/pujas/${tierKind}_pkg.jpg`,
+                packageDescription: `<p>Includes personalized Sankalp and temple blessing for ${fallbackDevoteeCount} devotee${fallbackDevoteeCount > 1 ? 's' : ''}.</p>`,
+                devoteeCount: fallbackDevoteeCount,
+                oneTimeEnabled: true,
+                oneTimePrice: fallbackPrice,
+                subscriptionEnabled: false,
+                active: true,
+                sortOrder: tierKind === 'single' ? 1 : tierKind === 'couple' ? 2 : 3,
+              });
+              candidate = createdPkg.toObject ? createdPkg.toObject() : createdPkg;
+              pkgById.set(String(candidate._id), candidate);
+              allPujaPkgs.push(candidate);
+            }
+            if (candidate?._id) {
+              nextPkgIds.push(String(candidate._id));
+            }
+          }
+        } else if (hasKindInAttached) {
+          const remaining = nextPkgIds.filter((id) => {
+            const pkg = pkgById.get(id);
+            return !pkg || classifyPackageTier(pkg.packageName, pkg.devoteeCount) !== tierKind;
+          });
+          if (remaining.length > 0) {
+            nextPkgIds = remaining;
+          }
+        }
+      }
+
+      updatePayload.packageIds = Array.from(new Set(nextPkgIds));
+    }
+
+    if (activeTiers.length > 0) {
+      updatePayload.devoteeTypes = activeTiers.map((p: any) => p.name).join(' • ');
+    }
+
     const updated = await PujaConfig.findOneAndUpdate(
       query,
       { $set: updatePayload },
@@ -231,29 +314,51 @@ export async function updateAdminPujaConfig(req: Request, res: Response): Promis
 export async function getOperationalPujaBooking(req: Request, res: Response): Promise<void> {
   try {
     const bookingParam = (req.query.id || req.query.bookingId) as string;
+    const requestedModule = req.query.moduleType === 'chadhava' ? 'chadhava' : req.query.moduleType === 'puja' ? 'puja' : '';
     let latestBooking: any = null;
     try {
       if (bookingParam) {
-        const cleanId = bookingParam.replace(/^#?R?PUJ?-?/i, '');
+        const cleanId = bookingParam.replace(/^#?R?(PUJ?|CHD)-?/i, '').trim();
         const isObjectId = /^[0-9a-fA-F]{24}$/.test(cleanId);
-        latestBooking = await PujaBooking.findOne({
-          $or: [
-            { _id: isObjectId ? cleanId : null },
-            { pujaTitle: new RegExp(cleanId, 'i') },
-          ],
-        }).lean();
+        if (isObjectId) {
+          latestBooking = await PujaBooking.findById(cleanId).lean();
+        } else if (/^[0-9a-fA-F]{6}$/.test(cleanId)) {
+          const candidates = await PujaBooking.find(
+            requestedModule ? { moduleType: requestedModule === 'chadhava' ? 'chadhava' : { $ne: 'chadhava' } } : {}
+          )
+            .sort({ createdAt: -1 })
+            .limit(200)
+            .lean();
+          latestBooking =
+            candidates.find((c: any) => String(c._id || '').toLowerCase().endsWith(cleanId.toLowerCase())) || null;
+        }
+        if (!latestBooking) {
+          latestBooking = await PujaBooking.findOne({
+            $or: [
+              { _id: isObjectId ? cleanId : null },
+              { pujaTitle: new RegExp(cleanId, 'i') },
+            ],
+          }).lean();
+        }
       }
       if (!latestBooking) {
-        latestBooking = await PujaBooking.findOne().sort({ createdAt: -1 }).lean();
+        const moduleQuery =
+          requestedModule === 'chadhava'
+            ? { moduleType: 'chadhava' }
+            : requestedModule === 'puja'
+            ? { moduleType: { $ne: 'chadhava' } }
+            : {};
+        latestBooking = await PujaBooking.findOne(moduleQuery).sort({ createdAt: -1 }).lean();
       }
     } catch {}
 
-    const pkgName = latestBooking?.selectedPackage?.name || 'Single';
+    const isChadhava = latestBooking?.moduleType === 'chadhava';
+    const pkgName = latestBooking?.selectedPackage?.name || (isChadhava ? 'Offering' : 'Single');
     const pkgPrice = latestBooking?.selectedPackage?.price ?? 0;
     const sevaItems = (latestBooking?.optionalSevas || []).map((s: any) => ({
       name: s.name,
-      qty: 1,
-      value: `₹${s.price ?? 0}`,
+      qty: Number(s.quantity || 1),
+      value: `₹${(Number(s.price || 0) * Number(s.quantity || 1)).toLocaleString('en-IN')}`,
     }));
 
     const devoteeNames = (latestBooking?.devotees || [])
@@ -270,11 +375,39 @@ export async function getOperationalPujaBooking(req: Request, res: Response): Pr
       latestBooking?.selectedPackage?.name ||
       (devoteeCount === 1 ? 'Single' : devoteeCount === 2 ? 'Couple' : 'Family');
 
-    const billingItems = [
-      { name: `${pkgName} devotee package`, qty: 1, value: `₹${pkgPrice}` },
-      ...sevaItems,
-    ];
-    const grandTotal = `₹${latestBooking?.totalAmount ?? pkgPrice}`;
+    const selectedPackages: any[] = Array.isArray(latestBooking?.selectedPackages)
+      ? latestBooking.selectedPackages
+      : [];
+    const billingItems =
+      isChadhava && selectedPackages.length > 0
+        ? [
+            ...selectedPackages.map((line: any) => {
+              const qty = Number(line.quantity || 1);
+              const lineTotal = Number(line.price || 0) * qty;
+              const cycleSuffix =
+                line.purchaseType === 'subscription'
+                  ? ` (${line.billingCycle || 'Monthly'} Sub)`
+                  : ' (One-Time)';
+              return {
+                name: `${line.name || latestBooking?.pujaTitle || 'Chadhava'}${cycleSuffix}`,
+                qty,
+                value: `₹${lineTotal.toLocaleString('en-IN')}`,
+              };
+            }),
+            ...sevaItems,
+          ]
+        : [
+            { name: `${pkgName} devotee package`, qty: 1, value: `₹${pkgPrice.toLocaleString('en-IN')}` },
+            ...sevaItems,
+          ];
+    if (Number(latestBooking?.discountAmount || 0) > 0) {
+      billingItems.push({
+        name: `Coupon (${latestBooking.couponCode || 'Applied'})`,
+        qty: 1,
+        value: `-₹${Number(latestBooking.discountAmount).toLocaleString('en-IN')}`,
+      });
+    }
+    const grandTotal = `₹${Number(latestBooking?.totalAmount ?? pkgPrice).toLocaleString('en-IN')}`;
 
     const createdAtDate = latestBooking?.createdAt ? new Date(latestBooking.createdAt) : null;
     const formattedPaymentTime = createdAtDate
@@ -286,29 +419,61 @@ export async function getOperationalPujaBooking(req: Request, res: Response): Pr
         })
       : '—';
 
-    const statusLabel =
-      latestBooking?.status === 'completed'
+    const fulfilmentStatus =
+      latestBooking?.fulfilmentStatus ||
+      (latestBooking?.status === 'completed'
         ? 'Completed'
         : latestBooking?.status === 'pending'
         ? 'Pending'
-        : 'Confirmed';
+        : 'Confirmed');
+    const statusLabel = fulfilmentStatus;
+    const chadhavaStepMap: Record<string, number> = {
+      Confirmed: 1,
+      'Sankalp Chanted': 2,
+      'Seva Performed': 3,
+      'Prasad Packing': 4,
+      'Prasad Shipped': 5,
+      Completed: 6,
+    };
+    const chadhavaCurrentStep = chadhavaStepMap[fulfilmentStatus] || 1;
+
+    const deliveryAddrObj = latestBooking?.deliveryAddress;
+    const deliveryAddressFormatted =
+      deliveryAddrObj && deliveryAddrObj.addressLine1
+        ? [
+            deliveryAddrObj.fullName,
+            deliveryAddrObj.addressLine1,
+            deliveryAddrObj.addressLine2,
+            deliveryAddrObj.city,
+            deliveryAddrObj.state,
+            deliveryAddrObj.pincode,
+          ]
+            .filter(Boolean)
+            .join(', ')
+        : '';
 
     const booking = {
       rawId: latestBooking?._id ? latestBooking._id.toString() : '',
-      bookingId: latestBooking ? `#PUJ-${latestBooking._id.toString().slice(-6)}` : '—',
+      moduleType: isChadhava ? 'chadhava' : 'puja',
+      bookingId: latestBooking
+        ? `${isChadhava ? '#CHD' : '#PUJ'}-${latestBooking._id.toString().slice(-6)}`
+        : '—',
       status: latestBooking ? `Paid • ${statusLabel}` : 'No booking found',
-      currentStep: latestBooking?.status === 'completed' ? 4 : 3,
+      fulfilmentStatus,
+      currentStep: isChadhava ? chadhavaCurrentStep : latestBooking?.status === 'completed' ? 4 : 3,
       customer: latestBooking
         ? `${latestBooking?.devotees?.[0]?.name || 'Devotee'}${
             latestBooking?.contactDetails?.phone ? ` • ${latestBooking.contactDetails.phone}` : ''
           }`
         : '—',
       pujaAndSlot: latestBooking
-        ? `${latestBooking.pujaTitle || 'Online Puja'}${
-            latestBooking.pujaDate ? ` • ${latestBooking.pujaDate}` : ''
+        ? `${latestBooking.pujaTitle || (isChadhava ? 'Temple Chadhava' : 'Online Puja')}${
+            latestBooking.pujaDate ? ` • ${String(latestBooking.pujaDate).slice(0, 10)}` : ''
           }${latestBooking.pujaSlot ? ` ${latestBooking.pujaSlot}` : ''}`
         : '—',
+      pujaTitle: latestBooking?.pujaTitle || '',
       devoteeType,
+      selectedPackages,
       panditAssignment: latestBooking?.panditName || 'Pending Assignment',
       sankalpDetails: devoteeNames
         ? `${devoteeNames}`
@@ -321,7 +486,13 @@ export async function getOperationalPujaBooking(req: Request, res: Response): Pr
         gatewayRef: latestBooking?.gatewayRef || (latestBooking ? `RUD-${latestBooking._id.toString().slice(-8).toUpperCase()}` : '—'),
         paymentTime: formattedPaymentTime,
         orderStatus: statusLabel,
-        prasadShipping: sevaItems.length > 0 ? 'Seva / Add-on Included' : 'No Add-ons',
+        prasadShipping: latestBooking?.requiresShipping
+          ? 'Physical Prasad Shipping'
+          : sevaItems.length > 0
+          ? 'Seva / Add-on Included'
+          : isChadhava
+          ? 'Digital Darshan & Proof'
+          : 'No Add-ons',
       },
       pujaDetails: {
         title: latestBooking?.pujaTitle || '—',
@@ -330,6 +501,12 @@ export async function getOperationalPujaBooking(req: Request, res: Response): Pr
         slot: latestBooking?.pujaSlot || '—',
         templeLocation: latestBooking?.templeLocation || '—',
       },
+      requiresShipping: Boolean(latestBooking?.requiresShipping),
+      deliveryAddress: deliveryAddressFormatted,
+      courierPartner: latestBooking?.courierPartner || '',
+      awbTracking: latestBooking?.awbTracking || '',
+      trackingLink: latestBooking?.trackingLink || '',
+      statusNote: latestBooking?.statusNote || '',
       devotees: latestBooking?.devotees || [],
       contact: {
         phone: latestBooking?.contactDetails?.phone || '—',
@@ -337,9 +514,24 @@ export async function getOperationalPujaBooking(req: Request, res: Response): Pr
       },
       additions: latestBooking?.optionalSevas || [],
       proofVideoUrl: latestBooking?.proofVideoUrl || '',
+      proofImageUrl: latestBooking?.proofImageUrl || '',
+      proofMediaType: latestBooking?.proofMediaType || '',
       proofUploadedAt: latestBooking?.proofUploadedAt || null,
       sentOnWhatsapp: Boolean(latestBooking?.sentOnWhatsapp),
       sentOnWhatsappAt: latestBooking?.sentOnWhatsappAt || null,
+      auditActivity: (latestBooking?.auditActivity || []).map((a: any) => ({
+        title: a.action,
+        time: a.timestamp
+          ? new Date(a.timestamp).toLocaleString('en-IN', {
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: true,
+            })
+          : '',
+      })),
     };
     sendSuccess(res, 200, 'Operational puja booking retrieved', booking);
   } catch (error: any) {
@@ -349,38 +541,107 @@ export async function getOperationalPujaBooking(req: Request, res: Response): Pr
 
 export async function updateOperationalPujaBookingStatus(req: Request, res: Response): Promise<void> {
   try {
-    const { bookingId, status, currentStep, proofVideoUrl, sentOnWhatsapp, panditName } = req.body || {};
+    const {
+      bookingId,
+      status,
+      fulfilmentStatus,
+      currentStep,
+      proofVideoUrl,
+      proofImageUrl,
+      sentOnWhatsapp,
+      panditName,
+      courierPartner,
+      awbTracking,
+      trackingLink,
+      statusNote,
+      isTrackingSave,
+      isTrackingAlert,
+    } = req.body || {};
     const updateFields: Record<string, any> = {};
+    const now = new Date();
+    const auditActions: string[] = [];
 
-    if (status === 'pending' || status === 'confirmed' || status === 'completed') {
+    if (typeof fulfilmentStatus === 'string' && fulfilmentStatus.trim()) {
+      const cleanFulfilment = fulfilmentStatus.trim();
+      updateFields.fulfilmentStatus = cleanFulfilment;
+      updateFields.status = cleanFulfilment === 'Completed' ? 'completed' : 'confirmed';
+      auditActions.push(`Status updated to ${cleanFulfilment}`);
+    } else if (status === 'pending' || status === 'confirmed' || status === 'completed') {
       updateFields.status = status;
+      updateFields.fulfilmentStatus =
+        status === 'completed' ? 'Completed' : status === 'pending' ? 'Pending' : 'Confirmed';
+      auditActions.push(status === 'completed' ? 'Marked completed' : `Marked ${updateFields.fulfilmentStatus}`);
     }
-    if (typeof proofVideoUrl === 'string' && proofVideoUrl.trim()) {
+
+    const hasNewImage = typeof proofImageUrl === 'string' && Boolean(proofImageUrl.trim());
+    const hasNewVideo = typeof proofVideoUrl === 'string' && Boolean(proofVideoUrl.trim());
+
+    if (typeof proofImageUrl === 'string') {
+      updateFields.proofImageUrl = proofImageUrl.trim();
+      if (hasNewImage) {
+        updateFields.proofUploadedAt = now;
+        auditActions.push('Darshan proof image uploaded');
+      }
+    }
+    if (typeof proofVideoUrl === 'string') {
       updateFields.proofVideoUrl = proofVideoUrl.trim();
-      updateFields.proofUploadedAt = new Date();
+      if (hasNewVideo) {
+        updateFields.proofUploadedAt = now;
+        auditActions.push('Darshan proof video uploaded');
+      }
     }
     if (typeof sentOnWhatsapp === 'boolean') {
       updateFields.sentOnWhatsapp = sentOnWhatsapp;
       if (sentOnWhatsapp) {
-        updateFields.sentOnWhatsappAt = new Date();
+        updateFields.sentOnWhatsappAt = now;
       }
+      auditActions.push(sentOnWhatsapp ? 'Marked Sent on WhatsApp' : 'Unmarked Sent on WhatsApp');
     }
     if (typeof panditName === 'string') {
       updateFields.panditName = panditName.trim();
     }
+    if (courierPartner !== undefined) updateFields.courierPartner = String(courierPartner).trim();
+    if (awbTracking !== undefined) updateFields.awbTracking = String(awbTracking).trim();
+    if (trackingLink !== undefined) updateFields.trackingLink = String(trackingLink).trim();
+    if (statusNote !== undefined) updateFields.statusNote = String(statusNote).trim();
+    if (isTrackingSave || isTrackingAlert) {
+      auditActions.push(
+        isTrackingAlert
+          ? `Prasad tracking alert sent${awbTracking ? ` (AWB: ${awbTracking})` : ''}`
+          : `Prasad tracking saved${courierPartner ? ` • ${courierPartner}` : ''}`
+      );
+    }
+
+    const pushAuditEntries = auditActions.map((action) => ({
+      action,
+      actor: 'Admin',
+      timestamp: now,
+    }));
+
+    const updateOp: Record<string, any> = {};
+    if (Object.keys(updateFields).length > 0) updateOp.$set = updateFields;
+    if (pushAuditEntries.length > 0) updateOp.$push = { auditActivity: { $each: pushAuditEntries } };
 
     let updated: any = null;
     if (bookingId && /^[0-9a-fA-F]{24}$/.test(String(bookingId))) {
-      updated = await PujaBooking.findByIdAndUpdate(bookingId, { $set: updateFields }, { new: true }).lean();
+      updated = await PujaBooking.findByIdAndUpdate(bookingId, updateOp, { new: true }).lean();
     } else {
       const latest = await PujaBooking.findOne().sort({ createdAt: -1 });
       if (latest) {
         Object.assign(latest, updateFields);
+        if (pushAuditEntries.length > 0) {
+          latest.auditActivity = [...(latest.auditActivity || []), ...pushAuditEntries];
+        }
         updated = await latest.save();
       }
     }
 
-    if (typeof proofVideoUrl === 'string' && proofVideoUrl.trim() && updated) {
+    if (updated) {
+      const isChadhava = updated.moduleType === 'chadhava';
+      const shortCode = `${isChadhava ? '#CHD' : '#PUJ'}-${updated._id.toString().slice(-6).toUpperCase()}`;
+      const effectiveFulfilment =
+        updated.fulfilmentStatus ||
+        (updated.status === 'completed' ? 'Completed' : updated.status === 'pending' ? 'Pending' : 'Confirmed');
       const targetUserIds = new Set<string>([updated.userId || 'default_user']);
       const rawPhone = String(updated.contactDetails?.phone || '').replace(/\D/g, '');
       const last10 = rawPhone.length >= 10 ? rawPhone.slice(-10) : rawPhone;
@@ -395,37 +656,131 @@ export async function updateOperationalPujaBookingStatus(req: Request, res: Resp
           targetUserIds.add(matchedProfile.userId);
         }
       }
-
+      const recipientList = Array.from(targetUserIds).filter((uid) => uid && uid !== 'default_user');
+      const resolvedRecipients = recipientList.length > 0 ? recipientList : Array.from(targetUserIds);
       const ts = Date.now();
-      const recipientList = Array.from(targetUserIds);
-      await Promise.all(
-        recipientList.map((uid, idx) =>
-          Notification.create({
-            notificationId: `NOTIF_PUJA_PROOF_${updated._id}_${ts}_${idx}`,
-            userId: uid,
-            title: 'Pooja Video Uploaded',
-            message: `Your ${updated.pujaTitle || 'Online Puja'} pooja video is ready! Tap to view or download.`,
-            type: 'puja',
-            isRead: false,
-            actionRoute: 'puja_booking',
-            actionParams: {
-              bookingId: updated._id?.toString(),
-              proofVideoUrl: updated.proofVideoUrl,
-              pujaTitle: updated.pujaTitle || '',
-            },
-            iconName: 'videocam',
-            iconColor: '#9E1B22',
-          }).catch(() => {})
-        )
-      );
+      const actionRoute = isChadhava ? 'my_offerings' : 'puja_booking';
 
-      if (recipientList.length > 0) {
-        PushService.sendPushToMultiple(recipientList, {
-          title: 'Pooja Video Uploaded 🪔',
-          body: `Your ${updated.pujaTitle || 'Online Puja'} pooja video is ready! Tap to view or download.`,
-          data: {
-            type: 'puja_proof',
+      // Always push live SSE update to devotee app
+      for (const uid of Array.from(targetUserIds)) {
+        sseService
+          .notifyUser(uid, {
+            type: isChadhava ? 'chadhava_status_update' : 'puja_status_update',
             bookingId: updated._id?.toString(),
+            moduleType: isChadhava ? 'chadhava' : 'puja',
+            status: updated.status,
+            fulfilmentStatus: effectiveFulfilment,
+            proofImageUrl: updated.proofImageUrl || '',
+            proofVideoUrl: updated.proofVideoUrl || '',
+            courierPartner: updated.courierPartner || '',
+            awbTracking: updated.awbTracking || '',
+            trackingLink: updated.trackingLink || '',
+          })
+          .catch(() => null);
+      }
+
+      // Build notification when media proof uploaded OR status/tracking changed
+      let notifTitle = '';
+      let notifMsg = '';
+      let notifIcon = isChadhava ? 'flower-outline' : 'sparkles-outline';
+      let notifTypeTag = isChadhava ? 'chadhava_status_update' : 'puja_status_update';
+
+      if (hasNewImage || hasNewVideo) {
+        const uploadedKind =
+          hasNewImage && hasNewVideo ? 'photo & video' : hasNewImage ? 'photo' : 'video';
+        notifTitle = isChadhava
+          ? hasNewImage && hasNewVideo
+            ? 'Chadhava Darshan Media Ready 🪔'
+            : hasNewImage
+            ? 'Chadhava Darshan Photo Ready 📸'
+            : 'Chadhava Darshan Video Ready 🎥'
+          : hasNewImage && !hasNewVideo
+          ? 'Sacred Pooja Photo Ready 📸'
+          : 'Your Pooja Video is Ready 🎥';
+        notifMsg = isChadhava
+          ? `Your temple darshan ${uploadedKind} for ${updated.pujaTitle || 'Chadhava'} (${shortCode}) is ready! Tap to view or save it in My Chadhavas.`
+          : `Your ${updated.pujaTitle || 'Online Puja'} sacred ${uploadedKind} (${shortCode}) has been shared by the priest. Tap to view or download.`;
+        notifIcon = hasNewVideo ? 'videocam' : 'image';
+        notifTypeTag = isChadhava ? 'chadhava_proof' : 'puja_proof';
+      } else if (isTrackingAlert || isTrackingSave) {
+        notifTitle = isChadhava ? 'Chadhava Prasad Tracking Update 🚚' : 'Puja Prasad Tracking Update 🚚';
+        notifMsg = `Blessed Prasad tracking updated for ${updated.pujaTitle || (isChadhava ? 'Chadhava' : 'Puja')} (${shortCode})${updated.courierPartner ? ` via ${updated.courierPartner}` : ''}.${updated.awbTracking ? ` Tracking ID: ${updated.awbTracking}` : ''}`;
+        notifIcon = 'locate';
+      } else if (fulfilmentStatus || status) {
+        if (isChadhava) {
+          switch (effectiveFulfilment) {
+            case 'Sankalp Chanted':
+              notifTitle = 'Sacred Sankalp Chanted ✨';
+              notifMsg = `Temple priests have solemnly chanted your Sankalp with your name & gotra for ${updated.pujaTitle || 'Chadhava'} (${shortCode}).`;
+              break;
+            case 'Seva Performed':
+              notifTitle = 'Chadhava Seva Performed 🪷';
+              notifMsg = `Your ${updated.pujaTitle || 'Chadhava'} offering (${shortCode}) has been devoutly presented at ${updated.templeLocation || 'the temple sanctum'}.`;
+              break;
+            case 'Prasad Packing':
+              notifTitle = 'Blessed Prasad Being Packed 📦';
+              notifMsg = `Sacred Prasad from your ${updated.pujaTitle || 'Chadhava'} seva (${shortCode}) is being lovingly packed for dispatch.`;
+              notifIcon = 'cube-outline';
+              break;
+            case 'Prasad Shipped':
+              notifTitle = 'Chadhava Prasad Dispatched 🚚';
+              notifMsg = `Blessed Prasad for ${updated.pujaTitle || 'Chadhava'} (${shortCode}) is on its way${updated.courierPartner ? ` via ${updated.courierPartner}` : ''}.${updated.awbTracking ? ` AWB: ${updated.awbTracking}` : ''}`;
+              notifIcon = 'cube-outline';
+              break;
+            case 'Completed':
+              notifTitle = 'Chadhava Seva Completed 🙏';
+              notifMsg = `Your ${updated.pujaTitle || 'Temple Chadhava'} seva (${shortCode}) is complete! May divine grace & peace bless your family.`;
+              notifIcon = 'checkmark-circle';
+              break;
+            default:
+              notifTitle = 'Chadhava Offering Confirmed 🙏';
+              notifMsg = `Your ${updated.pujaTitle || 'Chadhava'} (${shortCode}) status is now ${effectiveFulfilment}.`;
+              break;
+          }
+        } else {
+          notifTitle =
+            effectiveFulfilment === 'Completed'
+              ? 'Online Puja Completed 🙏'
+              : 'Puja Booking Update 🪔';
+          notifMsg =
+            effectiveFulfilment === 'Completed'
+              ? `Your ${updated.pujaTitle || 'Online Puja'} (${shortCode}) has been completed with your Sankalp. View ritual proof in My Puja Bookings.`
+              : `Your ${updated.pujaTitle || 'Online Puja'} (${shortCode}) status is now ${effectiveFulfilment}.`;
+        }
+      }
+
+      if (notifTitle && notifMsg) {
+        await Promise.all(
+          resolvedRecipients.map((uid, idx) =>
+            Notification.create({
+              notificationId: `NOTIF_${isChadhava ? 'CHAD' : 'PUJA'}_UPD_${updated._id}_${ts}_${idx}`,
+              userId: uid,
+              title: notifTitle,
+              message: notifMsg,
+              type: 'puja',
+              isRead: false,
+              actionRoute,
+              actionParams: {
+                bookingId: updated._id?.toString(),
+                moduleType: isChadhava ? 'chadhava' : 'puja',
+                proofVideoUrl: updated.proofVideoUrl || '',
+                proofImageUrl: updated.proofImageUrl || '',
+                pujaTitle: updated.pujaTitle || '',
+              },
+              iconName: notifIcon,
+              iconColor: '#9E1B22',
+            }).catch(() => {})
+          )
+        );
+
+        PushService.sendPushToMultiple(resolvedRecipients, {
+          title: notifTitle,
+          body: notifMsg,
+          data: {
+            type: notifTypeTag,
+            actionRoute,
+            bookingId: updated._id?.toString(),
+            moduleType: isChadhava ? 'chadhava' : 'puja',
           },
         }).catch(() => null);
       }
@@ -433,10 +788,16 @@ export async function updateOperationalPujaBookingStatus(req: Request, res: Resp
 
     sendSuccess(res, 200, 'Operational status updated', {
       bookingId: updated?._id?.toString() || bookingId,
+      moduleType: updated?.moduleType || 'puja',
       status: updated?.status || status,
+      fulfilmentStatus: updated?.fulfilmentStatus || fulfilmentStatus || 'Confirmed',
       currentStep,
-      proofVideoUrl: updated?.proofVideoUrl || proofVideoUrl || '',
+      proofVideoUrl: updated?.proofVideoUrl ?? proofVideoUrl ?? '',
+      proofImageUrl: updated?.proofImageUrl ?? proofImageUrl ?? '',
       proofUploadedAt: updated?.proofUploadedAt || null,
+      courierPartner: updated?.courierPartner ?? '',
+      awbTracking: updated?.awbTracking ?? '',
+      trackingLink: updated?.trackingLink ?? '',
       sentOnWhatsapp: Boolean(updated?.sentOnWhatsapp),
       sentOnWhatsappAt: updated?.sentOnWhatsappAt || null,
     });
@@ -465,19 +826,31 @@ export async function getProductInventory(req: Request, res: Response): Promise<
       dbProducts = [];
     }
 
-    const mappedDbProducts = dbProducts.map((p, idx) => ({
-      id: p._id.toString(),
-      name: p.title,
-      subtitle: p.subtitle || 'Storefront listing',
-      category: p.category,
-      sku: p.sku || `RD-SKU-${100 + idx}`,
-      image: p.imageUrl || '/products/brass_thali.jpg',
-      price: p.price,
-      stock: p.stockCount !== undefined ? p.stockCount : 50,
-      discount: p.discountPercentage ? `${p.discountPercentage}%` : '0%',
-      status: (p.stockCount ?? 50) > 10 ? 'Live' : (p.stockCount ?? 50) > 0 ? 'Low stock' : 'Out of stock',
-      action: 'Edit',
-    }));
+    const mappedDbProducts = dbProducts.map((p, idx) => {
+      const imagesList =
+        Array.isArray(p.images) && p.images.length > 0
+          ? p.images.filter(Boolean)
+          : p.imageUrl
+          ? [p.imageUrl]
+          : [];
+      const primaryImg = p.imageUrl || imagesList[0] || '/products/brass_thali.jpg';
+      return {
+        id: p._id.toString(),
+        _id: p._id.toString(),
+        name: p.title,
+        subtitle: p.subtitle || 'Storefront listing',
+        category: p.category,
+        sku: p.sku || `RD-SKU-${100 + idx}`,
+        image: primaryImg,
+        imageUrl: primaryImg,
+        images: imagesList,
+        price: p.price,
+        stock: p.stockCount !== undefined ? p.stockCount : 50,
+        discount: p.discountPercentage ? `${p.discountPercentage}%` : '0%',
+        status: (p.stockCount ?? 50) > 10 ? 'Live' : (p.stockCount ?? 50) > 0 ? 'Low stock' : 'Out of stock',
+        action: 'Edit',
+      };
+    });
 
     const allItems = mappedDbProducts;
 
@@ -753,25 +1126,52 @@ export async function getAdminOrdersOverview(req: Request, res: Response): Promi
     let awaitingFulfilmentCount = 0;
 
     const mappedPujaOrders = pujaBookings.map((b) => {
+      const isChadhava = b.moduleType === 'chadhava';
       const isToday = new Date(b.createdAt).toDateString() === todayDate;
       if (isToday) {
         ordersTodayCount++;
         paidValueTodayTotal += b.totalAmount || 0;
       }
-      if (b.status === 'pending' || b.status === 'confirmed') awaitingFulfilmentCount++;
+      const effectiveFulfilment =
+        (b as any).fulfilmentStatus ||
+        (b.status === 'completed' ? 'Completed' : b.status === 'pending' ? 'Pending' : isChadhava ? 'Confirmed' : 'Scheduled');
+      if (b.status === 'pending' || (b.status === 'confirmed' && effectiveFulfilment !== 'Completed')) {
+        awaitingFulfilmentCount++;
+      }
+
+      let itemDesc = `${b.pujaTitle} • ${b.selectedPackage?.name || 'Standard'}`;
+      if (isChadhava) {
+        const lines = Array.isArray((b as any).selectedPackages) ? (b as any).selectedPackages : [];
+        if (lines.length > 0) {
+          const first = lines[0];
+          const qty = Number(first.quantity || 1);
+          const cycleTag = first.purchaseType === 'subscription' ? ` (${first.billingCycle || 'Monthly'})` : '';
+          itemDesc = `${first.name || b.pujaTitle} × ${qty}${cycleTag}${lines.length > 1 ? ` +${lines.length - 1} more` : ''}`;
+        } else {
+          itemDesc = `${b.pujaTitle} • ${b.selectedPackage?.name || 'Offering'}`;
+        }
+      }
+
+      const fulfilmentClass =
+        effectiveFulfilment === 'Completed' || b.status === 'completed'
+          ? 'status-ready'
+          : effectiveFulfilment === 'Pending'
+          ? 'status-review'
+          : 'status-scheduled';
 
       return {
-        id: `RPU-${b._id.toString().slice(-6)}`,
+        id: `${isChadhava ? 'CHD' : 'RPU'}-${b._id.toString().slice(-6)}`,
+        rawId: b._id.toString(),
         customer: b.devotees?.[0]?.name || b.contactDetails?.phone || 'Devotee',
-        orderType: 'Online Puja',
-        itemService: `${b.pujaTitle} • ${b.selectedPackage?.name || 'Standard'}`,
+        orderType: isChadhava ? 'Chadhava' : 'Online Puja',
+        itemService: itemDesc,
         payment: 'Paid',
         paymentClass: 'status-ready',
-        fulfilment: b.status === 'confirmed' ? 'Scheduled' : b.status === 'completed' ? 'Completed' : 'Pending',
-        fulfilmentClass: b.status === 'confirmed' ? 'status-scheduled' : 'status-ready',
+        fulfilment: effectiveFulfilment,
+        fulfilmentClass,
         total: `₹${(b.totalAmount || 499).toLocaleString('en-IN')}`,
         action: 'View →',
-        workflowType: 'puja',
+        workflowType: isChadhava ? 'chadhava' : 'puja',
         raw: b,
       };
     });
@@ -790,6 +1190,7 @@ export async function getAdminOrdersOverview(req: Request, res: Response): Promi
 
       return {
         id: o.orderId,
+        rawId: o._id?.toString(),
         customer: o.customerName || 'Devotee Customer',
         orderType: 'Product Order',
         itemService: itemsDesc,
@@ -804,12 +1205,16 @@ export async function getAdminOrdersOverview(req: Request, res: Response): Promi
       };
     });
 
-    const activeShipmentsCount = (productOrders as any[]).filter(
-      (o) =>
-        o.fulfilmentStatus === 'Shipped' ||
-        o.fulfilmentStatus === 'Out for Delivery' ||
-        o.fulfilmentStatus === 'In Transit'
-    ).length;
+    const activeShipmentsCount =
+      (productOrders as any[]).filter(
+        (o) =>
+          o.fulfilmentStatus === 'Shipped' ||
+          o.fulfilmentStatus === 'Out for Delivery' ||
+          o.fulfilmentStatus === 'In Transit'
+      ).length +
+      (pujaBookings as any[]).filter(
+        (b) => b.moduleType === 'chadhava' && b.fulfilmentStatus === 'Prasad Shipped'
+      ).length;
 
     let unifiedOrders = [...mappedPujaOrders, ...mappedProductOrders];
     // Sort all results by time: latest first
@@ -1046,6 +1451,10 @@ export async function updateProductShippingStatus(req: Request, res: Response): 
       message: notifMessage,
       type: 'order',
       actionRoute: 'my_orders',
+      actionParams: {
+        orderId: displayOrderId,
+        rawOrderId: updatedOrder?._id?.toString(),
+      },
       iconName: status === 'Delivered' ? 'gift' : isTrackingAlert ? 'locate' : 'cube',
       iconColor: '#EA580C',
       isRead: false,
@@ -1072,7 +1481,9 @@ export async function updateProductShippingStatus(req: Request, res: Response): 
       body: notifMessage,
       data: {
         type: 'order_status_update',
+        actionRoute: 'my_orders',
         orderId: updatedOrder?.orderId || cleanId,
+        rawOrderId: updatedOrder?._id?.toString(),
         status: updatedOrder?.fulfilmentStatus || status,
       },
     }).catch(() => null);

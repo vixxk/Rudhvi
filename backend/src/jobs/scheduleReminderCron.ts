@@ -75,7 +75,11 @@ export async function runScheduleReminderCheck(): Promise<void> {
           priority: 'high',
           data: {
             type: 'schedule_reminder_30m',
+            actionRoute: 'consultation_chat',
             consultationId: claimed.consultationId,
+            sessionId: claimed.consultationId,
+            astrologerId: claimed.astrologerId,
+            astrologerName: claimed.astrologerName,
             channel: claimed.channel,
             role: 'user',
           },
@@ -113,7 +117,10 @@ export async function runScheduleReminderCheck(): Promise<void> {
           priority: 'high',
           data: {
             type: 'schedule_reminder_30m',
+            actionRoute: 'sessions',
             consultationId: claimed.consultationId,
+            sessionId: claimed.consultationId,
+            devoteeName: claimed.userName,
             channel: claimed.channel,
             role: 'astrologer',
           },

@@ -5,14 +5,22 @@ import {
   createProduct,
   updateProduct,
   deleteProduct,
+  addProductReview,
 } from '../controllers/product.controller';
+import {
+  checkPincodeServiceability,
+  getStoreSettingsEndpoint,
+} from '../controllers/storeAndCoupon.controller';
 
 const router = Router();
 
+router.get('/check-pincode', checkPincodeServiceability);
+router.get('/store-settings', getStoreSettingsEndpoint);
 router.get('/', getProducts);
 router.get('/:id', getProductById);
 router.post('/', createProduct);
 router.put('/:id', updateProduct);
 router.delete('/:id', deleteProduct);
+router.post('/:id/reviews', addProductReview);
 
 export default router;

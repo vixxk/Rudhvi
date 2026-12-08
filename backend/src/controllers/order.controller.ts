@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { Order } from '../models/order.model';
 import { Product } from '../models/product.model';
 import { Cart } from '../models/cart.model';
+import { evaluateCoupon, recordCouponRedemption } from '../services/couponEngine.service';
 import Notification from '../models/notification.model';
 import PushService from '../services/pushService';
 import { sendSuccess, sendError } from '../utils/apiResponse';
@@ -15,9 +16,55 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
 
     const items = Array.isArray(data.items) ? data.items : [];
     const subtotal = Number(data.subtotal) || items.reduce((acc: number, it: any) => acc + (it.price * it.quantity), 0);
-    const deliveryFee = data.deliveryFee !== undefined ? Number(data.deliveryFee) : (subtotal >= 499 ? 0 : 49);
-    const discount = Number(data.discount) || 0;
-    const totalAmount = Number(data.totalAmount) || (subtotal + deliveryFee - discount);
+    let deliveryFee = data.deliveryFee !== undefined ? Number(data.deliveryFee) : (subtotal >= 499 ? 0 : 49);
+    let discount = Number(data.discount) || 0;
+    const couponCode = String(data.couponCode || '').trim().toUpperCase();
+    const orderItems = [...items];
+
+    if (couponCode) {
+      const couponEval = await evaluateCoupon({
+        code: couponCode,
+        contextType: 'store',
+        items: items.map((it: any) => ({
+          id: String(it.productId || it.id || ''),
+          title: it.title,
+          category: it.category,
+          price: Number(it.price || 0),
+          quantity: Number(it.quantity || 1),
+        })),
+        subtotal,
+        shippingFee: deliveryFee,
+        userId: data.userId,
+        userPhone: data.customerPhone,
+      });
+
+      if (!couponEval.valid) {
+        sendError(res, 400, couponEval.reasonMessage || 'Coupon is invalid');
+        return;
+      }
+
+      if (couponEval.freeShipping) {
+        deliveryFee = 0;
+        discount = 0;
+      } else {
+        discount = couponEval.discountAmount;
+      }
+
+      if (couponEval.freeItems && couponEval.freeItems.length > 0) {
+        couponEval.freeItems.forEach((fi) => {
+          orderItems.push({
+            productId: fi.productId,
+            title: fi.title,
+            price: 0,
+            quantity: fi.quantity,
+            imageUrl: fi.imageUrl || '',
+            isFreeGift: true,
+          });
+        });
+      }
+    }
+
+    const totalAmount = Math.max(0, subtotal + deliveryFee - discount);
 
     const orderPayload = {
       orderId,
@@ -31,9 +78,10 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
         pincode: '221001',
         country: 'India',
       },
-      items,
+      items: orderItems,
       subtotal,
       discount,
+      couponCode,
       deliveryFee,
       totalAmount,
       paymentStatus: data.paymentStatus || 'Paid',
@@ -88,6 +136,15 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
 
     inMemoryOrders.set(orderId, saved);
 
+    if (couponCode) {
+      await recordCouponRedemption({
+        code: couponCode,
+        userId: orderPayload.userId,
+        userPhone: orderPayload.customerPhone,
+        orderId,
+      });
+    }
+
     if (orderPayload.userId && orderPayload.userId !== 'default_user') {
       const orderTitle = 'Sacred Order Placed! 🙏';
       const orderMsg = `Your order #${orderId} (₹${totalAmount}) has been confirmed and is being prepared.`;
@@ -99,6 +156,10 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
         type: 'order',
         isRead: false,
         actionRoute: 'my_orders',
+        actionParams: {
+          orderId,
+          rawOrderId: (saved as any)?._id?.toString(),
+        },
         iconName: 'bag-check-outline',
         iconColor: '#EA580C',
       }).catch(() => null);
@@ -106,7 +167,12 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
       PushService.sendPushNotification(orderPayload.userId, {
         title: orderTitle,
         body: orderMsg,
-        data: { type: 'order_created', orderId },
+        data: {
+          type: 'order_created',
+          actionRoute: 'my_orders',
+          orderId,
+          rawOrderId: (saved as any)?._id?.toString(),
+        },
       }).catch(() => null);
     }
 

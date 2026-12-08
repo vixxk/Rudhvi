@@ -1,14 +1,71 @@
 import { Request, Response } from 'express';
 import { PujaBooking, IPujaBooking } from '../models/pujaBooking.model';
+import { PujaConfig } from '../models/pujaConfig.model';
+import { isBookingDeadlinePassed } from './pujaCatalog.controller';
+import { createSubscriptionRecord } from './chadhavaSubscription.controller';
+import { evaluateCoupon, recordCouponRedemption } from '../services/couponEngine.service';
 import Notification from '../models/notification.model';
 import PushService from '../services/pushService';
+import sseService from '../services/sseService';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 
 export const inMemoryPujaBookings = new Map<string, any>();
 
 export async function createPujaBooking(req: Request, res: Response): Promise<void> {
   try {
-    const bookingData = req.body;
+    const bookingData = req.body || {};
+
+    // Enforce booking deadline if pujaId is provided
+    if (bookingData.pujaId) {
+      const targetPuja = await PujaConfig.findOne({ pujaId: String(bookingData.pujaId) }).lean();
+      if (targetPuja && (isBookingDeadlinePassed(targetPuja.bookingDeadline) || targetPuja.publishing?.acceptBookings === false)) {
+        sendError(res, 400, 'Booking closed');
+        return;
+      }
+    }
+
+    // Validate coupon if provided
+    const couponCode = String(bookingData.couponCode || '').trim().toUpperCase();
+    if (couponCode) {
+      const subtotal = Number(bookingData.totalAmount || 0) + Number(bookingData.discountAmount || 0);
+      const couponEval = await evaluateCoupon({
+        code: couponCode,
+        contextType: bookingData.moduleType === 'chadhava' ? 'chadhava' : 'puja',
+        items: [
+          {
+            id: String(bookingData.pujaId || bookingData.selectedPackage?.id || 'puja'),
+            title: bookingData.pujaTitle,
+            price: subtotal,
+            quantity: 1,
+          },
+        ],
+        subtotal,
+        userId: bookingData.userId,
+        userPhone: bookingData.contactDetails?.phone,
+      });
+      if (!couponEval.valid) {
+        sendError(res, 400, couponEval.reasonMessage || 'Coupon is invalid');
+        return;
+      }
+      bookingData.discountAmount = couponEval.discountAmount;
+      bookingData.totalAmount = Math.max(0, subtotal - couponEval.discountAmount);
+      bookingData.couponCode = couponCode;
+    }
+
+    const isChadhava = bookingData.moduleType === 'chadhava';
+    if (!bookingData.fulfilmentStatus) {
+      bookingData.fulfilmentStatus = 'Confirmed';
+    }
+    if (!Array.isArray(bookingData.auditActivity) || bookingData.auditActivity.length === 0) {
+      bookingData.auditActivity = [
+        {
+          action: isChadhava ? 'Chadhava offering confirmed' : 'Puja booking confirmed',
+          actor: 'System',
+          timestamp: new Date(),
+        },
+      ];
+    }
+
     let saved: any = null;
 
     try {
@@ -19,39 +76,88 @@ export async function createPujaBooking(req: Request, res: Response): Promise<vo
         _id: 'mock_booking_' + Date.now(),
         ...bookingData,
         status: 'confirmed',
+        fulfilmentStatus: 'Confirmed',
         createdAt: new Date(),
       };
+    }
+
+    if (couponCode) {
+      await recordCouponRedemption({
+        code: couponCode,
+        userId: bookingData.userId,
+        userPhone: bookingData.contactDetails?.phone,
+        orderId: String(saved._id),
+      });
+    }
+
+    // Create Chadhava subscriptions for any recurring Chadhava lines
+    if (bookingData.moduleType === 'chadhava' && Array.isArray(bookingData.selectedPackages)) {
+      const subLines = bookingData.selectedPackages.filter((line: any) => line?.purchaseType === 'subscription');
+      for (const line of subLines) {
+        const lineCycle = line.billingCycle || 'Monthly';
+        await createSubscriptionRecord({
+          userId: String(bookingData.userId || 'default_user'),
+          customerPhone: bookingData.contactDetails?.phone,
+          customerName: bookingData.devotees?.[0]?.name,
+          chadhavaId: String(line.id || bookingData.pujaId || bookingData.pujaTitle || 'chadhava'),
+          chadhavaTitle: String(line.name || bookingData.pujaTitle || 'Chadhava'),
+          chadhavaImage: String(line.image || bookingData.chadhavaImage || ''),
+          packageId: String(line.id || bookingData.pujaId || 'chadhava'),
+          packageName: `${lineCycle} Chadhava`,
+          quantity: Number(line.quantity || 1),
+          unitPrice: Number(line.price || 0),
+          billingCycle: lineCycle,
+        }).catch(() => null);
+      }
     }
 
     inMemoryPujaBookings.set(saved._id.toString(), saved);
 
     const result = {
       ...(saved.toObject ? saved.toObject() : saved),
-      bookingId: `RPU-${saved._id.toString().slice(-6)}`,
+      bookingId: `${isChadhava ? 'CHD' : 'RPU'}-${saved._id.toString().slice(-6)}`,
     };
 
     if (bookingData?.userId && bookingData.userId !== 'default_user') {
-      const pujaTitle = bookingData.pujaTitle || 'Online Puja';
-      const notifTitle = 'Puja Booking Confirmed 🪔';
-      const notifMsg = `Your ${pujaTitle} (${result.bookingId}) has been confirmed. May divine blessings be with you!`;
+      const pujaTitle = bookingData.pujaTitle || (isChadhava ? 'Temple Chadhava' : 'Online Puja');
+      const notifTitle = isChadhava ? 'Sacred Chadhava Confirmed 🙏' : 'Sacred Puja Booked 🙏';
+      const notifMsg = isChadhava
+        ? `Your ${pujaTitle} offering (#${result.bookingId}) has been received. Track Sankalp & darshan updates anytime in My Chadhavas.`
+        : `Your ${pujaTitle} booking (#${result.bookingId}) is confirmed. Verified temple priests will perform your Sankalp on the scheduled date.`;
 
       await Notification.create({
-        notificationId: `NOTIF_PUJA_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        notificationId: `NOTIF_${isChadhava ? 'CHAD' : 'PUJA'}_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
         userId: bookingData.userId,
         title: notifTitle,
         message: notifMsg,
         type: 'puja',
         isRead: false,
-        actionRoute: 'puja_booking',
-        actionParams: { bookingId: saved._id?.toString() },
-        iconName: 'flame-outline',
+        actionRoute: isChadhava ? 'my_offerings' : 'puja_booking',
+        actionParams: {
+          bookingId: saved._id?.toString(),
+          moduleType: isChadhava ? 'chadhava' : 'puja',
+        },
+        iconName: isChadhava ? 'flower-outline' : 'sparkles-outline',
         iconColor: '#9E1B22',
+      }).catch(() => null);
+
+      sseService.notifyUser(bookingData.userId, {
+        type: isChadhava ? 'chadhava_status_update' : 'puja_status_update',
+        bookingId: saved._id?.toString(),
+        status: 'Confirmed',
+        title: notifTitle,
+        message: notifMsg,
       }).catch(() => null);
 
       PushService.sendPushNotification(bookingData.userId, {
         title: notifTitle,
         body: notifMsg,
-        data: { type: 'puja_booking_confirmed', bookingId: result.bookingId },
+        data: {
+          type: isChadhava ? 'chadhava_booking_confirmed' : 'puja_booking_confirmed',
+          actionRoute: isChadhava ? 'my_offerings' : 'puja_booking',
+          bookingId: saved._id?.toString(),
+          moduleType: isChadhava ? 'chadhava' : 'puja',
+        },
       }).catch(() => null);
     }
 

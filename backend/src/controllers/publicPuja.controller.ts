@@ -1,12 +1,30 @@
 import { Request, Response } from 'express';
+import mongoose from 'mongoose';
 import { PujaConfig } from '../models/pujaConfig.model';
+import { PujaModuleType } from '../models/pujaCatalog.model';
+import {
+  hydratePujaDocuments,
+  getOrSeedModuleSettings,
+} from './pujaCatalog.controller';
 import { sendSuccess, sendError } from '../utils/apiResponse';
+
+function resolvePublicModule(req: Request): PujaModuleType {
+  if ((req as any).forcedModuleType === 'chadhava') return 'chadhava';
+  if (req.baseUrl && req.baseUrl.includes('chadhava')) return 'chadhava';
+  return String(req.query.moduleType || '').toLowerCase() === 'chadhava' ? 'chadhava' : 'puja';
+}
 
 export async function getPublicPujas(req: Request, res: Response): Promise<void> {
   try {
+    const moduleType = resolvePublicModule(req);
     const { category, search, featured } = req.query;
 
-    const query: any = {
+    const baseModuleMatch =
+      moduleType === 'puja'
+        ? { $or: [{ moduleType: 'puja' }, { moduleType: /^puja$/i }, { moduleType: { $exists: false } }] }
+        : { moduleType: /^chadhava$/i };
+
+    const publishMatch = {
       $or: [
         { 'publishing.acceptBookings': true },
         { 'publishing.listingStatus': { $in: ['Published', 'Published & Live', 'Live', 'Ready'] } },
@@ -14,42 +32,64 @@ export async function getPublicPujas(req: Request, res: Response): Promise<void>
       ],
     };
 
+    const andConditions: any[] = [baseModuleMatch, publishMatch];
+
     if (category && category !== 'all') {
-      query.category = new RegExp(String(category), 'i');
+      andConditions.push({
+        $or: [
+          { category: new RegExp(String(category), 'i') },
+          ...(mongoose.isValidObjectId(String(category)) ? [{ categoryId: String(category) }] : []),
+        ],
+      });
     }
 
     if (featured === 'true') {
-      query['publishing.showInFeatured'] = true;
+      andConditions.push({
+        $or: [
+          { featuredOnHome: true },
+          { 'publishing.showInFeatured': true },
+          { visibility: 'Featured' },
+        ],
+      });
     }
 
     if (search) {
       const regex = new RegExp(String(search), 'i');
-      query.$or = [{ title: regex }, { subtitle: regex }, { category: regex }];
+      andConditions.push({
+        $or: [
+          { title: regex },
+          { shortDescription: regex },
+          { subtitle: regex },
+          { category: regex },
+          { templeName: regex },
+          { location: regex },
+        ],
+      });
     }
 
-    let pujas = await PujaConfig.find(query).sort({ updatedAt: -1, createdAt: -1 }).lean();
+    let docs = await PujaConfig.find({ $and: andConditions })
+      .sort({ updatedAt: -1, createdAt: -1 })
+      .lean();
 
-    // If query was specific and gave 0, try finding all active pujas
-    if (pujas.length === 0 && !category && !search) {
-      pujas = await PujaConfig.find().sort({ updatedAt: -1, createdAt: -1 }).lean();
+    if (docs.length === 0 && !category && !search && featured !== 'true') {
+      docs = await PujaConfig.find(baseModuleMatch).sort({ updatedAt: -1, createdAt: -1 }).lean();
     }
 
-    // Sort popular/featured pujas first so user app displays featured offerings at top
-    pujas.sort((a: any, b: any) => {
-      const aFeat = (a.publishing?.showInFeatured === true || a.visibility === 'Featured') ? 1 : 0;
-      const bFeat = (b.publishing?.showInFeatured === true || b.visibility === 'Featured') ? 1 : 0;
-      if (aFeat !== bFeat) {
-        return bFeat - aFeat; // 1 before 0
-      }
+    const hydrated = await hydratePujaDocuments(docs, moduleType);
+
+    hydrated.sort((a: any, b: any) => {
+      const aFeat = a.featuredOnHome ? 1 : 0;
+      const bFeat = b.featuredOnHome ? 1 : 0;
+      if (aFeat !== bFeat) return bFeat - aFeat;
       return (
         new Date(b.updatedAt || b.createdAt || 0).getTime() -
         new Date(a.updatedAt || a.createdAt || 0).getTime()
       );
     });
 
-    sendSuccess(res, 200, 'Public online pujas retrieved', pujas);
+    sendSuccess(res, 200, `Public ${moduleType} listings retrieved`, hydrated);
   } catch (error: any) {
-    sendError(res, 500, error.message || 'Failed to fetch public pujas');
+    sendError(res, 500, error.message || 'Failed to fetch public listings');
   }
 }
 
@@ -57,19 +97,26 @@ export async function getPublicPujaById(req: Request, res: Response): Promise<vo
   try {
     const rawId = req.params.id;
     const id = Array.isArray(rawId) ? rawId[0] : (rawId as string);
-    const isObjectId = id && /^[0-9a-fA-F]{24}$/.test(id);
+    const isObjectId = Boolean(id && /^[0-9a-fA-F]{24}$/.test(id));
 
     const puja = await PujaConfig.findOne({
-      $or: [{ pujaId: id }, { _id: isObjectId ? id : null }, { title: new RegExp(id, 'i') }],
+      $or: [{ pujaId: id }, ...(isObjectId ? [{ _id: id }] : []), { title: new RegExp(`^${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }],
     }).lean();
 
     if (!puja) {
-      sendError(res, 404, 'Puja not found');
+      sendError(res, 404, 'Record not found');
       return;
     }
 
-    sendSuccess(res, 200, 'Puja details retrieved', puja);
+    const moduleType = (puja.moduleType || resolvePublicModule(req)) as PujaModuleType;
+    const [hydrated] = await hydratePujaDocuments([puja], moduleType);
+    const settings = await getOrSeedModuleSettings(moduleType);
+
+    sendSuccess(res, 200, 'Details retrieved', {
+      ...hydrated,
+      globalSettings: settings,
+    });
   } catch (error: any) {
-    sendError(res, 500, error.message || 'Failed to fetch puja details');
+    sendError(res, 500, error.message || 'Failed to fetch details');
   }
 }

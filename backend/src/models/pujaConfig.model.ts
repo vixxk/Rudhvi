@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { ChadhavaBillingCycle, PujaModuleType } from './pujaCatalog.model';
 
 export interface IPriceTier {
   id: string;
@@ -30,15 +31,39 @@ export interface IPaidAddOn {
 }
 
 export interface IPujaConfig extends Document {
+  moduleType: PujaModuleType;
   pujaId: string;
   title: string;
+  shortDescription?: string;
   subtitle: string;
   category?: string;
+  categoryId?: mongoose.Types.ObjectId | string;
   cover?: string;
-  images?: string[];
+  images: string[];
+  description?: string;
   inclusions?: string;
   supportWhatsApp?: string;
   associatedPandit?: string;
+  packageIds: mongoose.Types.ObjectId[];
+  pujaDate?: string;
+  templeDeity?: string;
+  templeName?: string;
+  location?: string;
+  templeImage?: string;
+  aboutTemple?: string;
+  bookingDeadline?: string;
+  benefits: string[];
+  featuredOnHome: boolean;
+  durationMinutes?: number;
+  // Direct Chadhava pricing fields (Chadhavas carry pricing directly without packages)
+  oneTimeEnabled?: boolean;
+  oneTimePrice?: number;
+  subscriptionEnabled?: boolean;
+  subscriptionPrice?: number;
+  billingCycle?: ChadhavaBillingCycle;
+  subscriptionBadge?: string;
+  addOnGroupIds: mongoose.Types.ObjectId[];
+  addOnIds: mongoose.Types.ObjectId[];
   devoteeTypes?: string;
   startsFrom?: number;
   nextSlot?: string;
@@ -87,18 +112,51 @@ const paidAddOnSchema = new Schema<IPaidAddOn>({
 
 const pujaConfigSchema = new Schema<IPujaConfig>(
   {
+    moduleType: {
+      type: String,
+      enum: ['puja', 'chadhava'],
+      default: 'puja',
+      index: true,
+    },
     pujaId: { type: String, required: true, unique: true, default: 'online-puja-default' },
-    title: { type: String, default: 'Puja Pricing, Slots & Add-ons' },
-    subtitle: { type: String, default: 'Step 2-3: Sell the correct devotee package and map available service capacity.' },
+    title: { type: String, required: true, trim: true, default: 'Online Puja' },
+    shortDescription: { type: String, default: '', trim: true },
+    subtitle: { type: String, default: '' },
     category: { type: String, default: 'Sacred ritual' },
-    cover: { type: String, default: '/pujas/maa_tara.jpg' },
+    categoryId: { type: Schema.Types.ObjectId, ref: 'PujaCategory' },
+    cover: { type: String, default: '' },
     images: { type: [String], default: [] },
+    description: { type: String, default: '' },
     inclusions: { type: String, default: '' },
     supportWhatsApp: { type: String, default: '' },
     associatedPandit: { type: String, default: '' },
+    packageIds: [{ type: Schema.Types.ObjectId, ref: 'PujaPackage' }],
+    pujaDate: { type: String, default: '' },
+    templeDeity: { type: String, default: '' },
+    templeName: { type: String, default: '' },
+    location: { type: String, default: '' },
+    templeImage: { type: String, default: '' },
+    aboutTemple: { type: String, default: '' },
+    bookingDeadline: { type: String, default: '' },
+    benefits: { type: [String], default: [] },
+    featuredOnHome: { type: Boolean, default: false },
+    durationMinutes: { type: Number },
+    // Direct Chadhava pricing fields
+    oneTimeEnabled: { type: Boolean, default: true },
+    oneTimePrice: { type: Number, default: 0, min: 0 },
+    subscriptionEnabled: { type: Boolean, default: false },
+    subscriptionPrice: { type: Number, default: 0, min: 0 },
+    billingCycle: {
+      type: String,
+      enum: ['Weekly', 'Monthly', 'Quarterly', 'Yearly'],
+      default: 'Monthly',
+    },
+    subscriptionBadge: { type: String, default: '', trim: true },
+    addOnGroupIds: [{ type: Schema.Types.ObjectId, ref: 'PujaAddOnGroup' }],
+    addOnIds: [{ type: Schema.Types.ObjectId, ref: 'PujaAddOn' }],
     devoteeTypes: { type: String, default: 'Single • Couple • Family' },
     startsFrom: { type: Number, default: 499 },
-    nextSlot: { type: String, default: '18 Nov • 10:30 AM' },
+    nextSlot: { type: String, default: '' },
     bookings: { type: Number, default: 0 },
     visibility: {
       type: String,
@@ -109,9 +167,9 @@ const pujaConfigSchema = new Schema<IPujaConfig>(
     slots: { type: [pujaSlotSchema], default: [] },
     addOns: { type: [paidAddOnSchema], default: [] },
     publishing: {
-      showInFeatured: { type: Boolean, default: true },
+      showInFeatured: { type: Boolean, default: false },
       acceptBookings: { type: Boolean, default: true },
-      listingStatus: { type: String, default: 'Ready to Publish' },
+      listingStatus: { type: String, default: 'Published' },
     },
   },
   {

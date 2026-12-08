@@ -110,6 +110,7 @@ export const uploadBufferToS3 = async (params: {
         Key: key,
         Body: params.buffer,
         ContentType: params.mimeType || 'application/octet-stream',
+        CacheControl: 'public, max-age=31536000',
       })
     );
 
