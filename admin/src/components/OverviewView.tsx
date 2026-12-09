@@ -1,5 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { getAdminOverviewMetrics } from '../api/client';
+import {
+  getAdminOverviewMetrics,
+  getRevisionSeedStatus,
+  runRevisionSeedOnce,
+} from '../api/client';
 import { Skeleton, MetricsCardsSkeleton } from './common/Skeleton';
 
 interface OverviewViewProps {
@@ -8,6 +12,14 @@ interface OverviewViewProps {
 
 export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [seedStatus, setSeedStatus] = useState<{
+    seeded: boolean;
+    seededAt?: string | null;
+    summary?: Record<string, number> | null;
+    databaseConnected?: boolean;
+  } | null>(null);
+  const [isSeeding, setIsSeeding] = useState<boolean>(false);
+  const [seedNotice, setSeedNotice] = useState<string | null>(null);
   const [metrics, setMetrics] = useState({
     grossPaymentsToday: '₹0',
     grossPaymentsDelta: '₹0 recorded today',
@@ -104,7 +116,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
   useEffect(() => {
     async function load() {
       try {
-        const res = await getAdminOverviewMetrics();
+        const [res, seedRes] = await Promise.all([
+          getAdminOverviewMetrics(),
+          getRevisionSeedStatus().catch(() => null),
+        ]);
+        if (seedRes?.data) {
+          setSeedStatus(seedRes.data);
+        }
         if (res?.data) {
           setMetrics((prev) => ({
             ...prev,
@@ -138,6 +156,29 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
   const handleAction = (tab: string, subView?: string) => {
     if (onNavigate) {
       onNavigate(tab, subView);
+    }
+  };
+
+  const handleSeedDemoOnce = async () => {
+    if (seedStatus?.seeded || isSeeding) return;
+    try {
+      setIsSeeding(true);
+      setSeedNotice(null);
+      const res = await runRevisionSeedOnce();
+      const data = res?.data;
+      if (data) {
+        setSeedStatus({
+          seeded: Boolean(data.seeded),
+          seededAt: data.seededAt || new Date().toISOString(),
+          summary: data.summary || null,
+          databaseConnected: true,
+        });
+      }
+      setSeedNotice(res?.message || 'Revision demo data seeded once cleanly.');
+    } catch (err: any) {
+      setSeedNotice(err?.message || 'Unable to seed demo data right now.');
+    } finally {
+      setIsSeeding(false);
     }
   };
 
@@ -211,7 +252,49 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
             A live view of commerce, consultation and service operations.
           </p>
         </div>
+        {seedStatus && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+            {seedStatus.seeded ? (
+              <span
+                className="status-pill active"
+                title={
+                  seedStatus.seededAt
+                    ? `Seeded once at ${new Date(seedStatus.seededAt).toLocaleString('en-IN')}`
+                    : 'Seeded once in MongoDB'
+                }
+              >
+                ✓ Revision Demo Seeded (Once)
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="primary-action-btn"
+                disabled={isSeeding || seedStatus.databaseConnected === false}
+                onClick={handleSeedDemoOnce}
+              >
+                {isSeeding ? 'Seeding DB...' : '+ Seed Revision Demo Data (Once)'}
+              </button>
+            )}
+          </div>
+        )}
       </div>
+
+      {seedNotice && (
+        <div
+          className="dashboard-card"
+          style={{
+            marginBottom: '1rem',
+            padding: '0.75rem 1rem',
+            backgroundColor: '#ECFDF5',
+            borderColor: '#A7F3D0',
+            color: '#065F46',
+            fontSize: '0.85rem',
+            fontWeight: 600,
+          }}
+        >
+          {seedNotice}
+        </div>
+      )}
 
       {/* 3 Metric Top Cards */}
       <div className="overview-metrics-grid" style={{ marginBottom: '1.5rem', gridTemplateColumns: 'repeat(3, 1fr)' }}>

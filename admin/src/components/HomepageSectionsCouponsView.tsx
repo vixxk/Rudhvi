@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { getHomepageCampaigns, updateHomepageCampaigns } from '../api/client';
 import { FormViewSkeleton } from './common/Skeleton';
+import { useUnsavedChangesReporter } from './common/UnsavedChangesContext';
 
 export const HomepageSectionsCouponsView: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -50,6 +51,35 @@ export const HomepageSectionsCouponsView: React.FC = () => {
     setTimeout(() => setToastMessage(null), 3000);
   };
 
+  const campaignSnapshot = useMemo(
+    () => ({
+      sections,
+      couponCode,
+      offerType,
+      discountValue,
+      maxDiscount,
+      minOrder,
+      redemptionLimit,
+      validityDates,
+      eligibleItems,
+      campaignActive,
+      allowDiscounted,
+    }),
+    [
+      sections,
+      couponCode,
+      offerType,
+      discountValue,
+      maxDiscount,
+      minOrder,
+      redemptionLimit,
+      validityDates,
+      eligibleItems,
+      campaignActive,
+      allowDiscounted,
+    ]
+  );
+
   const handleSaveCampaigns = async () => {
     try {
       await updateHomepageCampaigns({
@@ -67,11 +97,33 @@ export const HomepageSectionsCouponsView: React.FC = () => {
           allowOnDiscounted: allowDiscounted,
         },
       });
+      markSaved(campaignSnapshot);
       showToast('✓ Homepage merchandising layout and coupon rules published to backend.');
     } catch {
       showToast('✕ Failed to save campaign changes to database.');
     }
   };
+
+  const { markSaved } = useUnsavedChangesReporter({
+    id: 'homepage-sections-coupons',
+    ready: !isLoading,
+    snapshot: campaignSnapshot,
+    saveLabel: 'Save Campaigns',
+    onSave: handleSaveCampaigns,
+    onDiscard: (b) => {
+      setSections(b.sections);
+      setCouponCode(b.couponCode);
+      setOfferType(b.offerType);
+      setDiscountValue(b.discountValue);
+      setMaxDiscount(b.maxDiscount);
+      setMinOrder(b.minOrder);
+      setRedemptionLimit(b.redemptionLimit);
+      setValidityDates(b.validityDates);
+      setEligibleItems(b.eligibleItems);
+      setCampaignActive(b.campaignActive);
+      setAllowDiscounted(b.allowDiscounted);
+    },
+  });
 
   const handleToggleSection = (id: number) => {
     setSections((prev) =>

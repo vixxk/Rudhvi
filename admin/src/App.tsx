@@ -8,6 +8,12 @@ import TopHeader from './components/TopHeader';
 import OnlinePujaCatalogueView from './components/OnlinePujaCatalogueView';
 import CreateOnlinePujaDetailsView from './components/CreateOnlinePujaDetailsView';
 import OnlinePujaView from './components/OnlinePujaView';
+import ModuleItemsListView from './components/pujaModule/ModuleItemsListView';
+import ModuleItemFormView from './components/pujaModule/ModuleItemFormView';
+import ModuleCategoriesView from './components/pujaModule/ModuleCategoriesView';
+import ModulePackagesView from './components/pujaModule/ModulePackagesView';
+import ModuleAddOnsView from './components/pujaModule/ModuleAddOnsView';
+import ModuleSettingsView from './components/pujaModule/ModuleSettingsView';
 
 // Screen 07, Screen 08 & Screen 09
 import ProductInventoryView from './components/ProductInventoryView';
@@ -21,6 +27,8 @@ import OrdersWorkflowView from './components/OrdersWorkflowView';
 // Screen 18 & Screen 19
 import HomepageBannersManagerView from './components/HomepageBannersManagerView';
 import HomepageSectionsCouponsView from './components/HomepageSectionsCouponsView';
+import CouponsView from './components/CouponsView';
+import StoreSettingsView from './components/StoreSettingsView';
 
 // Astrologers & Overview
 import AstrologersView from './components/AstrologersView';
@@ -37,6 +45,7 @@ import AbandonedCartsView from './components/AbandonedCartsView';
 import UserManagementView from './components/UserManagementView';
 import AdminFeedbackView from './components/AdminFeedbackView';
 import AdminLoginView from './components/AdminLoginView';
+import { UnsavedChangesProvider } from './components/common/UnsavedChangesContext';
 import { getAdminToken, logoutAdminApi, getAdminAstrologers, verifyAdminAstrologer } from './api/client';
 
 // Route wrapper for Astrologer KYC & Decision Screen 11
@@ -154,6 +163,23 @@ const OrdersRoute: React.FC<{ initialSubView: 'overview' | 'workflow' }> = ({ in
   );
 };
 
+// Route wrapper for Modular Puja/Chadhava Create & Edit Form
+const ModuleItemFormRoute: React.FC<{ moduleType: 'puja' | 'chadhava' }> = ({ moduleType }) => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const basePath = moduleType === 'chadhava' ? '/chadhava' : '/online-puja';
+  const existingItem = (location.state as any)?.item || (location.state as any)?.puja || null;
+
+  return (
+    <ModuleItemFormView
+      moduleType={moduleType}
+      existingItem={existingItem}
+      onBack={() => navigate(basePath)}
+      onSaved={() => navigate(basePath)}
+    />
+  );
+};
+
 // Route wrapper for Homepage & Promotions Switcher (Screen 18 & Screen 19)
 const PromotionsRoute: React.FC<{ initialSubView: 'banners' | 'sections_coupons' }> = ({ initialSubView }) => {
   return (
@@ -182,15 +208,29 @@ export function App(): React.JSX.Element {
   }
 
   const getSectionTitle = (pathname: string): string => {
-    if (pathname.startsWith('/online-puja/create')) return 'Create Online Puja';
+    if (pathname.startsWith('/online-puja/categories')) return 'Puja Categories';
+    if (pathname.startsWith('/online-puja/packages')) return 'Puja Packages';
+    if (pathname.startsWith('/online-puja/add-ons')) return 'Puja Add-Ons';
+    if (pathname.startsWith('/online-puja/settings')) return 'Online Puja Settings';
+    if (pathname.startsWith('/online-puja/create')) return 'Create / Edit Puja';
     if (pathname.startsWith('/online-puja/pricing')) return 'Puja Pricing & Setup';
     if (pathname.startsWith('/online-puja')) return 'Online Puja';
+    if (pathname.startsWith('/chadhava/categories')) return 'Chadhava Categories';
+    if (pathname.startsWith('/chadhava/packages')) return 'Chadhava Packages';
+    if (pathname.startsWith('/chadhava/add-ons')) return 'Chadhava Add-Ons';
+    if (pathname.startsWith('/chadhava/settings')) return 'Chadhava Settings';
+    if (pathname.startsWith('/chadhava/create')) return 'Create / Edit Chadhava';
+    if (pathname.startsWith('/chadhava')) return 'Chadhava';
+    if (pathname.startsWith('/puja-samagri/edit')) return 'Edit Puja Samagri';
     if (pathname.startsWith('/puja-samagri/add')) return 'Add Puja Samagri';
     if (pathname.startsWith('/puja-samagri/discounts')) return 'Puja Samagri Pricing';
     if (pathname.startsWith('/puja-samagri')) return 'Puja Samagri';
+    if (pathname.startsWith('/spiritual-store/edit')) return 'Edit Spiritual Store Item';
     if (pathname.startsWith('/spiritual-store/add')) return 'Add Spiritual Store Item';
     if (pathname.startsWith('/spiritual-store/discounts')) return 'Spiritual Store Pricing';
     if (pathname.startsWith('/spiritual-store')) return 'Spiritual Store';
+    if (pathname.startsWith('/store-settings')) return 'Store Settings & PIN Rules';
+    if (pathname.startsWith('/coupons')) return 'Coupons & Rules';
     if (pathname.startsWith('/products/add')) return 'Add Physical Product';
     if (pathname.startsWith('/products/discounts')) return 'Product Discounts';
     if (pathname.startsWith('/products')) return 'Physical Products';
@@ -219,8 +259,20 @@ export function App(): React.JSX.Element {
         break;
       case 'online_puja':
         if (subView === 'details' || subView === 'create') navigate('/online-puja/create');
+        else if (subView === 'categories') navigate('/online-puja/categories');
+        else if (subView === 'packages') navigate('/online-puja/packages');
+        else if (subView === 'add-ons') navigate('/online-puja/add-ons');
+        else if (subView === 'settings') navigate('/online-puja/settings');
         else if (subView === 'pricing' || subView === 'configure') navigate('/online-puja/pricing');
         else navigate('/online-puja');
+        break;
+      case 'chadhava':
+        if (subView === 'create') navigate('/chadhava/create');
+        else if (subView === 'categories') navigate('/chadhava/categories');
+        else if (subView === 'packages') navigate('/chadhava/packages');
+        else if (subView === 'add-ons') navigate('/chadhava/add-ons');
+        else if (subView === 'settings') navigate('/chadhava/settings');
+        else navigate('/chadhava');
         break;
       case 'puja_samagri':
         if (subView === 'add') navigate('/puja-samagri/add');
@@ -287,9 +339,10 @@ export function App(): React.JSX.Element {
   };
 
   return (
-    <div className="admin-layout-container">
-      {/* Sidebar with route-based active highlighting */}
-      <Sidebar />
+    <UnsavedChangesProvider>
+      <div className="admin-layout-container">
+        {/* Sidebar with route-based active highlighting */}
+        <Sidebar />
 
       {/* Main Content Area */}
       <div className="admin-main-wrapper">
@@ -300,32 +353,28 @@ export function App(): React.JSX.Element {
         />
 
         {/* Tab & Sub-View Routes */}
-        <main style={{ flex: 1 }}>
+        <main className="admin-main-content">
           <Routes>
             {/* Overview / Dashboard */}
             <Route path="/" element={<OverviewView onNavigate={handleGlobalNavigate} />} />
             <Route path="/overview" element={<Navigate to="/" replace />} />
 
-            {/* Online Puja Routes (Screens 03, 04, 05) */}
+            {/* Online Puja Routes (5 Spec Sub-sections) */}
             <Route
               path="/online-puja"
               element={
-                <OnlinePujaCatalogueView
-                  onConfigurePuja={(puja) => navigate('/online-puja/create', { state: { puja, isEdit: true } })}
-                  onCreatePuja={() => navigate('/online-puja/create')}
+                <ModuleItemsListView
+                  moduleType="puja"
+                  onCreateNew={() => navigate('/online-puja/create')}
+                  onEditItem={(item) => navigate('/online-puja/create', { state: { item } })}
                 />
               }
             />
-            <Route
-              path="/online-puja/create"
-              element={
-                <CreateOnlinePujaDetailsView
-                  onNextStep={(draft) => navigate('/online-puja/pricing', { state: { draft, isNew: Boolean(draft?.isNew), isEdit: Boolean(draft?.isEdit) } })}
-                  onNavigateToPricing={(draft) => navigate('/online-puja/pricing', { state: { draft, isNew: Boolean(draft?.isNew), isEdit: Boolean(draft?.isEdit) } })}
-                  onBackToCatalogue={() => navigate('/online-puja')}
-                />
-              }
-            />
+            <Route path="/online-puja/create" element={<ModuleItemFormRoute moduleType="puja" />} />
+            <Route path="/online-puja/categories" element={<ModuleCategoriesView moduleType="puja" />} />
+            <Route path="/online-puja/packages" element={<ModulePackagesView moduleType="puja" />} />
+            <Route path="/online-puja/add-ons" element={<ModuleAddOnsView moduleType="puja" />} />
+            <Route path="/online-puja/settings" element={<ModuleSettingsView key="puja" moduleType="puja" />} />
             <Route
               path="/online-puja/pricing"
               element={
@@ -336,6 +385,23 @@ export function App(): React.JSX.Element {
               }
             />
 
+            {/* Chadhava Routes (Direct Offering Model — No Packages/Add-Ons) */}
+            <Route
+              path="/chadhava"
+              element={
+                <ModuleItemsListView
+                  moduleType="chadhava"
+                  onCreateNew={() => navigate('/chadhava/create')}
+                  onEditItem={(item) => navigate('/chadhava/create', { state: { item } })}
+                />
+              }
+            />
+            <Route path="/chadhava/create" element={<ModuleItemFormRoute moduleType="chadhava" />} />
+            <Route path="/chadhava/categories" element={<ModuleCategoriesView moduleType="chadhava" />} />
+            <Route path="/chadhava/packages" element={<Navigate to="/chadhava" replace />} />
+            <Route path="/chadhava/add-ons" element={<Navigate to="/chadhava" replace />} />
+            <Route path="/chadhava/settings" element={<ModuleSettingsView key="chadhava" moduleType="chadhava" />} />
+
             {/* Puja Samagri Dedicated Management Routes */}
             <Route
               path="/puja-samagri"
@@ -343,6 +409,7 @@ export function App(): React.JSX.Element {
                 <ProductInventoryView
                   storeType="puja_samagri"
                   onAddProduct={() => navigate('/puja-samagri/add')}
+                  onEditProduct={(prod) => navigate('/puja-samagri/edit', { state: { product: prod } })}
                   onSelectProductForDiscount={(prod) =>
                     navigate('/puja-samagri/discounts', {
                       state: { product: prod, storeType: 'puja_samagri' },
@@ -353,6 +420,16 @@ export function App(): React.JSX.Element {
             />
             <Route
               path="/puja-samagri/add"
+              element={
+                <AddProductDetailsView
+                  storeType="puja_samagri"
+                  onBack={() => navigate('/puja-samagri')}
+                  onSave={() => navigate('/puja-samagri')}
+                />
+              }
+            />
+            <Route
+              path="/puja-samagri/edit"
               element={
                 <AddProductDetailsView
                   storeType="puja_samagri"
@@ -373,6 +450,7 @@ export function App(): React.JSX.Element {
                 <ProductInventoryView
                   storeType="spiritual_store"
                   onAddProduct={() => navigate('/spiritual-store/add')}
+                  onEditProduct={(prod) => navigate('/spiritual-store/edit', { state: { product: prod } })}
                   onSelectProductForDiscount={(prod) =>
                     navigate('/spiritual-store/discounts', {
                       state: { product: prod, storeType: 'spiritual_store' },
@@ -392,9 +470,23 @@ export function App(): React.JSX.Element {
               }
             />
             <Route
+              path="/spiritual-store/edit"
+              element={
+                <AddProductDetailsView
+                  storeType="spiritual_store"
+                  onBack={() => navigate('/spiritual-store')}
+                  onSave={() => navigate('/spiritual-store')}
+                />
+              }
+            />
+            <Route
               path="/spiritual-store/discounts"
               element={<ProductDiscountsRoute defaultStoreType="spiritual_store" />}
             />
+
+            {/* Store Settings & Coupons Tabs */}
+            <Route path="/store-settings" element={<StoreSettingsView />} />
+            <Route path="/coupons" element={<CouponsView />} />
 
             {/* General Products Backward Compatibility */}
             <Route
@@ -403,6 +495,7 @@ export function App(): React.JSX.Element {
                 <ProductInventoryView
                   storeType="all"
                   onAddProduct={() => navigate('/spiritual-store/add')}
+                  onEditProduct={(prod) => navigate('/spiritual-store/edit', { state: { product: prod } })}
                   onSelectProductForDiscount={(prod) =>
                     navigate('/spiritual-store/discounts', { state: { product: prod } })
                   }
@@ -486,6 +579,7 @@ export function App(): React.JSX.Element {
         </main>
       </div>
     </div>
+    </UnsavedChangesProvider>
   );
 }
 

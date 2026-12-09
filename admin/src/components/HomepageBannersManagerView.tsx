@@ -409,7 +409,8 @@ export const HomepageBannersManagerView: React.FC = () => {
                       onChange={(e) => updateCurrentBanner('linksTo', e.target.value)}
                     >
                       <option value="Online Puja Catalogue">Online Puja Catalogue</option>
-                      <option value="Physical Products">Spiritual Store / Products</option>
+                      <option value="Chadhava Offerings">Chadhava Offerings</option>
+                      <option value="Sacred Store / Products">Sacred Store / Products</option>
                       <option value="Verified Astrologers">Verified Astrologers</option>
                       <option value="Vedic Kundli Milan">Vedic Kundli</option>
                       <option value="Daily Rashifal">Daily Rashifal</option>
@@ -418,14 +419,27 @@ export const HomepageBannersManagerView: React.FC = () => {
                   </div>
 
                   <div className="field-group" style={{ gridColumn: '1 / -1' }}>
-                    <label className="field-label-text">Image URL (Optional Direct Link)</label>
-                    <input
-                      type="text"
-                      className="admin-input-box"
-                      value={currentBanner.image.startsWith('data:') ? '(Uploaded Image)' : currentBanner.image}
-                      onChange={(e) => updateCurrentBanner('image', e.target.value)}
-                      placeholder="https://... or uploaded image"
-                    />
+                    <label className="field-label-text">Banner Slide Image</label>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                      <img
+                        src={currentBanner.image}
+                        alt={currentBanner.title || 'Active banner'}
+                        style={{
+                          width: '130px',
+                          height: '66px',
+                          objectFit: 'cover',
+                          borderRadius: '8px',
+                          border: '1px solid #E2E8F0',
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="secondary-outline-btn"
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        Upload Another Slide Image
+                      </button>
+                    </div>
                   </div>
                 </div>
 

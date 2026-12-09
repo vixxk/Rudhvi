@@ -8,19 +8,35 @@ import {
 } from '../api/client';
 import { uploadMediaToS3 } from '../utils/s3';
 import { FormViewSkeleton } from './common/Skeleton';
+import { AdminVideoPreviewModal } from './common/AdminVideoPreview';
 
 export const OrdersWorkflowView: React.FC = () => {
   const location = useLocation();
   const selectedOrderFromNav = (location.state as any)?.order;
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [activeWorkflow] = useState<'puja' | 'product'>(
-    selectedOrderFromNav?.workflowType === 'product' ? 'product' : 'puja'
+  const [activeWorkflow, setActiveWorkflow] = useState<'puja' | 'chadhava' | 'product'>(
+    selectedOrderFromNav?.workflowType === 'product'
+      ? 'product'
+      : selectedOrderFromNav?.workflowType === 'chadhava'
+      ? 'chadhava'
+      : 'puja'
   );
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isUploadingProof, setIsUploadingProof] = useState<boolean>(false);
   const [uploadedProofUrl, setUploadedProofUrl] = useState<string>('');
+  const [previewProofVideo, setPreviewProofVideo] = useState<{ url: string; title?: string } | null>(null);
   const proofInputRef = useRef<HTMLInputElement | null>(null);
+
+  const isImageAssetUrl = (url: string) => {
+    const clean = String(url || '').split('?')[0].toLowerCase();
+    return /\.(jpg|jpeg|png|webp|gif|heic)$/.test(clean) || clean.startsWith('data:image/');
+  };
+
+  const isVideoAssetUrl = (url: string) => {
+    const clean = String(url || '').split('?')[0].toLowerCase();
+    return /\.(mp4|mov|webm|m4v|mkv|avi)$/.test(clean) || clean.startsWith('data:video/');
+  };
 
   // Puja Booking State (populated strictly from database)
   const [pujaBooking, setPujaBooking] = useState<any>(null);
@@ -99,16 +115,109 @@ export const OrdersWorkflowView: React.FC = () => {
     }
   };
 
+  const executeBookingAction = async (opts: {
+    status?: string;
+    fulfilmentStatus?: string;
+    currentStep?: number;
+    isTrackingSave?: boolean;
+    isTrackingAlert?: boolean;
+    toastText: string;
+  }) => {
+    if (!pujaBooking?.rawId) return;
+    try {
+      setIsUpdatingStatus(true);
+      await updateOperationalPujaBookingStatus({
+        bookingId: pujaBooking.rawId,
+        status: opts.status,
+        fulfilmentStatus: opts.fulfilmentStatus,
+        currentStep: opts.currentStep,
+        ...(opts.isTrackingSave || opts.isTrackingAlert
+          ? {
+              courierPartner: selectedCourier,
+              awbTracking: enteredAwb,
+              trackingLink: enteredTrackingLink,
+              isTrackingSave: opts.isTrackingSave,
+              isTrackingAlert: opts.isTrackingAlert,
+            }
+          : {}),
+      });
+      const targetModule = pujaBooking.moduleType === 'chadhava' ? 'chadhava' : 'puja';
+      const fresh = await getOperationalPujaBooking(pujaBooking.rawId, targetModule).catch(() => null);
+      if (fresh?.data?.rawId) {
+        setPujaBooking(fresh.data);
+      }
+      showToast(opts.toastText);
+    } catch (err: any) {
+      showToast(`✕ ${err?.message || 'Failed to update status.'}`);
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  };
+
+  const handleProofFileUpload = async (file: File) => {
+    if (!pujaBooking?.rawId) return;
+    const isImg = file.type.startsWith('image/') || isImageAssetUrl(file.name);
+    const folderPrefix = pujaBooking.moduleType === 'chadhava' ? 'chadhava-proofs' : 'puja-proofs';
+    try {
+      setIsUploadingProof(true);
+      const uploaded = await uploadMediaToS3(file, `${folderPrefix}/${isImg ? 'images' : 'videos'}`);
+      await updateOperationalPujaBookingStatus({
+        bookingId: pujaBooking.rawId,
+        ...(isImg ? { proofImageUrl: uploaded.url } : { proofVideoUrl: uploaded.url }),
+      });
+      if (!isImg) setUploadedProofUrl(uploaded.url);
+      setPujaBooking((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              ...(isImg ? { proofImageUrl: uploaded.url } : { proofVideoUrl: uploaded.url }),
+            }
+          : prev
+      );
+      const fresh = await getOperationalPujaBooking(
+        pujaBooking.rawId,
+        pujaBooking.moduleType === 'chadhava' ? 'chadhava' : 'puja'
+      ).catch(() => null);
+      if (fresh?.data?.rawId) {
+        setPujaBooking(fresh.data);
+      }
+      showToast(`✓ Proof ${isImg ? 'photo' : 'video'} uploaded & devotee notified: ${uploaded.name}`);
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to upload proof media to AWS S3.');
+    } finally {
+      setIsUploadingProof(false);
+      if (proofInputRef.current) proofInputRef.current.value = '';
+    }
+  };
+
   useEffect(() => {
     async function loadWorkflows() {
       try {
-        const targetId = selectedOrderFromNav?.id || selectedOrderFromNav?.rawId;
+        const targetId = selectedOrderFromNav?.rawId || selectedOrderFromNav?.id;
+        const targetMod: 'puja' | 'chadhava' | undefined =
+          selectedOrderFromNav?.workflowType === 'chadhava'
+            ? 'chadhava'
+            : selectedOrderFromNav?.workflowType === 'puja'
+            ? 'puja'
+            : undefined;
         const [pujaRes, prodRes] = await Promise.all([
-          getOperationalPujaBooking(selectedOrderFromNav?.workflowType === 'puja' ? targetId : undefined).catch(() => null),
-          getProductOrderShipping(selectedOrderFromNav?.workflowType === 'product' ? targetId : undefined).catch(() => null),
+          selectedOrderFromNav?.workflowType !== 'product'
+            ? getOperationalPujaBooking(targetId, targetMod).catch(() => null)
+            : Promise.resolve(null),
+          selectedOrderFromNav?.workflowType === 'product' || !selectedOrderFromNav
+            ? getProductOrderShipping(selectedOrderFromNav?.workflowType === 'product' ? targetId : undefined).catch(() => null)
+            : Promise.resolve(null),
         ]);
         if (pujaRes?.data && pujaRes.data.rawId) {
           setPujaBooking(pujaRes.data);
+          if (selectedOrderFromNav?.workflowType !== 'product') {
+            setSelectedCourier(pujaRes.data.courierPartner || '');
+            setEnteredAwb(pujaRes.data.awbTracking || '');
+            setEnteredTrackingLink(pujaRes.data.trackingLink || '');
+            if (!selectedOrderFromNav && pujaRes.data.moduleType === 'chadhava') {
+              setActiveWorkflow('chadhava');
+            }
+          }
         } else {
           setPujaBooking(null);
         }
@@ -415,23 +524,7 @@ export const OrdersWorkflowView: React.FC = () => {
                     style={{ display: 'none' }}
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
-                      if (!file) return;
-                      try {
-                        setIsUploadingProof(true);
-                        const uploaded = await uploadMediaToS3(file, 'puja-proofs');
-                        await updateOperationalPujaBookingStatus({
-                          bookingId: pujaBooking.rawId,
-                          proofVideoUrl: uploaded.url,
-                        });
-                        setUploadedProofUrl(uploaded.url);
-                        setPujaBooking((prev: any) => ({ ...prev, proofVideoUrl: uploaded.url }));
-                        showToast(`Uploaded to AWS S3: ${uploaded.name}`);
-                      } catch (err: any) {
-                        showToast(err?.message || 'Failed to upload proof/video to AWS S3.');
-                      } finally {
-                        setIsUploadingProof(false);
-                        if (proofInputRef.current) proofInputRef.current.value = '';
-                      }
+                      if (file) await handleProofFileUpload(file);
                     }}
                   />
                   <button
@@ -440,18 +533,62 @@ export const OrdersWorkflowView: React.FC = () => {
                     disabled={isUploadingProof}
                     onClick={() => proofInputRef.current?.click()}
                   >
-                    {isUploadingProof ? 'Uploading to AWS S3...' : 'Upload Proof / Video'}
+                    {isUploadingProof ? 'Uploading to AWS S3...' : 'Upload Proof Photo / Video'}
                   </button>
-                  {(uploadedProofUrl || pujaBooking?.proofVideoUrl) && (
-                    <a
-                      href={uploadedProofUrl || pujaBooking?.proofVideoUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ fontSize: '0.78rem', color: '#B45309', textDecoration: 'underline', textAlign: 'center' }}
-                    >
-                      View uploaded S3 proof
-                    </a>
-                  )}
+                  {(() => {
+                    const imgUrl = pujaBooking?.proofImageUrl || (uploadedProofUrl && isImageAssetUrl(uploadedProofUrl) ? uploadedProofUrl : '');
+                    const rawVidUrl = pujaBooking?.proofVideoUrl || (uploadedProofUrl && !isImageAssetUrl(uploadedProofUrl) ? uploadedProofUrl : '');
+                    const vidIsActuallyImg = Boolean(rawVidUrl && isImageAssetUrl(rawVidUrl));
+                    const effectiveImg = imgUrl || (vidIsActuallyImg ? rawVidUrl : '');
+                    const effectiveVid = vidIsActuallyImg ? '' : rawVidUrl;
+
+                    if (!effectiveImg && !effectiveVid) return null;
+                    return (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginTop: '0.2rem' }}>
+                        {effectiveImg && (
+                          <div style={{ border: '1px solid #E5E7EB', borderRadius: '8px', padding: '0.5rem', background: '#FAF8F5' }}>
+                            <img
+                              src={effectiveImg}
+                              alt="Proof"
+                              style={{ width: '100%', maxHeight: '140px', objectFit: 'cover', borderRadius: '6px' }}
+                            />
+                            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.35rem', fontSize: '0.78rem' }}>
+                              <a href={effectiveImg} target="_blank" rel="noreferrer" style={{ color: '#B45309', textDecoration: 'underline' }}>
+                                View uploaded proof image
+                              </a>
+                            </div>
+                          </div>
+                        )}
+                        {effectiveVid && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', alignItems: 'center' }}>
+                            {isVideoAssetUrl(effectiveVid) || !vidIsActuallyImg ? (
+                              <button
+                                type="button"
+                                className="secondary-outline-btn"
+                                style={{ width: '100%', padding: '0.42rem 0.65rem' }}
+                                onClick={() =>
+                                  setPreviewProofVideo({
+                                    url: effectiveVid,
+                                    title: pujaBooking?.pujaTitle || 'Pooja Proof Video',
+                                  })
+                                }
+                              >
+                                ▶ Play Proof Video
+                              </button>
+                            ) : null}
+                            <a
+                              href={effectiveVid}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{ fontSize: '0.78rem', color: '#B45309', textDecoration: 'underline', textAlign: 'center' }}
+                            >
+                              View uploaded S3 proof video
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                   <button
                     type="button"
                     role="switch"
@@ -515,6 +652,529 @@ export const OrdersWorkflowView: React.FC = () => {
                       />
                     </span>
                   </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </>
+        )
+      )}
+
+      {/* ================= VIEW 1B: CHADHAVA FULFILMENT WORKFLOW ================= */}
+      {activeWorkflow === 'chadhava' && (
+        !pujaBooking ? (
+          <div className="dashboard-card" style={{ padding: '3rem', textAlign: 'center', color: '#64748B' }}>
+            No Chadhava offerings found in the database yet.
+          </div>
+        ) : (
+        <>
+          <div className="view-title-header">
+            <div>
+              <h1 className="view-main-title">Chadhava Offering — Operational Workflow</h1>
+              <p className="view-main-subtitle">
+                Confirmed offering → Sankalp chanted → Seva performed → Proof image/video upload → Devotee status notifications.
+              </p>
+            </div>
+          </div>
+
+          <div className="puja-two-column-grid">
+            {/* Left Column */}
+            <div className="grid-column">
+              <div className="dashboard-card">
+                <div className="card-top-header">
+                  <h2 className="card-heading">Offering {pujaBooking.bookingId}</h2>
+                  <span
+                    className="status-pill"
+                    style={{
+                      backgroundColor:
+                        pujaBooking?.fulfilmentStatus === 'Completed' ? '#DCFCE7' : '#FEF3C7',
+                      color:
+                        pujaBooking?.fulfilmentStatus === 'Completed' ? '#166534' : '#92400E',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {pujaBooking.status}
+                  </span>
+                </div>
+
+                {/* Clickable Chadhava Fulfilment Stepper */}
+                {(() => {
+                  const steps = pujaBooking.requiresShipping
+                    ? ['Confirmed', 'Sankalp Chanted', 'Seva Performed', 'Prasad Packing', 'Prasad Shipped', 'Completed']
+                    : ['Confirmed', 'Sankalp Chanted', 'Seva Performed', 'Completed'];
+                  const currentStatus = pujaBooking.fulfilmentStatus || 'Confirmed';
+                  const currentIdx = Math.max(0, steps.indexOf(currentStatus));
+                  return (
+                    <div className="stepper-pills-bar" style={{ margin: '0.75rem 0 1.25rem 0', flexWrap: 'wrap', gap: '0.4rem' }}>
+                      {steps.map((stepLabel, idx) => {
+                        const isDone = currentStatus === 'Completed' || idx < currentIdx;
+                        const isCurrent = currentStatus !== 'Completed' && idx === currentIdx;
+                        return (
+                          <div
+                            key={stepLabel}
+                            className={`stepper-pill ${isDone ? 'completed' : isCurrent ? 'current' : 'text-muted'}`}
+                            style={{ cursor: 'pointer' }}
+                            onClick={() =>
+                              setConfirmModal({
+                                title: `Mark Chadhava as ${stepLabel}`,
+                                message: `Confirm updating Chadhava ${pujaBooking.bookingId} to "${stepLabel}" and notifying the devotee?`,
+                                confirmLabel: `Confirm ${stepLabel}`,
+                                onConfirm: () =>
+                                  executeBookingAction({
+                                    fulfilmentStatus: stepLabel,
+                                    currentStep: idx + 1,
+                                    toastText: `✓ Status updated: ${stepLabel}. Devotee notified.`,
+                                  }),
+                              })
+                            }
+                          >
+                            <span className={isDone ? 'pill-check-icon' : 'pill-number-icon'}>
+                              {isDone ? '✓' : idx + 1}
+                            </span>
+                            <span className="pill-label">{stepLabel}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+
+                {/* Fields */}
+                <div className="form-fields-grid" style={{ marginBottom: '1rem' }}>
+                  <div className="field-group">
+                    <label className="field-label-text">Devotee / Contact</label>
+                    <div className="field-value-box">{pujaBooking.customer}</div>
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label-text">Temple &amp; offering date</label>
+                    <div className="field-value-box">{pujaBooking.pujaAndSlot}</div>
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label-text">Temple location</label>
+                    <div className="field-value-box">{pujaBooking?.pujaDetails?.templeLocation || '—'}</div>
+                  </div>
+                </div>
+
+                {/* Sankalp Details */}
+                <div className="field-group" style={{ marginBottom: '1.25rem' }}>
+                  <label className="field-label-text">Sankalp / devotee details</label>
+                  <div className="field-value-box" style={{ minHeight: '60px', lineHeight: '1.45' }}>
+                    {String(pujaBooking.sankalpDetails || '').trim() || 'No devotee details provided.'}
+                  </div>
+                </div>
+
+                {/* Itemized Chadhava Offerings Billing Table */}
+                <div className="table-responsive-wrapper">
+                  <table className="admin-data-table">
+                    <thead>
+                      <tr>
+                        <th>CHADHAVA OFFERING</th>
+                        <th>QTY</th>
+                        <th style={{ textAlign: 'right' }}>AMOUNT</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(pujaBooking?.billing?.items || []).map((item: any, i: number) => (
+                        <tr key={i}>
+                          <td className="font-semibold text-dark">{item.name}</td>
+                          <td className="text-muted">{item.qty || 1}</td>
+                          <td className="font-semibold text-dark" style={{ textAlign: 'right' }}>
+                            {item.value}
+                          </td>
+                        </tr>
+                      ))}
+                      <tr>
+                        <td className="font-bold text-dark" style={{ paddingTop: '1rem' }}>Grand total</td>
+                        <td />
+                        <td className="font-bold text-dark" style={{ textAlign: 'right', paddingTop: '1rem', fontSize: '1rem' }}>
+                          {pujaBooking?.billing?.grandTotal || '₹0'}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {(pujaBooking.requiresShipping || pujaBooking.deliveryAddress || selectedCourier || enteredAwb) && (
+                <div className="dashboard-card" style={{ marginTop: '1.25rem' }}>
+                  <div className="card-top-header" style={{ marginBottom: '0.85rem' }}>
+                    <h2 className="card-heading">Prasad Shipping &amp; Tracking</h2>
+                    <button
+                      type="button"
+                      className="primary-publish-btn"
+                      style={{ padding: '0.45rem 1.1rem', fontSize: '0.85rem' }}
+                      disabled={isUpdatingStatus}
+                      onClick={() =>
+                        setConfirmModal({
+                          title: 'Save Prasad Tracking & Notify Devotee',
+                          message: `Save courier partner (${selectedCourier || '—'}) & tracking ID (${enteredAwb || '—'}) for ${pujaBooking.bookingId} and notify the devotee?`,
+                          confirmLabel: 'Save & Notify',
+                          onConfirm: () =>
+                            executeBookingAction({
+                              isTrackingSave: true,
+                              toastText: '✓ Prasad tracking saved & devotee notified.',
+                            }),
+                        })
+                      }
+                    >
+                      Save &amp; Notify
+                    </button>
+                  </div>
+                  {pujaBooking.deliveryAddress ? (
+                    <div className="field-group" style={{ marginBottom: '0.85rem' }}>
+                      <label className="field-label-text">Delivery address</label>
+                      <div className="field-value-box" style={{ lineHeight: '1.4' }}>
+                        {pujaBooking.deliveryAddress}
+                      </div>
+                    </div>
+                  ) : null}
+                  <div className="form-fields-grid" style={{ marginBottom: '0.85rem' }}>
+                    <div className="field-group">
+                      <label className="field-label-text">Courier partner</label>
+                      <input
+                        type="text"
+                        className="admin-input-box"
+                        value={selectedCourier}
+                        onChange={(e) => setSelectedCourier(e.target.value)}
+                        placeholder="Enter courier partner"
+                      />
+                    </div>
+                    <div className="field-group">
+                      <label className="field-label-text">AWB / tracking ID</label>
+                      <input
+                        type="text"
+                        className="admin-input-box"
+                        value={enteredAwb}
+                        onChange={(e) => setEnteredAwb(e.target.value)}
+                        placeholder="Enter AWB / tracking ID"
+                      />
+                    </div>
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label-text">Tracking link</label>
+                    <input
+                      type="url"
+                      className="admin-input-box"
+                      value={enteredTrackingLink}
+                      onChange={(e) => setEnteredTrackingLink(e.target.value)}
+                      placeholder="https://tracking.example.com/..."
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Right Column: Fulfilment Controls & Proof Photo/Video Upload */}
+            <div className="grid-column">
+              <div className="dashboard-card">
+                <div className="card-top-header">
+                  <h2 className="card-heading">Chadhava Proof &amp; Status Controls</h2>
+                  <span className="card-tag gold">DEVOTEE NOTIFIED</span>
+                </div>
+
+                <div className="control-rows-container" style={{ marginTop: '0.5rem' }}>
+                  <div className="control-row">
+                    <span className="control-label">Gateway reference</span>
+                    <span className="font-mono text-dark">{pujaBooking?.payment?.gatewayRef || '—'}</span>
+                  </div>
+                  <div className="control-row">
+                    <span className="control-label">Payment time</span>
+                    <span className="text-dark font-medium">{pujaBooking?.payment?.paymentTime || '—'}</span>
+                  </div>
+                  <div className="control-row">
+                    <span className="control-label">Current status</span>
+                    <span
+                      className="status-pill"
+                      style={{
+                        backgroundColor: pujaBooking?.fulfilmentStatus === 'Completed' ? '#DCFCE7' : '#FEF3C7',
+                        color: pujaBooking?.fulfilmentStatus === 'Completed' ? '#166534' : '#92400E',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {pujaBooking?.fulfilmentStatus || 'Confirmed'}
+                    </span>
+                  </div>
+                  <div className="control-row">
+                    <span className="control-label">Prasad delivery</span>
+                    <span className="status-pill status-review">
+                      {pujaBooking?.payment?.prasadShipping || 'Digital Darshan & Proof'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Quick Status Buttons */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginTop: '1rem' }}>
+                  <button
+                    type="button"
+                    className="secondary-outline-btn"
+                    style={{ padding: '0.55rem', fontWeight: 600 }}
+                    disabled={isUpdatingStatus}
+                    onClick={() =>
+                      setConfirmModal({
+                        title: 'Mark Sankalp Chanted 🙏',
+                        message: `Notify devotee that sacred Sankalp has been chanted for ${pujaBooking.bookingId}?`,
+                        confirmLabel: 'Confirm',
+                        onConfirm: () =>
+                          executeBookingAction({
+                            fulfilmentStatus: 'Sankalp Chanted',
+                            currentStep: 2,
+                            toastText: '✓ Marked Sankalp Chanted. Devotee notified.',
+                          }),
+                      })
+                    }
+                  >
+                    Sankalp Chanted 🙏
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-outline-btn"
+                    style={{ padding: '0.55rem', fontWeight: 600 }}
+                    disabled={isUpdatingStatus}
+                    onClick={() =>
+                      setConfirmModal({
+                        title: 'Mark Seva Performed ✨',
+                        message: `Notify devotee that Chadhava seva was performed at the temple for ${pujaBooking.bookingId}?`,
+                        confirmLabel: 'Confirm',
+                        onConfirm: () =>
+                          executeBookingAction({
+                            fulfilmentStatus: 'Seva Performed',
+                            currentStep: 3,
+                            toastText: '✓ Marked Seva Performed. Devotee notified.',
+                          }),
+                      })
+                    }
+                  >
+                    Seva Performed ✨
+                  </button>
+                </div>
+
+                {/* Complete Button + Upload Proof Photo/Video + WhatsApp Toggle */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginTop: '0.65rem' }}>
+                  <button
+                    type="button"
+                    className={pujaBooking?.fulfilmentStatus === 'Completed' ? 'secondary-outline-btn' : 'primary-publish-btn'}
+                    style={{
+                      width: '100%',
+                      padding: '0.65rem',
+                      fontWeight: 600,
+                      ...(pujaBooking?.fulfilmentStatus === 'Completed'
+                        ? { backgroundColor: '#F0FDF4', color: '#15803D', borderColor: '#86EFAC' }
+                        : {}),
+                    }}
+                    disabled={isUpdatingStatus}
+                    onClick={() => {
+                      const nextDone = pujaBooking?.fulfilmentStatus !== 'Completed';
+                      setConfirmModal({
+                        title: nextDone ? 'Mark Chadhava Completed 🪔' : 'Revert Chadhava to Seva Performed',
+                        message: nextDone
+                          ? `Mark ${pujaBooking.bookingId} as Completed and send completion notification to the devotee?`
+                          : `Revert ${pujaBooking.bookingId} from Completed to Seva Performed?`,
+                        confirmLabel: nextDone ? 'Mark Completed' : 'Revert Status',
+                        onConfirm: () =>
+                          executeBookingAction({
+                            fulfilmentStatus: nextDone ? 'Completed' : 'Seva Performed',
+                            currentStep: nextDone ? (pujaBooking.requiresShipping ? 6 : 4) : 3,
+                            toastText: nextDone
+                              ? '✓ Chadhava marked Completed 🪔. Devotee notified.'
+                              : '✓ Reverted to Seva Performed.',
+                          }),
+                      });
+                    }}
+                  >
+                    {pujaBooking?.fulfilmentStatus === 'Completed'
+                      ? '✓ Completed (Click to Revert)'
+                      : 'Mark Chadhava Completed 🪔'}
+                  </button>
+
+                  <input
+                    ref={proofInputRef}
+                    type="file"
+                    accept="image/*,video/*"
+                    style={{ display: 'none' }}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (file) await handleProofFileUpload(file);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="secondary-outline-btn"
+                    style={{ width: '100%', padding: '0.6rem', fontWeight: 600 }}
+                    disabled={isUploadingProof}
+                    onClick={() => proofInputRef.current?.click()}
+                  >
+                    {isUploadingProof ? 'Uploading Proof to S3...' : 'Upload Proof Image / Video'}
+                  </button>
+
+                  {/* Show uploaded Proof Image & Proof Video independently */}
+                  {pujaBooking?.proofImageUrl && (
+                    <div style={{ border: '1px solid #E5E7EB', borderRadius: '10px', padding: '0.55rem', background: '#FAF8F5' }}>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 600, color: '#374151', marginBottom: '0.35rem' }}>
+                        Uploaded Chadhava Proof Photo
+                      </div>
+                      <img
+                        src={pujaBooking.proofImageUrl}
+                        alt="Chadhava Proof"
+                        style={{ width: '100%', maxHeight: '160px', objectFit: 'cover', borderRadius: '6px' }}
+                      />
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.4rem' }}>
+                        <a
+                          href={pujaBooking.proofImageUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ fontSize: '0.78rem', color: '#B45309', textDecoration: 'underline' }}
+                        >
+                          Open Full Photo
+                        </a>
+                        <button
+                          type="button"
+                          className="secondary-outline-btn"
+                          style={{ padding: '0.2rem 0.5rem', fontSize: '0.72rem', color: '#DC2626' }}
+                          onClick={async () => {
+                            await updateOperationalPujaBookingStatus({
+                              bookingId: pujaBooking.rawId,
+                              proofImageUrl: '',
+                            });
+                            setPujaBooking((prev: any) => ({ ...prev, proofImageUrl: '' }));
+                            showToast('Removed proof photo.');
+                          }}
+                        >
+                          Remove Photo
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {pujaBooking?.proofVideoUrl && (
+                    <div style={{ border: '1px solid #E5E7EB', borderRadius: '10px', padding: '0.55rem', background: '#FAF8F5' }}>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 600, color: '#374151', marginBottom: '0.35rem' }}>
+                        Uploaded Chadhava Proof Video
+                      </div>
+                      <button
+                        type="button"
+                        className="secondary-outline-btn"
+                        style={{ width: '100%', padding: '0.42rem 0.65rem', marginBottom: '0.35rem' }}
+                        onClick={() =>
+                          setPreviewProofVideo({
+                            url: pujaBooking.proofVideoUrl,
+                            title: pujaBooking?.pujaTitle || 'Chadhava Proof Video',
+                          })
+                        }
+                      >
+                        ▶ Play Proof Video
+                      </button>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <a
+                          href={pujaBooking.proofVideoUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ fontSize: '0.78rem', color: '#B45309', textDecoration: 'underline' }}
+                        >
+                          Open S3 Video Link
+                        </a>
+                        <button
+                          type="button"
+                          className="secondary-outline-btn"
+                          style={{ padding: '0.2rem 0.5rem', fontSize: '0.72rem', color: '#DC2626' }}
+                          onClick={async () => {
+                            await updateOperationalPujaBookingStatus({
+                              bookingId: pujaBooking.rawId,
+                              proofVideoUrl: '',
+                            });
+                            setPujaBooking((prev: any) => ({ ...prev, proofVideoUrl: '' }));
+                            showToast('Removed proof video.');
+                          }}
+                        >
+                          Remove Video
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(pujaBooking?.sentOnWhatsapp)}
+                    className="secondary-outline-btn"
+                    style={{
+                      width: '100%',
+                      padding: '0.6rem 0.85rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      ...(pujaBooking?.sentOnWhatsapp
+                        ? { backgroundColor: '#F0FDF4', borderColor: '#86EFAC', color: '#15803D' }
+                        : {}),
+                    }}
+                    onClick={async () => {
+                      const nextValue = !pujaBooking?.sentOnWhatsapp;
+                      try {
+                        await updateOperationalPujaBookingStatus({
+                          bookingId: pujaBooking.rawId,
+                          sentOnWhatsapp: nextValue,
+                        });
+                        setPujaBooking((prev: any) => ({
+                          ...prev,
+                          sentOnWhatsapp: nextValue,
+                          sentOnWhatsappAt: nextValue ? new Date().toISOString() : null,
+                        }));
+                        showToast(nextValue ? 'Marked as Sent on WhatsApp.' : 'Unmarked Sent on WhatsApp.');
+                      } catch (err: any) {
+                        showToast(err?.message || 'Failed to update WhatsApp status.');
+                      }
+                    }}
+                  >
+                    <span>Sent on WhatsApp</span>
+                    <span
+                      style={{
+                        width: '36px',
+                        height: '20px',
+                        borderRadius: '999px',
+                        backgroundColor: pujaBooking?.sentOnWhatsapp ? '#16A34A' : '#CBD5E1',
+                        position: 'relative',
+                        display: 'inline-block',
+                      }}
+                    >
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: '2px',
+                          left: pujaBooking?.sentOnWhatsapp ? '18px' : '2px',
+                          width: '16px',
+                          height: '16px',
+                          borderRadius: '50%',
+                          backgroundColor: '#FFFFFF',
+                        }}
+                      />
+                    </span>
+                  </button>
+                </div>
+
+                {/* Audit Activity */}
+                <div style={{ marginTop: '1.35rem', paddingTop: '1rem', borderTop: '1px solid var(--border-subtle)' }}>
+                  <div className="card-heading" style={{ fontSize: '0.95rem', marginBottom: '0.65rem' }}>
+                    Audit activity
+                  </div>
+                  <div className="audit-activity-list">
+                    {!(Array.isArray(pujaBooking.auditActivity) && pujaBooking.auditActivity.length > 0) ? (
+                      <div className="text-muted" style={{ fontSize: '0.82rem', padding: '0.35rem 0' }}>
+                        No activity logged yet.
+                      </div>
+                    ) : (
+                      pujaBooking.auditActivity.map((entry: any, idx: number) => (
+                        <div
+                          key={idx}
+                          className="audit-activity-item"
+                          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '0.4rem 0', fontSize: '0.82rem' }}
+                        >
+                          <span className="text-dark font-medium">{entry.title}</span>
+                          <span className="text-muted" style={{ whiteSpace: 'nowrap', fontSize: '0.76rem' }}>
+                            {entry.time || ''}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -982,6 +1642,11 @@ export const OrdersWorkflowView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <AdminVideoPreviewModal
+        video={previewProofVideo}
+        onClose={() => setPreviewProofVideo(null)}
+      />
     </div>
   );
 };

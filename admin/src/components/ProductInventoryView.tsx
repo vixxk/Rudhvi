@@ -1,17 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { getProductInventory } from '../api/client';
+import { getProductInventory, deleteAdminProduct } from '../api/client';
 import { getS3ImageUrl } from '../utils/s3';
 import { Skeleton, MetricsCardsSkeleton, TableSkeleton } from './common/Skeleton';
 
 interface ProductInventoryProps {
   storeType?: 'puja_samagri' | 'spiritual_store' | 'all';
   onSelectProductForDiscount?: (product: any) => void;
+  onEditProduct?: (product: any) => void;
   onAddProduct?: () => void;
 }
 
 export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
   storeType = 'all',
   onSelectProductForDiscount,
+  onEditProduct,
   onAddProduct,
 }) => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -286,6 +288,23 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
                       <div style={{ marginLeft: '10px' }}>
                         <div className="font-semibold text-dark">{item.name}</div>
                         <div className="text-muted" style={{ fontSize: '0.78rem' }}>{item.subtitle}</div>
+                        {Array.isArray(item.images) && item.images.length > 1 ? (
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              marginTop: '3px',
+                              padding: '1px 6px',
+                              borderRadius: '6px',
+                              backgroundColor: '#FFF7ED',
+                              border: '1px solid #FDBA74',
+                              color: '#9A3412',
+                              fontSize: '0.68rem',
+                              fontWeight: 700,
+                            }}
+                          >
+                            {item.images.length} photos
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                   </td>
@@ -307,9 +326,19 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
                       {item.status}
                     </span>
                   </td>
-                  <td style={{ textAlign: 'right' }}>
+                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    {onEditProduct && (
+                      <button
+                        className="table-link-btn"
+                        style={{ marginRight: '0.65rem' }}
+                        onClick={() => onEditProduct(item)}
+                      >
+                        Edit Details
+                      </button>
+                    )}
                     <button
                       className="table-link-btn"
+                      style={{ marginRight: '0.65rem' }}
                       onClick={() => {
                         if (onSelectProductForDiscount) {
                           onSelectProductForDiscount(item);
@@ -318,7 +347,24 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
                         }
                       }}
                     >
-                      Edit
+                      Discounts
+                    </button>
+                    <button
+                      className="table-link-btn"
+                      style={{ color: '#DC2626' }}
+                      onClick={async () => {
+                        const targetId = item._id || item.id;
+                        if (!targetId || !window.confirm(`Delete "${item.name}"?`)) return;
+                        try {
+                          await deleteAdminProduct(targetId);
+                          setData((prev: any) => ({
+                            ...prev,
+                            items: (prev.items || []).filter((x: any) => (x._id || x.id) !== targetId),
+                          }));
+                        } catch {}
+                      }}
+                    >
+                      Delete
                     </button>
                   </td>
                 </tr>

@@ -178,6 +178,10 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
       } else if (activeMetricFilter === 'awaiting') {
         const ful = (o.fulfilment || '').toLowerCase();
         matchesMetric =
+          ful === 'confirmed' ||
+          ful === 'sankalp chanted' ||
+          ful === 'seva performed' ||
+          ful === 'prasad packing' ||
           ful === 'packing' ||
           ful === 'packed' ||
           ful === 'pending' ||
@@ -188,6 +192,7 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
         const ful = (o.fulfilment || '').toLowerCase();
         matchesMetric =
           ful === 'shipped' ||
+          ful === 'prasad shipped' ||
           ful === 'in transit' ||
           ful === 'out for delivery';
       }
@@ -372,8 +377,9 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
             value={selectedType}
             onChange={(e) => setSelectedType(e.target.value)}
           >
-            <option value="All">Products + Pujas</option>
+            <option value="All">All (Products + Pujas + Chadhavas)</option>
             <option value="Online Puja">Online Puja</option>
+            <option value="Chadhava">Chadhava</option>
             <option value="Product Order">Product Order</option>
           </select>
 
@@ -404,6 +410,11 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
             onChange={(e) => setSelectedFulfilment(e.target.value)}
           >
             <option value="All">Fulfilment</option>
+            <option value="Confirmed">Confirmed</option>
+            <option value="Sankalp Chanted">Sankalp Chanted</option>
+            <option value="Seva Performed">Seva Performed</option>
+            <option value="Prasad Packing">Prasad Packing</option>
+            <option value="Prasad Shipped">Prasad Shipped</option>
             <option value="Scheduled">Scheduled</option>
             <option value="Packing">Packing</option>
             <option value="Shipped">Shipped</option>

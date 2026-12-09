@@ -235,8 +235,12 @@ export function updatePanditStatus(data: { applicationStatus: string; allowedToR
   });
 }
 
-export function getOperationalPujaBooking(id?: string) {
-  return apiRequest<any>(`/admin/orders/puja-operational${id ? `?id=${encodeURIComponent(id)}` : ''}`);
+export function getOperationalPujaBooking(id?: string, moduleType?: 'puja' | 'chadhava') {
+  const params = new URLSearchParams();
+  if (id) params.set('id', id);
+  if (moduleType) params.set('moduleType', moduleType);
+  const qs = params.toString();
+  return apiRequest<any>(`/admin/orders/puja-operational${qs ? `?${qs}` : ''}`);
 }
 
 export function getProductOrderShipping(id?: string) {
@@ -262,9 +266,17 @@ export function createAdminPuja(data: any) {
 export function updateOperationalPujaBookingStatus(data: {
   bookingId?: string;
   status?: string;
+  fulfilmentStatus?: string;
   currentStep?: number;
   proofVideoUrl?: string;
+  proofImageUrl?: string;
   sentOnWhatsapp?: boolean;
+  courierPartner?: string;
+  awbTracking?: string;
+  trackingLink?: string;
+  statusNote?: string;
+  isTrackingSave?: boolean;
+  isTrackingAlert?: boolean;
 }) {
   return apiRequest<any>('/admin/orders/puja-operational/status', {
     method: 'PUT',
@@ -574,6 +586,362 @@ export function updateAdminFeedbackStatus(
     body: JSON.stringify(data),
   });
 }
+
+// ================= MODULAR ONLINE PUJA & CHADHAVA APIs =================
+
+export type PujaModuleType = 'puja' | 'chadhava';
+export type ChadhavaBillingCycle = 'Weekly' | 'Monthly' | 'Quarterly' | 'Yearly';
+
+export interface IModuleCategory {
+  _id?: string;
+  moduleType: PujaModuleType;
+  name: string;
+  slug: string;
+  sortOrder: number;
+  active: boolean;
+}
+
+export interface IModulePackage {
+  _id?: string;
+  moduleType: PujaModuleType;
+  packageName: string;
+  price: number;
+  image: string;
+  packageDescription: string;
+  devoteeCount: number;
+  packageBadge?: string;
+  oneTimeEnabled?: boolean;
+  oneTimePrice?: number;
+  subscriptionEnabled?: boolean;
+  subscriptionPrice?: number;
+  billingCycle?: ChadhavaBillingCycle;
+  subscriptionBadge?: string;
+  active: boolean;
+  sortOrder?: number;
+}
+
+export interface IModuleAddOn {
+  _id?: string;
+  moduleType: PujaModuleType;
+  name: string;
+  image: string;
+  description?: string;
+  price: number;
+  badge?: string;
+  active: boolean;
+}
+
+export type AddOnComboDiscountType = 'combo_price' | 'percentage' | 'flat';
+
+export interface IModuleAddOnGroup {
+  _id?: string;
+  moduleType: PujaModuleType;
+  groupName: string;
+  addOnIds: string[];
+  comboDiscountEnabled?: boolean;
+  discountType?: AddOnComboDiscountType;
+  discountValue?: number;
+  badge?: string;
+  active: boolean;
+}
+
+export interface IModuleSettings {
+  moduleType: PujaModuleType;
+  defaultSupportWhatsApp: string;
+  listPage: {
+    pageTitle?: string;
+    pageSubtitle?: string;
+    bannerUrl: string;
+    bannerTitle?: string;
+    bannerSubtitle?: string;
+    steps: Array<{ id: string; icon: string; title: string; description: string }>;
+    showBookForSection: boolean;
+    helpModal?: {
+      title?: string;
+      kicker?: string;
+      subtitle?: string;
+      description?: string;
+      points?: Array<{ id: string; icon: string; title: string; description: string }>;
+    };
+  };
+  detailsPage: {
+    promiseSteps: Array<{ id: string; icon: string; title: string; description: string }>;
+    pastVideos: Array<{ id: string; title: string; videoUrl: string; thumbnailUrl?: string }>;
+    testimonials: Array<{ id: string; name: string; location?: string; rating?: number; comment: string; avatarUrl?: string }>;
+    faqs: Array<{ id: string; question: string; answer: string }>;
+  };
+  checkoutModal?: {
+    emoji?: string;
+    badgeIcon?: string;
+    badgeText?: string;
+    title?: string;
+    offeringsSectionLabel?: string;
+    offeringsIcon?: string;
+    devoteesSectionLabel?: string;
+    contactSectionLabel?: string;
+    totalLabel?: string;
+    dateLabel?: string;
+    trustText?: string;
+    reviewButtonLabel?: string;
+    confirmButtonLabel?: string;
+  };
+}
+
+export function getPujaModuleCategories(moduleType: PujaModuleType) {
+  return apiRequest<any>(`/admin/puja-module/categories?moduleType=${moduleType}`);
+}
+
+export function createPujaModuleCategory(data: { moduleType: PujaModuleType; name: string; sortOrder?: number; active?: boolean }) {
+  return apiRequest<any>('/admin/puja-module/categories', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export function updatePujaModuleCategory(id: string, data: Partial<IModuleCategory>) {
+  return apiRequest<any>(`/admin/puja-module/categories/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+export function deletePujaModuleCategory(id: string) {
+  return apiRequest<any>(`/admin/puja-module/categories/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function getPujaModulePackages(moduleType: PujaModuleType) {
+  return apiRequest<any>(`/admin/puja-module/packages?moduleType=${moduleType}`);
+}
+
+export function createPujaModulePackage(data: Partial<IModulePackage>) {
+  return apiRequest<any>('/admin/puja-module/packages', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export function updatePujaModulePackage(id: string, data: Partial<IModulePackage>) {
+  return apiRequest<any>(`/admin/puja-module/packages/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+export function deletePujaModulePackage(id: string) {
+  return apiRequest<any>(`/admin/puja-module/packages/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function getPujaModuleAddOns(moduleType: PujaModuleType) {
+  return apiRequest<any>(`/admin/puja-module/addons?moduleType=${moduleType}`);
+}
+
+export function createPujaModuleAddOn(data: Partial<IModuleAddOn>) {
+  return apiRequest<any>('/admin/puja-module/addons', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export function updatePujaModuleAddOn(id: string, data: Partial<IModuleAddOn>) {
+  return apiRequest<any>(`/admin/puja-module/addons/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+export function deletePujaModuleAddOn(id: string) {
+  return apiRequest<any>(`/admin/puja-module/addons/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function createPujaModuleAddOnGroup(data: Partial<IModuleAddOnGroup>) {
+  return apiRequest<any>('/admin/puja-module/addon-groups', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export function updatePujaModuleAddOnGroup(id: string, data: Partial<IModuleAddOnGroup>) {
+  return apiRequest<any>(`/admin/puja-module/addon-groups/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+export function deletePujaModuleAddOnGroup(id: string) {
+  return apiRequest<any>(`/admin/puja-module/addon-groups/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function getPujaModuleSettings(moduleType: PujaModuleType) {
+  return apiRequest<any>(`/admin/puja-module/settings?moduleType=${moduleType}`);
+}
+
+export function updatePujaModuleSettings(moduleType: PujaModuleType, data: Partial<IModuleSettings>) {
+  return apiRequest<any>(`/admin/puja-module/settings?moduleType=${moduleType}`, {
+    method: 'PUT',
+    body: JSON.stringify({ ...data, moduleType }),
+  });
+}
+
+export function getPujaModuleItems(moduleType: PujaModuleType) {
+  return apiRequest<any>(`/admin/puja-module/items?moduleType=${moduleType}`);
+}
+
+export function getPujaModuleItem(id: string) {
+  return apiRequest<any>(`/admin/puja-module/items/${encodeURIComponent(id)}`);
+}
+
+export function createPujaModuleItem(data: any) {
+  return apiRequest<any>('/admin/puja-module/items', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export function updatePujaModuleItem(id: string, data: any) {
+  return apiRequest<any>(`/admin/puja-module/items/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+export function deletePujaModuleItem(id: string) {
+  return apiRequest<any>(`/admin/puja-module/items/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function togglePujaModuleItemFeatured(id: string, featuredOnHome?: boolean) {
+  return apiRequest<any>(`/admin/puja-module/items/${encodeURIComponent(id)}/featured`, {
+    method: 'PATCH',
+    body: JSON.stringify({ featuredOnHome }),
+  });
+}
+
+export function getAdminChadhavaSubscriptions() {
+  return apiRequest<any>('/admin/chadhava-subscriptions');
+}
+
+// ================= STORE PRODUCT DETAILS, SETTINGS & COUPONS =================
+
+export function getAdminProductById(id: string) {
+  return apiRequest<any>(`/products/${encodeURIComponent(id)}`);
+}
+
+export function updateAdminProduct(id: string, data: any) {
+  return apiRequest<any>(`/products/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+export function deleteAdminProduct(id: string) {
+  return apiRequest<any>(`/products/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function getStoreSettingsApi() {
+  return apiRequest<any>('/admin/store-settings');
+}
+
+export function updateStoreSettingsApi(data: any) {
+  return apiRequest<any>('/admin/store-settings', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+export type CouponDiscountType =
+  | 'percentage'
+  | 'flat'
+  | 'free_product'
+  | 'free_shipping'
+  | 'buy_x_get_y';
+
+export type CouponAppliesTo =
+  | 'all_products'
+  | 'specific_products'
+  | 'specific_categories'
+  | 'pujas'
+  | 'chadhava';
+
+export type CouponUserEligibility = 'all' | 'first_order' | 'specific_users';
+
+export interface ICouponRecord {
+  _id?: string;
+  code: string;
+  discountType: CouponDiscountType;
+  discountValue: number;
+  maxDiscountCap?: number;
+  minOrderValue?: number;
+  freeProductId?: string;
+  freeProductTitle?: string;
+  freeProductImage?: string;
+  buyQty?: number;
+  getQty?: number;
+  appliesTo: CouponAppliesTo;
+  applicableProductIds: string[];
+  applicableCategories: string[];
+  validFrom?: string | null;
+  validTo?: string | null;
+  totalUsageLimit?: number;
+  usedCount?: number;
+  perUserUsageLimit?: number;
+  userEligibility: CouponUserEligibility;
+  eligibleUserIds: string[];
+  active: boolean;
+}
+
+export function getAdminCoupons() {
+  return apiRequest<any>('/admin/coupons');
+}
+
+export function createAdminCoupon(data: Partial<ICouponRecord>) {
+  return apiRequest<any>('/admin/coupons', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export function updateAdminCoupon(id: string, data: Partial<ICouponRecord>) {
+  return apiRequest<any>(`/admin/coupons/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+export function toggleAdminCoupon(id: string, active?: boolean) {
+  return apiRequest<any>(`/admin/coupons/${encodeURIComponent(id)}/toggle`, {
+    method: 'PATCH',
+    body: JSON.stringify({ active }),
+  });
+}
+
+export function deleteAdminCoupon(id: string) {
+  return apiRequest<any>(`/admin/coupons/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function getRevisionSeedStatus() {
+  return apiRequest<any>('/admin/seed-revision-demo/status');
+}
+
+export function runRevisionSeedOnce() {
+  return apiRequest<any>('/admin/seed-revision-demo', {
+    method: 'POST',
+  });
+}
+
+
 
 
 

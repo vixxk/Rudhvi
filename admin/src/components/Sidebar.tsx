@@ -4,8 +4,11 @@ import { useLocation, useNavigate } from 'react-router-dom';
 export type AdminTab =
   | 'overview'
   | 'online_puja'
+  | 'chadhava'
   | 'puja_samagri'
   | 'spiritual_store'
+  | 'store_settings'
+  | 'coupons'
   | 'products'
   | 'users'
   | 'astrologers'
@@ -67,6 +70,13 @@ const renderNavIcon = (id: AdminTab) => {
           <path d="M9 21h6" />
         </svg>
       );
+    case 'chadhava':
+      return (
+        <svg {...commonProps}>
+          <path d="M12 3c2.5 2.5 4 5 4 7.5a4 4 0 1 1-8 0C8 8 9.5 5.5 12 3z" />
+          <path d="M5 17h14l-1.5 4h-11L5 17z" />
+        </svg>
+      );
     case 'puja_samagri':
       return (
         <svg {...commonProps}>
@@ -83,6 +93,20 @@ const renderNavIcon = (id: AdminTab) => {
           <path d="M6 3h12l4 6-10 12L2 9l4-6z" />
           <path d="M2 9h20" />
           <path d="M10 21l-4-12 5-6 5 6-4 12" />
+        </svg>
+      );
+    case 'store_settings':
+      return (
+        <svg {...commonProps}>
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      );
+    case 'coupons':
+      return (
+        <svg {...commonProps}>
+          <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+          <line x1="7" y1="7" x2="7.01" y2="7" />
         </svg>
       );
     case 'users':
@@ -203,8 +227,11 @@ const renderNavIcon = (id: AdminTab) => {
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', icon: renderNavIcon('overview'), path: '/' },
   { id: 'online_puja', label: 'Online Puja', icon: renderNavIcon('online_puja'), path: '/online-puja' },
+  { id: 'chadhava', label: 'Chadhava', icon: renderNavIcon('chadhava'), path: '/chadhava' },
   { id: 'puja_samagri', label: 'Puja Samagri', icon: renderNavIcon('puja_samagri'), path: '/puja-samagri' },
   { id: 'spiritual_store', label: 'Spiritual Store', icon: renderNavIcon('spiritual_store'), path: '/spiritual-store' },
+  { id: 'store_settings', label: 'Store Settings', icon: renderNavIcon('store_settings'), path: '/store-settings' },
+  { id: 'coupons', label: 'Coupons', icon: renderNavIcon('coupons'), path: '/coupons' },
   { id: 'users', label: 'Devotees', icon: renderNavIcon('users'), path: '/users' },
   { id: 'astrologers', label: 'Astrologers', icon: renderNavIcon('astrologers'), path: '/astrologers' },
   { id: 'consultations', label: 'Calls', icon: renderNavIcon('consultations'), path: '/consultations' },
@@ -217,7 +244,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'transactions', label: 'Daily Transactions', icon: renderNavIcon('transactions'), path: '/transactions' },
   { id: 'abandoned_carts', label: 'Abandoned Carts', icon: renderNavIcon('abandoned_carts'), path: '/abandoned-carts' },
   { id: 'promotions', label: 'Promotional Banners', icon: renderNavIcon('promotions'), path: '/promotions' },
-  { id: 'feedback', label: 'Feedback & Suggestions', icon: renderNavIcon('feedback'), path: '/feedback' },
+  { id: 'feedback', label: 'App Feedbacks', icon: renderNavIcon('feedback'), path: '/feedback' },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -243,6 +270,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const [showLogoutModal, setShowLogoutModal] = React.useState(false);
+  const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>({
+    online_puja: location.pathname.startsWith('/online-puja'),
+    chadhava: location.pathname.startsWith('/chadhava'),
+  });
+
+  React.useEffect(() => {
+    if (location.pathname.startsWith('/online-puja')) {
+      setExpandedGroups((prev) => ({ ...prev, online_puja: true }));
+    }
+    if (location.pathname.startsWith('/chadhava')) {
+      setExpandedGroups((prev) => ({ ...prev, chadhava: true }));
+    }
+  }, [location.pathname]);
+
+  const SUB_MENUS: Record<string, Array<{ label: string; path: string }>> = {
+    online_puja: [
+      { label: 'Pujas', path: '/online-puja' },
+      { label: 'Puja Categories', path: '/online-puja/categories' },
+      { label: 'Packages', path: '/online-puja/packages' },
+      { label: 'Puja Add-Ons', path: '/online-puja/add-ons' },
+      { label: 'Settings', path: '/online-puja/settings' },
+    ],
+    chadhava: [
+      { label: 'Chadhavas', path: '/chadhava' },
+      { label: 'Chadhava Categories', path: '/chadhava/categories' },
+      { label: 'Settings', path: '/chadhava/settings' },
+    ],
+  };
 
   return (
     <aside className="admin-sidebar">
@@ -263,16 +318,46 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <nav className="sidebar-nav">
           {NAV_ITEMS.map((item) => {
             const isActive = isItemActive(item);
+            const subItems = SUB_MENUS[item.id];
+            const isExpanded = Boolean(expandedGroups[item.id]);
 
             return (
               <div key={item.id} className="nav-item-wrapper">
                 <button
                   className={`nav-item-btn ${isActive ? 'active' : ''}`}
-                  onClick={() => handleItemClick(item)}
+                  onClick={() => {
+                    if (subItems) {
+                      setExpandedGroups((prev) => ({ ...prev, [item.id]: !prev[item.id] }));
+                    }
+                    handleItemClick(item);
+                  }}
                 >
                   <span className="nav-icon">{item.icon}</span>
                   <span className="nav-label">{item.label}</span>
+                  {subItems && (
+                    <span className={`nav-chevron-btn ${isExpanded ? 'expanded' : ''}`}>›</span>
+                  )}
                 </button>
+                {subItems && isExpanded && (
+                  <div className="sidebar-sub-menu">
+                    {subItems.map((sub) => {
+                      const subActive =
+                        sub.path === item.path
+                          ? location.pathname === sub.path || location.pathname === `${sub.path}/create`
+                          : location.pathname.startsWith(sub.path);
+                      return (
+                        <button
+                          key={sub.path}
+                          type="button"
+                          className={`sub-nav-item-btn ${subActive ? 'active' : ''}`}
+                          onClick={() => navigate(sub.path)}
+                        >
+                          <span>{sub.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })}

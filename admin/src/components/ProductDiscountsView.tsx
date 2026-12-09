@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { getProductDiscounts, updateProductDiscounts } from '../api/client';
 import { uploadImageToS3, getS3ImageUrl } from '../utils/s3';
 import { FormViewSkeleton } from './common/Skeleton';
+import { useUnsavedChangesReporter } from './common/UnsavedChangesContext';
 
 interface ProductDiscountsProps {
   product?: any;
@@ -104,6 +105,20 @@ export const ProductDiscountsView: React.FC<ProductDiscountsProps> = ({
     }
   };
 
+  const discountSnapshot = useMemo(
+    () => ({
+      productImage,
+      listPrice,
+      discountType,
+      discountValue,
+      startDate,
+      endDate,
+      allowStacking,
+      displayBadge,
+    }),
+    [productImage, listPrice, discountType, discountValue, startDate, endDate, allowStacking, displayBadge]
+  );
+
   const handleSavePromotion = async () => {
     setIsSaving(true);
     try {
@@ -120,6 +135,7 @@ export const ProductDiscountsView: React.FC<ProductDiscountsProps> = ({
         allowStacking,
         displayBadge,
       });
+      markSaved(discountSnapshot);
       showToast('✓ Saved to database.');
     } catch {
       showToast('✕ Failed to save promotion to database.');
@@ -127,6 +143,26 @@ export const ProductDiscountsView: React.FC<ProductDiscountsProps> = ({
       setIsSaving(false);
     }
   };
+
+  const { markSaved } = useUnsavedChangesReporter({
+    id: `product-discounts:${resolvedId || product?.id || 'default'}`,
+    ready: !isLoading && Boolean(resolvedId || productName),
+    snapshot: discountSnapshot,
+    resetKey: resolvedId || product?.id || 'default',
+    saveLabel: 'Save Discount',
+    isSaving,
+    onSave: handleSavePromotion,
+    onDiscard: (b) => {
+      setProductImage(b.productImage);
+      setListPrice(b.listPrice);
+      setDiscountType(b.discountType);
+      setDiscountValue(b.discountValue);
+      setStartDate(b.startDate);
+      setEndDate(b.endDate);
+      setAllowStacking(b.allowStacking);
+      setDisplayBadge(b.displayBadge);
+    },
+  });
 
   if (isLoading) {
     return (
