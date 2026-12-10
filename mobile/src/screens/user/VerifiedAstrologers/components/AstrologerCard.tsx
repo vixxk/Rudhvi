@@ -10,6 +10,7 @@ import { resolveAstrologerAvatar } from '../../../../utils/astrologerImageUtils'
 
 interface AstrologerCardProps {
   astrologer: Astrologer;
+  isFocused?: boolean;
   onChatPress: (astrologer: Astrologer) => void;
   onCallPress: (astrologer: Astrologer) => void;
   onCardPress?: (astrologer: Astrologer) => void;
@@ -18,6 +19,7 @@ interface AstrologerCardProps {
 
 export default function AstrologerCard({
   astrologer,
+  isFocused = false,
   onChatPress,
   onCallPress,
   onCardPress,
@@ -40,7 +42,7 @@ export default function AstrologerCard({
     <TouchableOpacity
       activeOpacity={0.9}
       onPress={() => onCardPress && onCardPress(astrologer)}
-      style={styles.cardContainer}
+      style={[styles.cardContainer, isFocused && styles.focusedCardContainer]}
     >
       {/* Left Column: Avatar + Online Badge */}
       <View style={styles.avatarWrapper}>
@@ -204,6 +206,15 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.06,
     shadowRadius: 4,
     elevation: 2,
+  },
+  focusedCardContainer: {
+    borderWidth: 2,
+    borderColor: colors.gold,
+    backgroundColor: '#FFFDF5',
+    shadowColor: colors.primary,
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    elevation: 6,
   },
   avatarWrapper: {
     position: 'relative',

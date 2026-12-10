@@ -6,7 +6,6 @@ import {
   ScrollView,
   TouchableOpacity,
   StatusBar,
-  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,6 +16,7 @@ import { getAiFeatureTranslation } from '../../../i18n/aiFeatureTranslations';
 import { useAuth } from '../../../context/AuthContext';
 import { fetchUserKundlisApi, deleteKundliApi } from '../../../api/apiClient';
 import { KundliResultModal } from './components/KundliResultModal';
+import { SavedKundlisSkeleton } from '../common/Skeleton';
 
 interface SavedKundlisScreenProps {
   onBackPress: () => void;
@@ -110,9 +110,7 @@ export default function SavedKundlisScreen({
         showsVerticalScrollIndicator={false}
       >
         {isLoading ? (
-          <View style={styles.centerBox}>
-            <ActivityIndicator size="large" color="#800000" />
-          </View>
+          <SavedKundlisSkeleton />
         ) : kundlis.length === 0 ? (
           <View style={styles.centerBox}>
             <Ionicons name="planet-outline" size={scaleFont(46)} color="#D4AF37" />

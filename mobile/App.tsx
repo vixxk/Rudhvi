@@ -32,6 +32,7 @@ import {
   PalmReadingScreen,
   ShopScreen,
   PujaBookingScreen,
+  ChadhavaScreen,
   KundliScreen,
   RashifalScreen,
   RechargeScreen,
@@ -59,6 +60,7 @@ import AnimatedSplashScreen from './src/screens/common/AnimatedSplashScreen';
 import { TransactionHistoryScreen } from './src/screens/common/TransactionHistoryScreen';
 import { OngoingConsultationOverlay } from './src/screens/common/OngoingConsultationOverlay';
 import SavedKundlisScreen from './src/screens/user/Kundli/SavedKundlisScreen';
+import SubscriptionsScreen from './src/screens/user/Profile/SubscriptionsScreen';
 
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { WalletProvider, useWallet } from './src/context/WalletContext';
@@ -76,6 +78,7 @@ import {
   configureForegroundNotificationHandler,
   initializeOneSignal,
   logoutOneSignal,
+  subscribeToPushNotificationClicks,
 } from './src/utils/callNotifications';
 import {
   acceptCallApi,
@@ -141,7 +144,7 @@ function AppContent(): React.JSX.Element {
   const [selectedLanguage, setSelectedLanguage] = useState<string>(
     user?.preferredLanguage || 'English'
   );
-  const [shopStoreMode, setShopStoreMode] = useState<'puja_samagri' | 'spiritual_store'>('puja_samagri');
+  const [shopStoreMode, setShopStoreMode] = useState<'all' | 'puja_samagri' | 'spiritual_store'>('all');
   const [incomingCall, setIncomingCall] = useState<IncomingCallPayload | null>(null);
   const [liveAstrologerCall, setLiveAstrologerCall] = useState<AstrologerLiveCallData | null>(null);
 
@@ -221,16 +224,109 @@ function AppContent(): React.JSX.Element {
     [activeRecipientId]
   );
 
+  const handlePushNotificationNavigation = useCallback(
+    (data: Record<string, any>) => {
+      if (!data || typeof data !== 'object') return;
+      const route = String(data.actionRoute || '');
+      const type = String(data.type || '');
+
+      if (
+        route === 'my_offerings' ||
+        route === 'chadhava' ||
+        data.moduleType === 'chadhava' ||
+        type === 'chadhava_booking_confirmed' ||
+        type === 'chadhava_status_update' ||
+        type === 'chadhava_proof'
+      ) {
+        navigate('chadhava', {
+          initialStep: 'my_bookings',
+          focusBookingId: data.bookingId,
+        });
+      } else if (
+        route === 'puja_booking' ||
+        route === 'my_puja_bookings' ||
+        type === 'puja_booking_confirmed' ||
+        type === 'puja_status_update' ||
+        type === 'puja_proof'
+      ) {
+        navigate('puja_booking', {
+          initialStep: 'my_bookings',
+          focusBookingId: data.bookingId,
+        });
+      } else if (
+        route === 'my_orders' ||
+        route === 'orders' ||
+        type === 'order_created' ||
+        type === 'order_status_update'
+      ) {
+        navigate('shop', {
+          initialView: 'my_orders',
+          focusOrderId: data.orderId || data.rawOrderId,
+        });
+      } else if (route === 'cart' || route === 'shop_cart' || type === 'abandoned_cart') {
+        navigate('shop', { initialView: 'cart' });
+      } else if (route === 'subscriptions' || type === 'chadhava_subscription_cancelled') {
+        navigate('subscriptions', {
+          focusSubscriptionId: data.subscriptionId || data.chadhavaId,
+        });
+      } else if (
+        route === 'recharge' ||
+        type === 'payment_success' ||
+        type === 'zero_balance' ||
+        type === 'balance_updated'
+      ) {
+        if (!isAstrologerAuthenticated) navigate('recharge');
+      } else if (
+        route === 'consultation_chat' ||
+        type === 'consultation_accepted' ||
+        (type === 'schedule_reminder_30m' && data.role !== 'astrologer')
+      ) {
+        navigate('consultation_chat', {
+          role: 'user',
+          initialSessionId: data.sessionId || data.consultationId,
+          targetAstrologerId: data.astrologerId,
+          targetAstrologerName: data.astrologerName,
+        });
+      } else if (route === 'sessions' || (type === 'schedule_reminder_30m' && data.role === 'astrologer')) {
+        navigate('astrologer_dashboard', { initialTab: 'sessions' });
+      } else if (route === 'verified_astrologers' || type === 'consultation_rejected') {
+        navigate('verified_astrologers', {
+          focusedAstrologer:
+            data.astrologerId || data.astrologerName
+              ? { id: data.astrologerId, name: data.astrologerName }
+              : undefined,
+        });
+      } else if (route === 'rashifal') {
+        navigate('rashifal');
+      } else if (route === 'shop') {
+        navigate('shop');
+      } else if (route === 'profile' || type === 'astrologer_approved' || type === 'astrologer_rejected') {
+        if (isAstrologerAuthenticated) navigate('astrologer_dashboard');
+        else navigate('profile');
+      }
+    },
+    [navigate, isAstrologerAuthenticated]
+  );
+
   // Sync native credentials, push token, OneSignal, cold-start pending call, and global foreground polling
   useEffect(() => {
     configureForegroundNotificationHandler();
-    if (!activeRecipientId) return;
+    const unsubscribePushClicks = subscribeToPushNotificationClicks(
+      handlePushNotificationNavigation,
+      handlePendingNativeAction
+    );
+    if (!activeRecipientId) {
+      return () => {
+        unsubscribePushClicks();
+      };
+    }
 
     const activeRole: 'user' | 'astrologer' = isAstrologerAuthenticated ? 'astrologer' : 'user';
     syncNativeCallCredentials();
     registerPushTokenIfPossible(activeRecipientId, activeRole);
     initializeOneSignal(activeRecipientId, activeRole, {
       onIncomingCallAction: handlePendingNativeAction,
+      onNavigateNotification: handlePushNotificationNavigation,
     });
 
     const checkIncomingState = async () => {
@@ -273,6 +369,7 @@ function AppContent(): React.JSX.Element {
 
     return () => {
       if (foregroundPoller) clearInterval(foregroundPoller);
+      unsubscribePushClicks();
       unsubscribeNative();
       appStateSub.remove();
     };
@@ -282,6 +379,7 @@ function AppContent(): React.JSX.Element {
     isAstrologerAuthenticated,
     liveAstrologerCall,
     handlePendingNativeAction,
+    handlePushNotificationNavigation,
   ]);
 
   // Handle real-time SSE events (incoming calls for astrologer, wallet updates for devotee)
@@ -447,13 +545,17 @@ function AppContent(): React.JSX.Element {
       {screenName === 'dashboard' && (
         <UserDashboardScreen
           onNavigateProfile={() => navigate('profile')}
-          onNavigateVerifiedAstrologers={() => navigate('verified_astrologers')}
-          onNavigateAiAstrologer={() => navigate('ai_astrologers')}
+          onNavigateVerifiedAstrologers={(focusedAstrologer) =>
+            navigate('verified_astrologers', focusedAstrologer ? { focusedAstrologer } : undefined)
+          }
+          onNavigateAiAstrologer={(focusedAstrologer) =>
+            navigate('ai_astrologers', focusedAstrologer ? { focusedAstrologer } : undefined)
+          }
           onNavigateAiChat={() => navigate('ai_chat', { astrologerName: 'Rishi Vedant' })}
           onNavigatePalmReading={() => navigate('palm_reading')}
-          onNavigateShop={(mode) => {
-            if (mode) setShopStoreMode(mode);
-            navigate('shop');
+          onNavigateShop={(mode, initialProduct) => {
+            setShopStoreMode(mode || 'all');
+            navigate('shop', initialProduct ? { initialProduct } : undefined);
           }}
           onNavigatePujaBooking={(step, pujaId, initialPujaData) =>
             navigate('puja_booking', {
@@ -462,6 +564,14 @@ function AppContent(): React.JSX.Element {
               initialPujaData: initialPujaData,
             })
           }
+          onNavigateChadhava={(step, chadhavaId, initialData) =>
+            navigate('chadhava', {
+              initialStep: step || (chadhavaId ? 'details' : 'explore'),
+              pujaId: chadhavaId,
+              initialPujaData: initialData,
+            })
+          }
+          onNavigateSubscriptions={() => navigate('subscriptions')}
           onNavigateKundli={() => navigate('kundli')}
           onNavigateOldOrders={() => navigate('shop', { initialView: 'my_orders' })}
           onNavigateSavedItems={() => navigate('shop', { initialView: 'favourites' })}
@@ -504,7 +614,17 @@ function AppContent(): React.JSX.Element {
           }}
           currentUser={user}
           onNavigateSettings={() => navigate('settings')}
+          onNavigateSubscriptions={() => navigate('subscriptions')}
           initialTab={screenParams?.initialTab}
+        />
+      )}
+
+      {screenName === 'subscriptions' && (
+        <SubscriptionsScreen
+          onBackPress={() => goBack()}
+          onExploreChadhava={() => navigate('chadhava')}
+          currentLanguage={selectedLanguage}
+          focusSubscriptionId={screenParams.focusSubscriptionId}
         />
       )}
 
@@ -536,6 +656,7 @@ function AppContent(): React.JSX.Element {
           onNavigateRecharge={() => navigate('recharge')}
           onNavigateNotifications={() => navigate('notifications')}
           currentLanguage={selectedLanguage}
+          initialFocusedAstrologer={screenParams?.focusedAstrologer}
         />
       )}
 
@@ -564,6 +685,7 @@ function AppContent(): React.JSX.Element {
           onNavigateRecharge={() => navigate('recharge')}
           onNavigateNotifications={() => navigate('notifications')}
           currentLanguage={selectedLanguage}
+          initialFocusedAstrologer={screenParams?.focusedAstrologer}
         />
       )}
 
@@ -600,17 +722,25 @@ function AppContent(): React.JSX.Element {
           onBackPress={() => goBack()}
           onNavigateHome={() => navigate('dashboard')}
           onNavigateAstrologers={() => navigate('verified_astrologers')}
-          onNavigatePuja={() => navigate('puja_booking')}
+          onNavigatePuja={(pujaId) =>
+            navigate('puja_booking', pujaId ? { initialStep: 'details', pujaId } : undefined)
+          }
+          onNavigateChadhava={(chadhavaId) =>
+            navigate('chadhava', chadhavaId ? { initialStep: 'details', pujaId: chadhavaId } : undefined)
+          }
           onNavigateProfile={() => navigate('profile')}
           onNavigateNotifications={() => navigate('notifications')}
           currentLanguage={selectedLanguage}
           initialStoreMode={shopStoreMode}
           initialView={screenParams.initialView}
+          initialProduct={screenParams.initialProduct}
+          initialFocusOrderId={screenParams.focusOrderId}
         />
       )}
 
       {screenName === 'puja_booking' && (
         <PujaBookingScreen
+          moduleType="puja"
           onBackPress={() => goBack()}
           onNavigateHome={() => navigate('dashboard')}
           onNavigateAstrologers={() => navigate('verified_astrologers')}
@@ -621,6 +751,25 @@ function AppContent(): React.JSX.Element {
           initialPujaId={screenParams.pujaId}
           initialStep={screenParams.initialStep}
           initialPujaData={screenParams.initialPujaData}
+          initialFocusBookingId={screenParams.focusBookingId}
+        />
+      )}
+
+      {screenName === 'chadhava' && (
+        <ChadhavaScreen
+          onBackPress={() => goBack()}
+          onNavigateHome={() => navigate('dashboard')}
+          onNavigateAstrologers={() => navigate('verified_astrologers')}
+          onNavigatePuja={() => navigate('puja_booking')}
+          onNavigateShop={() => navigate('shop')}
+          onNavigateProfile={() => navigate('profile')}
+          onNavigateNotifications={() => navigate('notifications')}
+          onNavigateSubscriptions={() => navigate('subscriptions')}
+          currentLanguage={selectedLanguage}
+          initialChadhavaId={screenParams.pujaId}
+          initialStep={screenParams.initialStep}
+          initialChadhavaData={screenParams.initialPujaData}
+          initialFocusBookingId={screenParams.focusBookingId}
         />
       )}
 
@@ -663,12 +812,51 @@ function AppContent(): React.JSX.Element {
           onBackPress={() => goBack()}
           currentLanguage={selectedLanguage}
           onNavigateRecharge={() => navigate('recharge')}
-          onNavigatePuja={() => navigate('puja_booking', { initialStep: 'my_bookings' })}
+          onNavigatePuja={(params) =>
+            navigate('puja_booking', {
+              initialStep: params?.pujaId ? 'details' : 'my_bookings',
+              pujaId: params?.pujaId,
+              focusBookingId: params?.bookingId,
+            })
+          }
+          onNavigateChadhava={(params) =>
+            navigate('chadhava', {
+              initialStep: params?.chadhavaId && !params?.bookingId ? 'details' : 'my_bookings',
+              pujaId: params?.chadhavaId,
+              focusBookingId: params?.bookingId,
+            })
+          }
           onNavigateShop={() => navigate('shop')}
           onNavigateCart={() => navigate('shop', { initialView: 'cart' })}
-          onNavigateOrders={() => navigate('shop', { initialView: 'my_orders' })}
-          onNavigateAstrologers={() => navigate('verified_astrologers')}
+          onNavigateOrders={(params) =>
+            navigate('shop', {
+              initialView: 'my_orders',
+              focusOrderId: params?.orderId || params?.rawOrderId,
+            })
+          }
+          onNavigateSubscriptions={(params) =>
+            navigate('subscriptions', {
+              focusSubscriptionId: params?.subscriptionId || params?.chadhavaId,
+            })
+          }
+          onNavigateAstrologers={(params) =>
+            navigate(
+              'verified_astrologers',
+              params?.astrologerId || params?.astrologerName
+                ? { focusedAstrologer: { id: params.astrologerId, name: params.astrologerName } }
+                : undefined
+            )
+          }
+          onNavigateConsultationChat={(params) =>
+            navigate('consultation_chat', {
+              role: 'user',
+              initialSessionId: params?.sessionId || params?.consultationId,
+              targetAstrologerId: params?.astrologerId,
+              targetAstrologerName: params?.astrologerName,
+            })
+          }
           onNavigateRashifal={() => navigate('rashifal')}
+          onNavigateProfile={() => navigate('profile')}
         />
       )}
 

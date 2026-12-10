@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -30,7 +30,13 @@ import { getTranslation, SupportedLanguage } from '../../../i18n/translations';
 import { fetchAstrologers } from '../../../api/apiClient';
 import { useWallet } from '../../../context/WalletContext';
 import { useNotifications } from '../../../context/NotificationContext';
-import { AstrologerCardSkeleton } from '../common/Skeleton';
+import { AiAstrologerListSkeleton } from '../common/Skeleton';
+import {
+  findAstrologerFocusIndex,
+  getAstrologerFocusKey,
+  handleAstrologerScrollToIndexFailed,
+  scrollFlatListToFocusedIndex,
+} from '../../../utils/astrologerFocus';
 
 interface AiAstrologersScreenProps {
   onBackPress?: () => void;
@@ -43,6 +49,7 @@ interface AiAstrologersScreenProps {
   onNavigateRecharge?: () => void;
   onNavigateNotifications?: () => void;
   currentLanguage?: string;
+  initialFocusedAstrologer?: any;
 }
 
 export default function AiAstrologersScreen({
@@ -56,6 +63,7 @@ export default function AiAstrologersScreen({
   onNavigateRecharge,
   onNavigateNotifications,
   currentLanguage = 'English',
+  initialFocusedAstrologer,
 }: AiAstrologersScreenProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth } = useResponsive();
@@ -75,6 +83,9 @@ export default function AiAstrologersScreen({
 
   const [astrologers, setAstrologers] = useState<Astrologer[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [focusedAstrologerKey, setFocusedAstrologerKey] = useState<string | null>(null);
+  const flatListRef = useRef<FlatList<Astrologer> | null>(null);
+  const appliedFocusTargetRef = useRef<string>('');
 
   // Hardware Back button handling on mobile
   useEffect(() => {
@@ -117,10 +128,7 @@ export default function AiAstrologersScreen({
           const merged = res.data.map((item: any, idx: number) => ({
             ...item,
             id: item._id || String(idx),
-            avatarUrl:
-              idx % 2 === 0
-                ? require('../../../../assets/astrologers/ai_guru.jpg')
-                : require('../../../../assets/astrologers/verified_acharya.jpg'),
+            avatarUrl: item.avatarUrl || '',
             isAi: true,
           }));
           setAstrologers(merged);
@@ -179,6 +187,33 @@ export default function AiAstrologersScreen({
     return list;
   }, [astrologers, searchQuery, selectedCategory, selectedPriceType, selectedSort]);
 
+  // Scroll smoothly and highlight the search-selected AI astrologer card once loaded
+  useEffect(() => {
+    if (!initialFocusedAstrologer || isLoading || filteredAstrologers.length === 0) return;
+    const focusKey = getAstrologerFocusKey(initialFocusedAstrologer);
+    if (!focusKey || appliedFocusTargetRef.current === focusKey) return;
+
+    const matchIndex = findAstrologerFocusIndex(filteredAstrologers, initialFocusedAstrologer);
+    if (matchIndex < 0) return;
+
+    appliedFocusTargetRef.current = focusKey;
+    const matchedItemKey = getAstrologerFocusKey(filteredAstrologers[matchIndex]);
+    setFocusedAstrologerKey(matchedItemKey);
+
+    const scrollTimer = setTimeout(() => {
+      scrollFlatListToFocusedIndex(flatListRef, matchIndex);
+    }, 180);
+
+    const clearTimer = setTimeout(() => {
+      setFocusedAstrologerKey((prev) => (prev === matchedItemKey ? null : prev));
+    }, 4500);
+
+    return () => {
+      clearTimeout(scrollTimer);
+      clearTimeout(clearTimer);
+    };
+  }, [initialFocusedAstrologer, isLoading, filteredAstrologers]);
+
   const handleChatPress = (item: Astrologer) => {
     if (onNavigateAiChat) {
       onNavigateAiChat(item);
@@ -215,8 +250,10 @@ export default function AiAstrologersScreen({
       />
 
       <FlatList
+        ref={flatListRef}
         data={filteredAstrologers}
         keyExtractor={(item) => item.id || item._id || item.name}
+        onScrollToIndexFailed={(info) => handleAstrologerScrollToIndexFailed(flatListRef, info)}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.listContainer,
@@ -298,18 +335,20 @@ export default function AiAstrologersScreen({
         renderItem={({ item }) => (
           <AiAstrologerCard
             astrologer={item}
-            onChatPress={handleChatPress}
+            isFocused={
+              Boolean(focusedAstrologerKey) &&
+              getAstrologerFocusKey(item) === focusedAstrologerKey
+            }
+            onChatPress={(astro) => {
+              setFocusedAstrologerKey(null);
+              handleChatPress(astro);
+            }}
             strings={strings}
           />
         )}
         ListEmptyComponent={
           isLoading ? (
-            <View style={{ marginTop: 8 }}>
-              <AstrologerCardSkeleton />
-              <AstrologerCardSkeleton />
-              <AstrologerCardSkeleton />
-              <AstrologerCardSkeleton />
-            </View>
+            <AiAstrologerListSkeleton />
           ) : (
             <View style={styles.emptyContainer}>
               <Ionicons name="sparkles-outline" size={scaleFont(40)} color="#C7C7CC" />

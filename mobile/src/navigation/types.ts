@@ -10,6 +10,8 @@ export type RouteName =
   | 'palm_reading'
   | 'shop'
   | 'puja_booking'
+  | 'chadhava'
+  | 'subscriptions'
   | 'kundli'
   | 'saved_kundlis'
   | 'rashifal'

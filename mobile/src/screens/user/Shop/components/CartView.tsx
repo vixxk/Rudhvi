@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -10,21 +10,24 @@ import {
   Modal,
   TextInput,
   Alert,
-  KeyboardAvoidingView,
-  Platform,
   Keyboard,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import LotusIcon from '../../UserDashboard/components/LotusIcon';
-import { Product, CartItem } from '../../../../types/product';
+import { Product, CartItem, CouponValidationResult } from '../../../../types/product';
 import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { TranslationDictionary } from '../../../../i18n/translations';
+import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 import { resolveStoreImage } from '../../../../utils/productImageUtils';
 import { useAuth } from '../../../../context/AuthContext';
 import StateCityPickerModal from '../../common/StateCityPickerModal';
+import KeyboardAwareModal from '../../common/KeyboardAwareModalContainer';
+import { CartListSkeleton } from '../../common/Skeleton';
+import { CouponCodeBox } from '../../common/CouponCodeBox';
+import { useKeyboardAwareScroll } from '../../common/useKeyboardAwareScroll';
 
 export interface SavedAddress {
   id: string;
@@ -40,10 +43,11 @@ export interface SavedAddress {
 
 interface CartViewProps {
   cartItems: CartItem[];
+  isLoading?: boolean;
   onBackPress: () => void;
-  onIncrement: (product: Product) => void;
-  onDecrement: (product: Product) => void;
-  onRemove: (productId: string) => void;
+  onIncrement: (product: Product, variantId?: string) => void;
+  onDecrement: (product: Product, variantId?: string) => void;
+  onRemove: (productId: string, variantId?: string) => void;
   onClearCart: () => void;
   onCheckout: () => void;
   onStartShopping: () => void;
@@ -53,10 +57,15 @@ interface CartViewProps {
   onAddAddress: (address: Omit<SavedAddress, 'id'>) => void;
   onDeleteAddress: (id: string) => void;
   strings: TranslationDictionary;
+  currentLanguage?: string;
+  appliedCoupon?: CouponValidationResult | null;
+  onApplyCoupon?: (coupon: CouponValidationResult | null) => void;
+  onProductPress?: (product: Product) => void;
 }
 
 export default function CartView({
   cartItems,
+  isLoading = false,
   onBackPress,
   onIncrement,
   onDecrement,
@@ -70,35 +79,34 @@ export default function CartView({
   onAddAddress,
   onDeleteAddress,
   strings,
+  currentLanguage = 'English',
+  appliedCoupon,
+  onApplyCoupon,
+  onProductPress,
 }: CartViewProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth, scaleHeight, height } = useResponsive();
   const { user } = useAuth();
+  const rev = getRevisionTranslation(currentLanguage);
   const [showEmptyCartModal, setShowEmptyCartModal] = useState(false);
   const [showAddressModal, setShowAddressModal] = useState(false);
   const [isAddingAddress, setIsAddingAddress] = useState(false);
 
-  // Track keyboard height to prevent covering modal content
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const {
+    scrollViewRef,
+    isKeyboardVisible,
+    effectiveKeyboardPadding,
+    onRootLayout,
+    onScroll,
+    keepElementAboveKeyboard,
+  } = useKeyboardAwareScroll();
 
-  useEffect(() => {
-    const showSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      (e) => {
-        setKeyboardHeight(e.endCoordinates.height);
-      }
-    );
-    const hideSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
-      () => {
-        setKeyboardHeight(0);
-      }
-    );
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
+  const [localCoupon, setLocalCoupon] = useState<CouponValidationResult | null>(appliedCoupon || null);
+  const activeCoupon = onApplyCoupon ? appliedCoupon ?? null : localCoupon;
+  const setCouponValue = (val: CouponValidationResult | null) => {
+    setLocalCoupon(val);
+    onApplyCoupon?.(val);
+  };
 
   const [label, setLabel] = useState<'Home' | 'Work' | 'Other'>('Home');
   const [addressLine1, setAddressLine1] = useState('');
@@ -166,19 +174,38 @@ export default function CartView({
   );
   const mrpTotal = cartItems.reduce(
     (acc, curr) =>
-      acc + (curr.product.originalPrice || curr.product.price * 1.25) * curr.quantity,
+      acc +
+      (curr.product.originalPrice && curr.product.originalPrice > curr.product.price
+        ? curr.product.originalPrice
+        : curr.product.price) *
+        curr.quantity,
     0
   );
   const discountAmount = Math.max(0, Math.round(mrpTotal - subtotal));
-  const isFreeDelivery = subtotal >= 499;
-  const deliveryFee = isFreeDelivery ? 0 : 49;
-  const finalPayable = subtotal + deliveryFee;
+  const rawDeliveryFee = subtotal >= 499 ? 0 : 49;
+  const couponDiscount = activeCoupon?.valid ? Math.round(activeCoupon.discountAmount || 0) : 0;
+  const couponFreeShipping = Boolean(activeCoupon?.valid && activeCoupon.freeShipping);
+  const isFreeDelivery = subtotal >= 499 || couponFreeShipping;
+  const deliveryFee = isFreeDelivery ? 0 : rawDeliveryFee;
+  const finalPayable = Math.max(0, subtotal - couponDiscount + deliveryFee);
+
+  const cartCouponItems = useMemo(
+    () =>
+      cartItems.map((it) => ({
+        id: String(it.product.id || it.product._id || it.product.title),
+        title: it.product.title,
+        category: it.product.category,
+        price: it.product.price,
+        quantity: it.quantity,
+      })),
+    [cartItems]
+  );
 
   const bottomBarPaddingBottom = Math.max(insets.bottom, scaleHeight(12));
   const bottomBarHeight = scaleHeight(64) + bottomBarPaddingBottom;
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
+    <View style={[styles.container, { paddingTop: insets.top }]} onLayout={onRootLayout}>
       <StatusBar barStyle="dark-content" />
 
       {/* Cart Top Header */}
@@ -217,8 +244,15 @@ export default function CartView({
         )}
       </View>
 
-      {/* Empty State */}
-      {cartItems.length === 0 ? (
+      {/* Loading Skeleton / Empty State */}
+      {isLoading && cartItems.length === 0 ? (
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingHorizontal: scaleWidth(16), paddingBottom: scaleHeight(40) }}
+        >
+          <CartListSkeleton />
+        </ScrollView>
+      ) : cartItems.length === 0 ? (
         <View style={[styles.emptyContainer, { paddingHorizontal: scaleWidth(24) }]}>
           <View style={[styles.emptyIconCircle, { width: scaleWidth(88), height: scaleWidth(88), borderRadius: scaleWidth(44) }]}>
             <LotusIcon size={scaleFont(42)} color="#D99426" />
@@ -252,12 +286,19 @@ export default function CartView({
       ) : (
         <>
           <ScrollView
+            ref={scrollViewRef}
+            onScroll={onScroll}
+            scrollEventThrottle={16}
+            keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             contentContainerStyle={[
               styles.scrollContent,
               {
                 paddingHorizontal: scaleWidth(16),
-                paddingBottom: bottomBarHeight + scaleHeight(20),
+                paddingBottom:
+                  (isKeyboardVisible ? 0 : bottomBarHeight) +
+                  scaleHeight(20) +
+                  effectiveKeyboardPadding,
               },
             ]}
           >
@@ -310,11 +351,12 @@ export default function CartView({
               {cartItems.map((item) => {
                 const prod = item.product;
                 const prodId = prod.id || prod._id || prod.title;
+                const rowKey = `${prodId}__${item.variantId || 'default'}`;
                 const imageSource = resolveStoreImage(prod.imageUrl, prod.title, prod.category);
 
                 return (
                   <View
-                    key={prodId}
+                    key={rowKey}
                     style={[
                       styles.cartCard,
                       {
@@ -324,31 +366,42 @@ export default function CartView({
                       },
                     ]}
                   >
-                    <Image
-                      source={imageSource}
-                      style={[
-                        styles.cartItemImage,
-                        {
-                          width: scaleWidth(72),
-                          height: scaleWidth(72),
-                          borderRadius: scaleWidth(10),
-                        },
-                      ]}
-                      resizeMode="cover"
-                    />
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={() => onProductPress && onProductPress(prod)}
+                    >
+                      <Image
+                        source={imageSource}
+                        style={[
+                          styles.cartItemImage,
+                          {
+                            width: scaleWidth(72),
+                            height: scaleWidth(72),
+                            borderRadius: scaleWidth(10),
+                          },
+                        ]}
+                        resizeMode="cover"
+                      />
+                    </TouchableOpacity>
 
                     <View style={[styles.cartItemDetails, { marginLeft: scaleWidth(12) }]}>
                       <View style={styles.cardHeaderRow}>
-                        <Text numberOfLines={1} style={[styles.cartItemTitle, { fontSize: scaleFont(13.5) }]}>
-                          {prod.title}
-                        </Text>
+                        <TouchableOpacity
+                          activeOpacity={0.75}
+                          style={{ flex: 1, marginRight: 6 }}
+                          onPress={() => onProductPress && onProductPress(prod)}
+                        >
+                          <Text numberOfLines={1} style={[styles.cartItemTitle, { fontSize: scaleFont(13.5) }]}>
+                            {prod.title}
+                          </Text>
+                        </TouchableOpacity>
                         <TouchableOpacity
                           activeOpacity={0.7}
                           onPress={() => {
                             if (cartItems.length === 1) {
                               setShowEmptyCartModal(true);
                             } else {
-                              onRemove(prodId);
+                              onRemove(prodId, item.variantId);
                             }
                           }}
                           hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
@@ -356,6 +409,20 @@ export default function CartView({
                           <Ionicons name="trash-outline" size={scaleFont(16)} color="#A0A0A5" />
                         </TouchableOpacity>
                       </View>
+
+                      {item.variantLabel ? (
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            fontSize: scaleFont(11),
+                            color: colors.primary,
+                            fontFamily: typography.sansSemiBold,
+                            marginTop: 1,
+                          }}
+                        >
+                          {item.variantLabel}
+                        </Text>
+                      ) : null}
 
                       <Text numberOfLines={1} style={[styles.cartItemSubtitle, { fontSize: scaleFont(11), marginTop: scaleHeight(1) }]}>
                         {prod.subtitle}
@@ -379,7 +446,7 @@ export default function CartView({
                         >
                           <TouchableOpacity
                             activeOpacity={0.7}
-                            onPress={() => onDecrement(prod)}
+                            onPress={() => onDecrement(prod, item.variantId)}
                             style={styles.qtyBtn}
                             hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                           >
@@ -390,7 +457,7 @@ export default function CartView({
                           </Text>
                           <TouchableOpacity
                             activeOpacity={0.7}
-                            onPress={() => onIncrement(prod)}
+                            onPress={() => onIncrement(prod, item.variantId)}
                             style={styles.qtyBtn}
                             hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                           >
@@ -492,6 +559,28 @@ export default function CartView({
               )}
             </View>
 
+            {/* Coupon Code Box */}
+            <CouponCodeBox
+              contextType="store"
+              items={cartCouponItems}
+              subtotal={subtotal}
+              shippingFee={rawDeliveryFee}
+              userId={user?.userId}
+              userPhone={user?.mobileNumber}
+              appliedCoupon={activeCoupon}
+              onApplyCoupon={setCouponValue}
+              rev={rev}
+              onInputFocus={keepElementAboveKeyboard}
+              containerStyle={[
+                styles.summaryCard,
+                {
+                  borderRadius: scaleWidth(14),
+                  padding: scaleWidth(14),
+                  marginTop: scaleHeight(12),
+                },
+              ]}
+            />
+
             {/* Order Bill Summary */}
             <View
               style={[
@@ -523,6 +612,28 @@ export default function CartView({
                   </Text>
                   <Text style={[styles.summaryDiscountValue, { fontSize: scaleFont(12.5) }]}>
                     -₹{discountAmount}
+                  </Text>
+                </View>
+              )}
+
+              {couponDiscount > 0 && (
+                <View style={[styles.summaryRow, { marginTop: scaleHeight(6) }]}>
+                  <Text style={[styles.summaryLabel, { fontSize: scaleFont(12.5), color: '#15803D' }]}>
+                    {rev.couponDiscountLabel} ({activeCoupon?.code})
+                  </Text>
+                  <Text style={[styles.summaryDiscountValue, { fontSize: scaleFont(12.5) }]}>
+                    -₹{couponDiscount}
+                  </Text>
+                </View>
+              )}
+
+              {activeCoupon?.valid && activeCoupon.freeItems && activeCoupon.freeItems.length > 0 && (
+                <View style={[styles.summaryRow, { marginTop: scaleHeight(6) }]}>
+                  <Text style={[styles.summaryLabel, { fontSize: scaleFont(12), color: '#15803D' }]}>
+                    {rev.freeGiftLabel}
+                  </Text>
+                  <Text style={[styles.summaryDiscountValue, { fontSize: scaleFont(12) }]}>
+                    {activeCoupon.freeItems.map((g) => g.title).join(', ')}
                   </Text>
                 </View>
               )}
@@ -559,54 +670,56 @@ export default function CartView({
           </ScrollView>
 
           {/* Sticky Bottom Checkout Footer */}
-          <View
-            style={[
-              styles.checkoutBottomBar,
-              {
-                paddingHorizontal: scaleWidth(16),
-                paddingTop: scaleHeight(10),
-                paddingBottom: bottomBarPaddingBottom,
-              },
-            ]}
-          >
-            <View style={styles.bottomBarLeft}>
-              <Text style={[styles.bottomBarLabel, { fontSize: scaleFont(9.5) }]}>
-                {strings.totalPayable.toUpperCase()}
-              </Text>
-              <Text style={[styles.bottomBarPrice, { fontSize: scaleFont(20) }]}>
-                ₹{finalPayable}
-              </Text>
-            </View>
-
-            <TouchableOpacity
-              activeOpacity={0.88}
-              onPress={() => {
-                if (!selectedAddress) {
-                  Alert.alert(
-                    'Delivery Address Required',
-                    'Please add or select a delivery address before proceeding to checkout.',
-                    [{ text: 'Add / Select Address', onPress: () => openAddressModal(addresses.length === 0) }]
-                  );
-                  return;
-                }
-                onCheckout();
-              }}
+          {!isKeyboardVisible && (
+            <View
               style={[
-                styles.checkoutBtn,
+                styles.checkoutBottomBar,
                 {
-                  height: scaleHeight(46),
-                  borderRadius: scaleWidth(23),
-                  paddingHorizontal: scaleWidth(18),
-                  marginLeft: scaleWidth(12),
-                  opacity: selectedAddress ? 1 : 0.55,
+                  paddingHorizontal: scaleWidth(16),
+                  paddingTop: scaleHeight(10),
+                  paddingBottom: bottomBarPaddingBottom,
                 },
               ]}
             >
-              <Text style={[styles.checkoutBtnText, { fontSize: scaleFont(13) }]}>
-                {selectedAddress ? `${strings.proceedToCheckout}  →` : 'Select Address  →'}
-              </Text>
-            </TouchableOpacity>
-          </View>
+              <View style={styles.bottomBarLeft}>
+                <Text style={[styles.bottomBarLabel, { fontSize: scaleFont(9.5) }]}>
+                  {strings.totalPayable.toUpperCase()}
+                </Text>
+                <Text style={[styles.bottomBarPrice, { fontSize: scaleFont(20) }]}>
+                  ₹{finalPayable}
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                activeOpacity={0.88}
+                onPress={() => {
+                  if (!selectedAddress) {
+                    Alert.alert(
+                      'Delivery Address Required',
+                      'Please add or select a delivery address before proceeding to checkout.',
+                      [{ text: 'Add / Select Address', onPress: () => openAddressModal(addresses.length === 0) }]
+                    );
+                    return;
+                  }
+                  onCheckout();
+                }}
+                style={[
+                  styles.checkoutBtn,
+                  {
+                    height: scaleHeight(46),
+                    borderRadius: scaleWidth(23),
+                    paddingHorizontal: scaleWidth(18),
+                    marginLeft: scaleWidth(12),
+                    opacity: selectedAddress ? 1 : 0.55,
+                  },
+                ]}
+              >
+                <Text style={[styles.checkoutBtnText, { fontSize: scaleFont(13) }]}>
+                  {selectedAddress ? `${strings.proceedToCheckout}  →` : 'Select Address  →'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </>
       )}
 
@@ -732,44 +845,29 @@ export default function CartView({
       </Modal>
 
       {/* Delivery Address Picker / Add Address Modal */}
-      <Modal
+      <KeyboardAwareModal
         visible={showAddressModal}
-        transparent={true}
+        variant="sheet"
         animationType="slide"
-        statusBarTranslucent={true}
+        backdropColor="rgba(0, 0, 0, 0.45)"
         onRequestClose={() => {
           Keyboard.dismiss();
           setShowAddressModal(false);
         }}
       >
-        <View style={styles.addrModalOverlay}>
-          <TouchableOpacity
-            style={StyleSheet.absoluteFill}
-            activeOpacity={1}
-            onPress={() => {
-              Keyboard.dismiss();
-              setShowAddressModal(false);
-            }}
-          />
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            keyboardVerticalOffset={Platform.OS === 'ios' ? insets.bottom : 0}
-            style={{ width: '100%', justifyContent: 'flex-end' }}
-          >
+        {({ isKeyboardVisible, maxCardHeight }) => (
             <View
               style={[
                 styles.addrModalSheet,
                 {
                   paddingHorizontal: scaleWidth(18),
                   paddingTop: scaleHeight(18),
-                  paddingBottom: Math.max(insets.bottom, scaleHeight(16)),
+                  paddingBottom: isKeyboardVisible
+                    ? scaleHeight(8)
+                    : Math.max(insets.bottom, scaleHeight(16)),
                   borderTopLeftRadius: scaleWidth(22),
                   borderTopRightRadius: scaleWidth(22),
-                  maxHeight: keyboardHeight > 0
-                    ? (Platform.OS === 'ios'
-                        ? Math.max(height - keyboardHeight - insets.top - scaleHeight(16), scaleHeight(280))
-                        : Math.round(height * 0.58))
-                    : Math.round(height * 0.88),
+                  maxHeight: maxCardHeight,
                 },
               ]}
             >
@@ -1024,9 +1122,8 @@ export default function CartView({
               </ScrollView>
             )}
           </View>
-        </KeyboardAvoidingView>
-        </View>
-      </Modal>
+        )}
+      </KeyboardAwareModal>
       {/* Sacred Rudhvi Custom Selection Popups for State and City */}
       <StateCityPickerModal
         visible={showStatePicker}

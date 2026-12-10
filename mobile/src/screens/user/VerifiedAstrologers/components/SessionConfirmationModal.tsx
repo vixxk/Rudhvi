@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Modal,
   View,
   Text,
   Image,
@@ -20,6 +19,7 @@ import SunLogo from '../../UserDashboard/components/SunLogo';
 import { resolveAstrologerAvatar } from '../../../../utils/astrologerImageUtils';
 import { scheduleConsultationApi } from '../../../../api/apiClient';
 import { useAuth } from '../../../../context/AuthContext';
+import KeyboardAwareModal from '../../common/KeyboardAwareModalContainer';
 
 const MODE_SWITCHER_TRANSLATIONS: Record<string, {
   liveTitle: string;
@@ -167,7 +167,7 @@ export default function SessionConfirmationModal({
   onNavigateProfile,
   currentLanguage = 'English',
 }: SessionConfirmationModalProps): React.JSX.Element | null {
-  const { scaleFont, scaleWidth, scaleHeight, width, height } = useResponsive();
+  const { scaleFont, scaleWidth, scaleHeight, width } = useResponsive();
   const strings = getTranslation(currentLanguage);
   const { user } = useAuth();
 
@@ -281,27 +281,21 @@ export default function SessionConfirmationModal({
   };
 
   return (
-    <Modal
+    <KeyboardAwareModal
       visible={visible}
-      transparent
+      variant="center"
       animationType="fade"
+      backdropColor="rgba(15, 10, 8, 0.72)"
+      contentContainerStyle={{ maxWidth: 440, paddingHorizontal: scaleWidth(16) }}
       onRequestClose={handleModalClose}
     >
-      <View style={styles.overlay}>
-        {/* Backdrop Tap */}
-        <TouchableOpacity
-          style={StyleSheet.absoluteFill}
-          activeOpacity={1}
-          onPress={handleModalClose}
-          accessibilityLabel="Close confirmation popup"
-        />
-
+      {({ isKeyboardVisible, maxCardHeight }) => (
         <View
           style={[
             styles.cardContainer,
             {
               width: Math.min(width - scaleWidth(32), 440),
-              maxHeight: Math.min(height * 0.90, 680),
+              maxHeight: isKeyboardVisible ? maxCardHeight : Math.min(maxCardHeight, 680),
               borderRadius: scaleWidth(24),
               paddingHorizontal: scaleWidth(20),
               paddingTop: scaleHeight(18),
@@ -497,6 +491,7 @@ export default function SessionConfirmationModal({
           <ScrollView
             showsVerticalScrollIndicator={false}
             bounces={false}
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ paddingVertical: scaleHeight(6) }}
           >
             {/* Audio / Video Call Selector (shown when Call mode is selected) */}
@@ -988,8 +983,8 @@ export default function SessionConfirmationModal({
             )}
           </View>
         </View>
-      </View>
-    </Modal>
+      )}
+    </KeyboardAwareModal>
   );
 }
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Alert,
   BackHandler,
+  RefreshControl,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -25,32 +26,58 @@ import AllSamagriView from './components/AllSamagriView';
 import MyOrdersView from './components/MyOrdersView';
 import FavouritesView from './components/FavouritesView';
 import SortModal from '../VerifiedAstrologers/components/SortModal';
+import ProductDetailsView from './components/ProductDetailsView';
 import BottomNavBar from '../UserDashboard/components/BottomNavBar';
 import VoiceSearchModal from '../UserDashboard/components/VoiceSearchModal';
-import { Product, CartItem } from '../../../types/product';
+import {
+  Product,
+  CartItem,
+  ProductVariant,
+  ProductAddOnOffer,
+  CouponValidationResult,
+} from '../../../types/product';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { useResponsive } from '../../../theme/useResponsive';
 import { getTranslation } from '../../../i18n/translations';
+import { getRevisionTranslation } from '../../../i18n/revisionTranslations';
 import { fetchProducts, createOrderApi, syncCartApi, fetchCartApi } from '../../../api/apiClient';
 import { useNotifications } from '../../../context/NotificationContext';
 import { useAuth } from '../../../context/AuthContext';
-import { ProductCardSkeleton } from '../common/Skeleton';
+import { ProductGridCardSkeleton } from '../common/Skeleton';
 import DivineConfirmModal from '../common/DivineConfirmModal';
 import CheckoutConfirmationModal from './components/CheckoutConfirmationModal';
 import OrderSuccessModal from './components/OrderSuccessModal';
 import { resolveStoreImage } from '../../../utils/productImageUtils';
+import {
+  RitualWishlistItem,
+  loadRitualWishlist,
+  saveRitualWishlist,
+} from '../../../utils/wishlistStorage';
+
+type ShopView = 'store' | 'product_details' | 'cart' | 'all_samagri' | 'my_orders' | 'favourites';
+
+interface ShopHistoryEntry {
+  view: ShopView;
+  product?: Product | null;
+}
+
+const getShopProductKey = (prod?: Product | null): string =>
+  prod ? String(prod.id || prod._id || prod.title || '') : '';
 
 interface ShopScreenProps {
   onBackPress?: () => void;
   onNavigateHome?: () => void;
   onNavigateAstrologers?: () => void;
-  onNavigatePuja?: () => void;
+  onNavigatePuja?: (pujaId?: string) => void;
+  onNavigateChadhava?: (chadhavaId?: string) => void;
   onNavigateProfile?: () => void;
   onNavigateNotifications?: () => void;
   currentLanguage?: string;
-  initialStoreMode?: 'puja_samagri' | 'spiritual_store';
-  initialView?: 'store' | 'cart' | 'all_samagri' | 'my_orders' | 'favourites';
+  initialStoreMode?: 'all' | 'puja_samagri' | 'spiritual_store';
+  initialView?: 'store' | 'product_details' | 'cart' | 'all_samagri' | 'my_orders' | 'favourites';
+  initialProduct?: Product | null;
+  initialFocusOrderId?: string;
 }
 
 export default function ShopScreen({
@@ -58,11 +85,14 @@ export default function ShopScreen({
   onNavigateHome,
   onNavigateAstrologers,
   onNavigatePuja,
+  onNavigateChadhava,
   onNavigateProfile,
   onNavigateNotifications,
   currentLanguage = 'English',
-  initialStoreMode = 'puja_samagri',
+  initialStoreMode = 'all',
   initialView = 'store',
+  initialProduct = null,
+  initialFocusOrderId,
 }: ShopScreenProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth, scaleHeight } = useResponsive();
@@ -70,8 +100,9 @@ export default function ShopScreen({
   const { user } = useAuth();
 
   const strings = useMemo(() => getTranslation(currentLanguage), [currentLanguage]);
+  const revStrings = useMemo(() => getRevisionTranslation(currentLanguage), [currentLanguage]);
 
-  const [storeMode, setStoreMode] = useState<'puja_samagri' | 'spiritual_store'>(initialStoreMode);
+  const [storeMode, setStoreMode] = useState<'all' | 'puja_samagri' | 'spiritual_store'>(initialStoreMode);
 
   useEffect(() => {
     if (initialStoreMode) {
@@ -79,19 +110,77 @@ export default function ShopScreen({
     }
   }, [initialStoreMode]);
 
-  const [currentView, setCurrentView] = useState<'store' | 'cart' | 'all_samagri' | 'my_orders' | 'favourites'>(initialView);
+  const [navStack, setNavStack] = useState<ShopHistoryEntry[]>(() => [
+    {
+      view: initialProduct ? 'product_details' : initialView,
+      product: initialProduct || null,
+    },
+  ]);
+  const [appliedCoupon, setAppliedCoupon] = useState<CouponValidationResult | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const isInitialMountRef = useRef(true);
 
   useEffect(() => {
-    if (initialView) {
-      setCurrentView(initialView);
+    if (isInitialMountRef.current) {
+      isInitialMountRef.current = false;
+      return;
     }
-  }, [initialView]);
+    if (initialProduct) {
+      setNavStack([{ view: 'product_details', product: initialProduct }]);
+    } else if (initialView) {
+      setNavStack([{ view: initialView, product: null }]);
+    }
+  }, [initialView, initialProduct]);
+
+  const currentEntry = navStack[navStack.length - 1] || { view: 'store', product: null };
+  const currentView = currentEntry.view;
+  const selectedProduct = currentEntry.view === 'product_details' ? (currentEntry.product ?? null) : null;
+
+  const pushView = useCallback((view: ShopView, product: Product | null = null) => {
+    setNavStack((prev) => {
+      const top = prev[prev.length - 1];
+      if (top && top.view === view) {
+        if (view !== 'product_details') {
+          return prev;
+        }
+        if (getShopProductKey(top.product) === getShopProductKey(product)) {
+          return prev;
+        }
+      }
+      return [...prev, { view, product }];
+    });
+  }, []);
+
+  const resetToView = useCallback((view: ShopView = 'store', product: Product | null = null) => {
+    setNavStack([{ view, product }]);
+  }, []);
+
+  const handleNavigateBack = useCallback((): boolean => {
+    if (navStack.length > 1) {
+      setNavStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+      return true;
+    }
+    if (onBackPress) {
+      onBackPress();
+      return true;
+    }
+    if (onNavigateHome) {
+      onNavigateHome();
+      return true;
+    }
+    if (currentView !== 'store') {
+      resetToView('store');
+      return true;
+    }
+    return false;
+  }, [navStack.length, currentView, onBackPress, onNavigateHome, resetToView]);
   const [allSamagriInitialCategory, setAllSamagriInitialCategory] = useState('all');
   const [allSamagriInitialTitle, setAllSamagriInitialTitle] = useState('');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isVoiceModalVisible, setIsVoiceModalVisible] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const pendingCategoryRef = useRef<string | null>(null);
   const [isInStockOnly, setIsInStockOnly] = useState(false);
   const [selectedSort, setSelectedSort] = useState('rating');
   const [isSortModalOpen, setIsSortModalOpen] = useState(false);
@@ -103,8 +192,12 @@ export default function ShopScreen({
   const [allDbProducts, setAllDbProducts] = useState<Product[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isCartLoading, setIsCartLoading] = useState<boolean>(true);
+  const [isWishlistLoading, setIsWishlistLoading] = useState<boolean>(true);
   const [removeTarget, setRemoveTarget] = useState<{ id: string; title: string } | null>(null);
   const [favourites, setFavourites] = useState<Product[]>([]);
+  const [pujaWishlist, setPujaWishlist] = useState<RitualWishlistItem[]>([]);
+  const [chadhavaWishlist, setChadhavaWishlist] = useState<RitualWishlistItem[]>([]);
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
 
@@ -170,8 +263,8 @@ export default function ShopScreen({
               imageUrl: resolveStoreImage(it.imageUrl, it.title, it.category),
               category: it.category || 'samagri',
               inStock: true,
-              rating: 4.8,
-              reviewCount: 42,
+              rating: Number(it.rating) || 0,
+              reviewCount: Number(it.reviewCount) || 0,
             } as any,
             quantity: Number(it.quantity) || 1,
           }));
@@ -186,6 +279,9 @@ export default function ShopScreen({
           AsyncStorage.setItem(cartStorageKey, JSON.stringify([])).catch(() => {});
         }
       } catch {}
+      finally {
+        if (isMounted) setIsCartLoading(false);
+      }
     }
 
     loadCartData();
@@ -199,17 +295,20 @@ export default function ShopScreen({
     AsyncStorage.setItem(cartStorageKey, JSON.stringify(updatedCart)).catch(() => {});
     const payload = {
       userId: effectiveUserId,
-      customerName: user?.fullName || (user as any)?.name || selectedAddress?.fullName || 'Devotee Customer',
+      customerName: user?.fullName || (user as any)?.name || selectedAddress?.fullName || '',
       customerPhone: user?.mobileNumber || selectedAddress?.phoneNumber || '',
       customerEmail: user?.email || '',
-      storeMode,
+      storeMode: storeMode === 'all' ? 'mixed' : storeMode,
       items: updatedCart.map((item) => ({
         productId: item.product.id || (item.product as any)._id || item.product.title,
         title: item.product.title,
         price: Number(item.product.price) || 0,
         quantity: item.quantity,
         imageUrl: typeof item.product.imageUrl === 'string' ? item.product.imageUrl : '',
-        category: item.product.category || storeMode,
+        category: item.product.category || (storeMode === 'all' ? 'samagri' : storeMode),
+        variantId: item.variantId,
+        variantLabel: item.variantLabel,
+        isAddOn: item.isAddOn,
       })),
     };
     syncCartApi(payload).catch(() => {});
@@ -302,7 +401,40 @@ export default function ShopScreen({
     });
   };
 
+  const loadRitualWishlists = useCallback(() => {
+    Promise.all([
+      loadRitualWishlist('puja', effectiveUserId),
+      loadRitualWishlist('chadhava', effectiveUserId),
+    ])
+      .then(([pList, cList]) => {
+        setPujaWishlist(pList);
+        setChadhavaWishlist(cList);
+      })
+      .catch(() => {});
+  }, [effectiveUserId]);
+
   useEffect(() => {
+    loadRitualWishlists();
+  }, [loadRitualWishlists, currentView]);
+
+  const handleRemoveRitualWishlist = (kind: 'puja' | 'chadhava', id: string) => {
+    if (kind === 'puja') {
+      setPujaWishlist((prev) => {
+        const next = prev.filter((item) => String(item.id) !== String(id));
+        saveRitualWishlist('puja', next, effectiveUserId).catch(() => {});
+        return next;
+      });
+    } else {
+      setChadhavaWishlist((prev) => {
+        const next = prev.filter((item) => String(item.id) !== String(id));
+        saveRitualWishlist('chadhava', next, effectiveUserId).catch(() => {});
+        return next;
+      });
+    }
+  };
+
+  useEffect(() => {
+    setIsWishlistLoading(true);
     AsyncStorage.getItem(favouritesStorageKey)
       .then((raw) => {
         if (raw) {
@@ -312,7 +444,8 @@ export default function ShopScreen({
           setFavourites([]);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setIsWishlistLoading(false));
   }, [favouritesStorageKey]);
 
   const favouriteIds = useMemo(
@@ -333,27 +466,30 @@ export default function ShopScreen({
   };
 
   useEffect(() => {
-    setSelectedCategory('all');
+    if (pendingCategoryRef.current) {
+      setSelectedCategory(pendingCategoryRef.current);
+      pendingCategoryRef.current = null;
+    } else {
+      setSelectedCategory('all');
+    }
     if (allDbProducts.length > 0) {
-      if (storeMode === 'spiritual_store') {
+      const spiritualCats = new Set(['rudraksha', 'bracelets', 'gemstones', 'crystals']);
+      if (storeMode === 'all') {
+        setProducts(allDbProducts);
+      } else if (storeMode === 'spiritual_store') {
         setProducts(
           allDbProducts.filter(
             (p) =>
-              p.category === 'rudraksha' ||
-              p.category === 'bracelets' ||
-              p.category === 'gemstones' ||
-              p.category === 'crystals'
+              (p as any).storeType === 'spiritual_store' ||
+              ((p as any).storeType !== 'puja_samagri' && spiritualCats.has(p.category))
           )
         );
       } else {
         setProducts(
           allDbProducts.filter(
             (p) =>
-              p.category === 'samagri' ||
-              p.category === 'diyas' ||
-              p.category === 'puja_kits' ||
-              p.category === 'gangajal' ||
-              !['rudraksha', 'bracelets', 'gemstones', 'crystals'].includes(p.category)
+              (p as any).storeType === 'puja_samagri' ||
+              ((p as any).storeType !== 'spiritual_store' && !spiritualCats.has(p.category))
           )
         );
       }
@@ -367,36 +503,37 @@ export default function ShopScreen({
     [cartItems]
   );
 
-  // Fetch from API with fallback
-  useEffect(() => {
-    let isMounted = true;
-    const loadProducts = async () => {
-      try {
+  // Fetch from API with pull-to-refresh support
+  const loadProducts = useCallback(async (isRefresh = false) => {
+    try {
+      if (isRefresh) {
+        setIsRefreshing(true);
+      } else {
         setIsLoading(true);
-        const res = await fetchProducts();
-        if (isMounted && res?.data && Array.isArray(res.data) && res.data.length > 0) {
-          const mapped: Product[] = res.data.map((item: any, idx: number) => {
-            const resolvedImg = resolveStoreImage(item.imageUrl || item.image, item.title, item.category);
-            return {
-              ...item,
-              id: item._id || String(idx),
-              imageUrl: resolvedImg,
-            };
-          });
-          setAllDbProducts(mapped);
-        }
-      } catch {
-        // Fallback to local offline catalog
-      } finally {
-        if (isMounted) setIsLoading(false);
       }
-    };
-    loadProducts();
-
-  return () => {
-      isMounted = false;
-    };
+      const res = await fetchProducts();
+      if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
+        const mapped: Product[] = res.data.map((item: any, idx: number) => {
+          const resolvedImg = resolveStoreImage(item.imageUrl || item.image, item.title, item.category);
+          return {
+            ...item,
+            id: item._id || String(idx),
+            imageUrl: resolvedImg,
+          };
+        });
+        setAllDbProducts(mapped);
+      }
+    } catch {
+      // Fallback to local offline catalog
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadProducts(false);
+  }, [loadProducts]);
 
   // Hardware Back button handling on mobile
   useEffect(() => {
@@ -405,25 +542,13 @@ export default function ShopScreen({
         setIsSortModalOpen(false);
         return true;
       }
-      if (currentView === 'cart' || currentView === 'all_samagri') {
-        setCurrentView('store');
-        return true;
-      }
-      if (onBackPress) {
-        onBackPress();
-        return true;
-      }
-      if (onNavigateHome) {
-        onNavigateHome();
-        return true;
-      }
-      return false;
+      return handleNavigateBack();
     };
 
     const backSub = BackHandler.addEventListener('hardwareBackPress', handleHardwareBack);
 
-  return () => backSub.remove();
-  }, [isSortModalOpen, currentView, onBackPress, onNavigateHome]);
+    return () => backSub.remove();
+  }, [isSortModalOpen, handleNavigateBack]);
 
   // Filter products
   const filteredProducts = useMemo(() => {
@@ -469,11 +594,99 @@ export default function ShopScreen({
     return re.length > 0 ? re : filteredProducts.slice(2);
   }, [filteredProducts]);
 
-  const handleAddToCart = (product: Product) => {
+  const handleOpenProduct = (product: Product) => {
+    pushView('product_details', product);
+  };
+
+  const handleAddWithOptions = (
+    product: Product,
+    quantity = 1,
+    variant?: ProductVariant,
+    addOns: ProductAddOnOffer[] = []
+  ) => {
+    const prodId = product.id || product._id || product.title;
+    const variantId = variant?.id || '';
+    const pricedProduct: Product = variant
+      ? {
+          ...product,
+          price: variant.price,
+          originalPrice: variant.originalPrice ?? product.originalPrice,
+        }
+      : product;
+
+    let next = [...cartItemsRef.current];
+    const existingIdx = next.findIndex(
+      (item) =>
+        (item.product.id || item.product._id || item.product.title) === prodId &&
+        (item.variantId || '') === variantId
+    );
+    if (existingIdx > -1) {
+      next[existingIdx] = {
+        ...next[existingIdx],
+        quantity: next[existingIdx].quantity + quantity,
+      };
+    } else {
+      next.push({
+        product: pricedProduct,
+        quantity,
+        variantId: variant?.id,
+        variantLabel: variant?.label,
+      });
+    }
+
+    addOns.forEach((ao) => {
+      const addOnProdId = ao.productId || ao.id;
+      const aoPrice = ao.isFree ? 0 : ao.offerPrice;
+      const aoIdx = next.findIndex(
+        (item) => (item.product.id || item.product._id || item.product.title) === addOnProdId
+      );
+      if (aoIdx > -1) {
+        next[aoIdx] = { ...next[aoIdx], quantity: next[aoIdx].quantity + 1 };
+      } else {
+        next.push({
+          product: {
+            id: addOnProdId,
+            title: ao.title,
+            subtitle: ao.isFree ? 'Free Add-On Offer' : 'Bundled Add-On Offer',
+            category: product.category,
+            price: aoPrice,
+            originalPrice: ao.originalPrice,
+            inStock: true,
+            rating: 0,
+            reviewCount: 0,
+            imageUrl: ao.imageUrl || product.imageUrl,
+          },
+          quantity: 1,
+          isAddOn: true,
+        });
+      }
+    });
+
+    commitCartUpdate(next);
+  };
+
+  const handleBuyNow = (
+    product: Product,
+    quantity = 1,
+    variant?: ProductVariant,
+    addOns: ProductAddOnOffer[] = [],
+    coupon?: CouponValidationResult | null
+  ) => {
+    handleAddWithOptions(product, quantity, variant, addOns);
+    if (coupon !== undefined) {
+      setAppliedCoupon(coupon);
+    }
+    pushView('cart');
+  };
+
+  const handleAddToCart = (product: Product, variantId?: string) => {
     const prodId = product.id || product._id || product.title;
     const prev = cartItemsRef.current;
+    const targetVariant = variantId || '';
     const existingIdx = prev.findIndex(
-      (item) => (item.product.id || item.product._id || item.product.title) === prodId
+      (item) =>
+        (item.product.id || item.product._id || item.product.title) === prodId &&
+        (item.variantId || '') === targetVariant
     );
     let next: CartItem[];
     if (existingIdx > -1) {
@@ -483,51 +696,63 @@ export default function ShopScreen({
         quantity: next[existingIdx].quantity + 1,
       };
     } else {
-      next = [...prev, { product, quantity: 1 }];
+      next = [...prev, { product, quantity: 1, variantId: variantId || undefined }];
     }
     commitCartUpdate(next);
   };
 
-  const handleIncrement = (product: Product) => {
-    handleAddToCart(product);
+  const handleIncrement = (product: Product, variantId?: string) => {
+    handleAddToCart(product, variantId);
   };
 
-  const handleDecrement = (product: Product) => {
+  const handleDecrement = (product: Product, variantId?: string) => {
     const prodId = product.id || product._id || product.title;
+    const targetVariant = variantId || '';
     const prev = cartItemsRef.current;
-    const existing = prev.find(
-      (item) => (item.product.id || item.product._id || item.product.title) === prodId
+    const existingIdx = prev.findIndex(
+      (item) =>
+        (item.product.id || item.product._id || item.product.title) === prodId &&
+        (item.variantId || '') === targetVariant
     );
-    if (existing && existing.quantity <= 1) {
-      setRemoveTarget({ id: prodId, title: product.title });
+    const fallbackIdx =
+      existingIdx > -1
+        ? existingIdx
+        : prev.findIndex((item) => (item.product.id || item.product._id || item.product.title) === prodId);
+
+    if (fallbackIdx === -1) return;
+    const existing = prev[fallbackIdx];
+    if (existing.quantity <= 1) {
+      setRemoveTarget({ id: `${prodId}:::${existing.variantId || ''}`, title: product.title });
       return;
     }
-    const existingIdx = prev.findIndex(
-      (item) => (item.product.id || item.product._id || item.product.title) === prodId
-    );
-    if (existingIdx > -1) {
-      const next = [...prev];
-      next[existingIdx] = {
-        ...next[existingIdx],
-        quantity: next[existingIdx].quantity - 1,
-      };
-      commitCartUpdate(next);
-    }
+    const next = [...prev];
+    next[fallbackIdx] = {
+      ...next[fallbackIdx],
+      quantity: next[fallbackIdx].quantity - 1,
+    };
+    commitCartUpdate(next);
   };
 
-  const handleRemove = (productId: string) => {
+  const handleRemove = (productId: string, variantId?: string) => {
+    const targetVariant = variantId || '';
     const item = cartItemsRef.current.find(
-      (i) => (i.product.id || i.product._id || i.product.title) === productId
+      (i) =>
+        (i.product.id || i.product._id || i.product.title) === productId &&
+        (i.variantId || '') === targetVariant
     );
     const title = item ? item.product.title : 'this item';
-    setRemoveTarget({ id: productId, title });
+    setRemoveTarget({ id: `${productId}:::${targetVariant}`, title });
   };
 
   const confirmRemoveItem = () => {
     if (!removeTarget) return;
-    const targetId = removeTarget.id;
+    const [targetId, targetVariant = ''] = removeTarget.id.split(':::');
     const next = cartItemsRef.current.filter(
-      (i) => (i.product.id || i.product._id || i.product.title) !== targetId
+      (i) =>
+        !(
+          (i.product.id || i.product._id || i.product.title) === targetId &&
+          (i.variantId || '') === targetVariant
+        )
     );
     commitCartUpdate(next);
     setRemoveTarget(null);
@@ -570,8 +795,10 @@ export default function ShopScreen({
       0
     );
     const subtotal = cartTotal;
-    const deliveryFee = cartTotal >= 499 ? 0 : 49;
-    const totalAmount = cartTotal >= 499 ? cartTotal : cartTotal + 49;
+    const couponDiscount = appliedCoupon?.valid ? Math.round(appliedCoupon.discountAmount || 0) : 0;
+    const couponFreeShipping = Boolean(appliedCoupon?.valid && appliedCoupon.freeShipping);
+    const deliveryFee = cartTotal >= 499 || couponFreeShipping ? 0 : 49;
+    const totalAmount = Math.max(0, subtotal - couponDiscount + deliveryFee);
     const count = totalCartCount;
     const addr = selectedAddress;
 
@@ -598,23 +825,32 @@ export default function ShopScreen({
           quantity: item.quantity,
           imageUrl: typeof item.product.imageUrl === 'string' ? item.product.imageUrl : '/assets/shop/brass_thali.jpg',
           category: item.product.category,
+          variantId: item.variantId,
+          variantLabel: item.variantLabel,
         })),
         subtotal,
+        discount: couponDiscount,
+        couponCode: appliedCoupon?.valid ? appliedCoupon.code : '',
         deliveryFee,
         totalAmount,
       };
+      let placedOrderId = `ORD-${Date.now()}`;
+      let placedRawOrderId = '';
       const res = await createOrderApi(orderPayload);
+      setAppliedCoupon(null);
       // Clear local cart immediately so converted items cannot be re-synced as abandoned
       cartItemsRef.current = [];
       setCartItems([]);
       AsyncStorage.setItem(cartStorageKey, JSON.stringify([])).catch(() => {});
       try {
         const savedOrder = res?.data || {
-          orderId: `ORD-${Date.now()}`,
+          orderId: placedOrderId,
           ...orderPayload,
           status: 'confirmed',
           createdAt: new Date().toISOString(),
         };
+        placedOrderId = savedOrder.orderId || placedOrderId;
+        placedRawOrderId = savedOrder._id ? String(savedOrder._id) : '';
         const uId = effectiveUserId;
         const key = `@rudhvi_orders_${uId}`;
         const existingStr = await AsyncStorage.getItem(key);
@@ -625,22 +861,28 @@ export default function ShopScreen({
       } catch (storageErr) {
         console.warn('Failed saving order to local storage:', storageErr);
       }
+      // Trigger real app notification focusing the newly placed order
+      addNotification(
+        {
+          title: 'Sacred Order Placed! 📦',
+          message: `Your order #${placedOrderId} for ${count} item(s) (₹${totalAmount.toLocaleString('en-IN')}) is confirmed and being prepared.`,
+          type: 'order',
+          actionRoute: 'my_orders',
+          actionParams: {
+            orderId: placedOrderId,
+            rawOrderId: placedRawOrderId,
+          },
+          iconName: 'cube-outline',
+          iconColor: '#1976D2',
+        },
+        { skipRemoteCreate: true }
+      ).catch(() => {});
     } catch (err) {
       console.warn('Order sync fallback:', err);
     } finally {
       setIsPlacingOrder(false);
       setShowCheckoutModal(false);
     }
-
-    // Trigger real app notification
-    addNotification({
-      title: 'Order Placed with Blessings! 📦',
-      message: `Your sacred order for ${count} item(s) (₹${totalAmount.toLocaleString('en-IN')}) has been confirmed. Our Vedic pandits will energize your items with sacred mantras.`,
-      type: 'order',
-      actionRoute: 'shop',
-      iconName: 'cube-outline',
-      iconColor: '#1976D2',
-    }).catch(() => {});
 
     // Open Celebratory Order Success Modal
     setLastPlacedOrderInfo({
@@ -656,11 +898,11 @@ export default function ShopScreen({
     cartItemsRef.current = [];
     setCartItems([]);
     AsyncStorage.setItem(cartStorageKey, JSON.stringify([])).catch(() => {});
-    setCurrentView('store');
+    resetToView('store');
   };
 
   const handleViewCart = () => {
-    setCurrentView('cart');
+    pushView('cart');
   };
 
   const handleTabPress = (tabId: string) => {
@@ -668,7 +910,7 @@ export default function ShopScreen({
     else if (tabId === 'astrologer' && onNavigateAstrologers) onNavigateAstrologers();
     else if (tabId === 'puja' && onNavigatePuja) onNavigatePuja();
     else if (tabId === 'shop') {
-      if (currentView === 'cart') setCurrentView('store');
+      if (currentView !== 'store') resetToView('store');
     } else if (tabId === 'profile' && onNavigateProfile) onNavigateProfile();
   };
 
@@ -692,8 +934,14 @@ export default function ShopScreen({
     (acc, curr) => acc + (curr.product.price || 0) * curr.quantity,
     0
   );
-  const cartDeliveryFee = cartSubtotal >= 499 ? 0 : 49;
-  const cartTotalPayable = cartSubtotal >= 499 ? cartSubtotal : cartSubtotal + 49;
+  const cartCouponDiscount = appliedCoupon?.valid ? Math.round(appliedCoupon.discountAmount || 0) : 0;
+  const cartFreeShipping = Boolean(appliedCoupon?.valid && appliedCoupon.freeShipping);
+  const cartDeliveryFee = cartSubtotal >= 499 || cartFreeShipping ? 0 : 49;
+  const cartTotalPayable = Math.max(0, cartSubtotal - cartCouponDiscount + cartDeliveryFee);
+  const cartFreeGiftLabel =
+    appliedCoupon?.valid && appliedCoupon.freeItems && appliedCoupon.freeItems.length > 0
+      ? appliedCoupon.freeItems.map((fi) => fi.title).join(', ')
+      : undefined;
 
   const renderSharedShopModals = () => (
     <>
@@ -707,6 +955,9 @@ export default function ShopScreen({
         itemsCount={totalCartCount}
         subtotal={cartSubtotal}
         deliveryFee={cartDeliveryFee}
+        couponCode={appliedCoupon?.valid ? appliedCoupon.code : undefined}
+        couponDiscount={cartCouponDiscount}
+        freeGiftLabel={cartFreeGiftLabel}
         totalAmount={cartTotalPayable}
         deliveryAddress={selectedAddress}
         currentLanguage={currentLanguage}
@@ -741,24 +992,67 @@ export default function ShopScreen({
     </>
   );
 
+  if (currentView === 'product_details' && selectedProduct) {
+    const selId = String(selectedProduct._id || selectedProduct.id || selectedProduct.title);
+    return (
+      <View style={[styles.screen, { paddingTop: insets.top }]}>
+        <StatusBar barStyle="dark-content" />
+        <ProductDetailsView
+          product={selectedProduct}
+          currentLanguage={currentLanguage}
+          userId={effectiveUserId}
+          userPhone={user?.mobileNumber}
+          cartCount={totalCartCount}
+          isFavourite={favouriteIds.includes(selId)}
+          initialCoupon={appliedCoupon}
+          onBackPress={handleNavigateBack}
+          onNavigateHome={onNavigateHome || (() => resetToView('store'))}
+          onSelectCategory={(category) => {
+            const nextCat = category || 'all';
+            pendingCategoryRef.current = nextCat;
+            if (storeMode !== 'all') {
+              setStoreMode('all');
+            } else {
+              pendingCategoryRef.current = null;
+            }
+            setSelectedCategory(nextCat);
+            resetToView('store');
+          }}
+          onToggleFavourite={() => handleToggleFavourite(selectedProduct)}
+          onOpenCart={() => pushView('cart')}
+          onAddToCart={handleAddWithOptions}
+          onBuyNow={handleBuyNow}
+          onSelectProduct={(nextProd) => pushView('product_details', nextProd)}
+          onApplyCouponGlobally={setAppliedCoupon}
+        />
+        {renderSharedShopModals()}
+      </View>
+    );
+  }
+
   if (currentView === 'cart') {
     return (
       <>
         <CartView
           cartItems={cartItems}
-          onBackPress={() => setCurrentView('store')}
+          isLoading={isCartLoading}
+          onBackPress={handleNavigateBack}
           onIncrement={handleIncrement}
           onDecrement={handleDecrement}
           onRemove={handleRemove}
           onClearCart={handleClearCart}
           onCheckout={handleCheckout}
-          onStartShopping={() => setCurrentView('store')}
+          onStartShopping={() => resetToView('store')}
           addresses={savedAddresses}
           selectedAddress={selectedAddress}
           onSelectAddress={handleSelectAddress}
           onAddAddress={handleAddAddress}
           onDeleteAddress={handleDeleteAddress}
           strings={strings}
+          currentLanguage={currentLanguage}
+          appliedCoupon={appliedCoupon}
+          onApplyCoupon={setAppliedCoupon}
+          onProductPress={handleOpenProduct}
         />
         {renderSharedShopModals()}
       </>
@@ -771,13 +1065,17 @@ export default function ShopScreen({
         <AllSamagriView
           initialCategory={allSamagriInitialCategory}
           initialTitle={allSamagriInitialTitle}
+          products={products}
+          isLoading={isLoading}
+          onRefresh={() => loadProducts(true)}
           cartCount={totalCartCount}
           cartItems={cartItems}
-          onBackPress={() => setCurrentView('store')}
-          onCartPress={() => setCurrentView('cart')}
-          onAddToCart={handleAddToCart}
+          onBackPress={handleNavigateBack}
+          onCartPress={() => pushView('cart')}
+          onAddToCart={(p) => handleAddToCart(p)}
           onIncrement={handleIncrement}
           onDecrement={handleDecrement}
+          onProductPress={handleOpenProduct}
           favouriteIds={favouriteIds}
           onToggleWishlist={handleToggleFavourite}
           strings={strings}
@@ -793,14 +1091,9 @@ export default function ShopScreen({
     return (
       <MyOrdersView
         currentLanguage={currentLanguage}
-        onBackPress={() => {
-          if (initialView === 'my_orders' && onBackPress) {
-            onBackPress();
-          } else {
-            setCurrentView('store');
-          }
-        }}
-        onBrowseStore={() => setCurrentView('store')}
+        onBackPress={handleNavigateBack}
+        onBrowseStore={() => resetToView('store')}
+        focusOrderId={initialFocusOrderId}
       />
     );
   }
@@ -810,22 +1103,26 @@ export default function ShopScreen({
       <>
         <FavouritesView
           favourites={favourites}
+          pujaWishlist={pujaWishlist}
+          chadhavaWishlist={chadhavaWishlist}
+          isLoading={isWishlistLoading}
           cartItems={cartItems}
           cartCount={totalCartCount}
-          onBackPress={() => {
-            if (initialView === 'favourites' && onBackPress) {
-              onBackPress();
-            } else {
-              setCurrentView('store');
-            }
-          }}
-          onExploreStore={() => setCurrentView('store')}
-          onCartPress={() => setCurrentView('cart')}
-          onAddToCart={handleAddToCart}
+          onBackPress={handleNavigateBack}
+          onExploreStore={() => resetToView('store')}
+          onCartPress={() => pushView('cart')}
+          onAddToCart={(p) => handleAddToCart(p)}
           onIncrement={handleIncrement}
           onDecrement={handleDecrement}
+          onProductPress={handleOpenProduct}
           onToggleWishlist={handleToggleFavourite}
+          onRemoveRitualWishlist={handleRemoveRitualWishlist}
+          onOpenRitual={(kind, id) => {
+            if (kind === 'chadhava') onNavigateChadhava?.(id);
+            else onNavigatePuja?.(id);
+          }}
           strings={strings}
+          currentLanguage={currentLanguage}
         />
         {renderSharedShopModals()}
       </>
@@ -851,11 +1148,23 @@ export default function ShopScreen({
           styles.scrollContainer,
           { paddingBottom: Math.max(insets.bottom, 16) + 120 },
         ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={() => loadProducts(true)}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
         {/* Title Section */}
         <View style={styles.titleRow}>
           <Text style={[styles.storeTitle, { fontSize: scaleFont(23) }]}>
-            {storeMode === 'spiritual_store' ? strings.spiritualStoreTitle : strings.storeTitle}
+            {storeMode === 'all'
+              ? revStrings.unifiedStoreTitle
+              : storeMode === 'spiritual_store'
+              ? strings.spiritualStoreTitle
+              : strings.storeTitle}
           </Text>
           <Ionicons
             name="sparkles"
@@ -866,10 +1175,14 @@ export default function ShopScreen({
         </View>
 
         <Text style={[styles.storeSubtitle, { fontSize: scaleFont(12.5) }]}>
-          {storeMode === 'spiritual_store' ? strings.spiritualStoreSubtitle : strings.storeSubtitle}
+          {storeMode === 'all'
+            ? revStrings.unifiedStoreSubtitle
+            : storeMode === 'spiritual_store'
+            ? strings.spiritualStoreSubtitle
+            : strings.storeSubtitle}
         </Text>
 
-        {/* Store Tabs Toggle: Puja Samagri | Spiritual Store */}
+        {/* Store Filter Tabs: All | Puja Samagri | Spiritual Store */}
         <View
           style={[
             styles.storeToggleContainer,
@@ -883,18 +1196,44 @@ export default function ShopScreen({
         >
           <TouchableOpacity
             activeOpacity={0.85}
+            onPress={() => setStoreMode('all')}
+            style={[
+              styles.storeToggleTab,
+              { flex: 0.72, borderRadius: scaleWidth(8), paddingVertical: scaleHeight(8), paddingHorizontal: scaleWidth(4) },
+              storeMode === 'all' && styles.storeToggleTabActive,
+            ]}
+          >
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+              style={[
+                styles.storeToggleText,
+                storeMode === 'all' && styles.storeToggleTextActive,
+                { fontSize: scaleFont(12) },
+              ]}
+            >
+              {strings.catAll}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            activeOpacity={0.85}
             onPress={() => setStoreMode('puja_samagri')}
             style={[
               styles.storeToggleTab,
               storeMode === 'puja_samagri' && styles.storeToggleTabActive,
-              { borderRadius: scaleWidth(8), paddingVertical: scaleHeight(8) },
+              { borderRadius: scaleWidth(8), paddingVertical: scaleHeight(8), paddingHorizontal: scaleWidth(4) },
             ]}
           >
             <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
               style={[
                 styles.storeToggleText,
                 storeMode === 'puja_samagri' && styles.storeToggleTextActive,
-                { fontSize: scaleFont(12.5) },
+                { fontSize: scaleFont(12) },
               ]}
             >
               {strings.tabPujaSamagri}
@@ -907,14 +1246,17 @@ export default function ShopScreen({
             style={[
               styles.storeToggleTab,
               storeMode === 'spiritual_store' && styles.storeToggleTabActive,
-              { borderRadius: scaleWidth(8), paddingVertical: scaleHeight(8) },
+              { borderRadius: scaleWidth(8), paddingVertical: scaleHeight(8), paddingHorizontal: scaleWidth(4) },
             ]}
           >
             <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
               style={[
                 styles.storeToggleText,
                 storeMode === 'spiritual_store' && styles.storeToggleTextActive,
-                { fontSize: scaleFont(12.5) },
+                { fontSize: scaleFont(12) },
               ]}
             >
               {strings.tabSpiritualStore}
@@ -928,7 +1270,9 @@ export default function ShopScreen({
             value={searchQuery}
             onChangeText={setSearchQuery}
             placeholder={
-              storeMode === 'spiritual_store'
+              storeMode === 'all'
+                ? revStrings.unifiedStoreSearchPlaceholder
+                : storeMode === 'spiritual_store'
                 ? strings.searchSpiritualPlaceholder
                 : strings.storeSearchPlaceholder
             }
@@ -936,14 +1280,16 @@ export default function ShopScreen({
           />
         </View>
 
-        {/* Hero Banner (Puja Samagri) */}
-        {storeMode === 'puja_samagri' && (
+        {/* Hero Banner */}
+        {(storeMode === 'all' || storeMode === 'puja_samagri') && (
           <View style={{ marginTop: scaleWidth(14) }}>
             <ShopHeroBanner
               onShopNowPress={() => {
                 setAllSamagriInitialCategory('all');
-                setAllSamagriInitialTitle(strings.heroEverythingPuja);
-                setCurrentView('all_samagri');
+                setAllSamagriInitialTitle(
+                  storeMode === 'all' ? revStrings.unifiedStoreTitle : strings.heroEverythingPuja
+                );
+                pushView('all_samagri');
               }}
               strings={strings}
             />
@@ -953,15 +1299,21 @@ export default function ShopScreen({
         {/* Shop By Category */}
         <View style={{ marginTop: scaleWidth(14) }}>
           <ShopCategories
+            products={products}
+            isLoading={isLoading}
             selectedCategory={selectedCategory}
             onSelectCategory={setSelectedCategory}
             storeMode={storeMode}
             onViewAllPress={() => {
               setAllSamagriInitialCategory('all');
               setAllSamagriInitialTitle(
-                storeMode === 'spiritual_store' ? strings.tabSpiritualStore : strings.shopByCategory
+                storeMode === 'all'
+                  ? revStrings.unifiedStoreTitle
+                  : storeMode === 'spiritual_store'
+                  ? strings.tabSpiritualStore
+                  : strings.shopByCategory
               );
-              setCurrentView('all_samagri');
+              pushView('all_samagri');
             }}
             strings={strings}
           />
@@ -980,7 +1332,7 @@ export default function ShopScreen({
             onPress={() => {
               setAllSamagriInitialCategory('all');
               setAllSamagriInitialTitle(strings.bestSelling);
-              setCurrentView('all_samagri');
+              pushView('all_samagri');
             }}
           >
             <Text style={[styles.viewAllText, { fontSize: scaleFont(12.5) }]}>
@@ -1042,11 +1394,50 @@ export default function ShopScreen({
         <View style={styles.productGrid}>
           {isLoading ? (
             <>
-              <ProductCardSkeleton />
-              <ProductCardSkeleton />
-              <ProductCardSkeleton />
-              <ProductCardSkeleton />
+              <ProductGridCardSkeleton />
+              <ProductGridCardSkeleton />
+              <ProductGridCardSkeleton />
+              <ProductGridCardSkeleton />
             </>
+          ) : bestSellers.length === 0 ? (
+            <View
+              style={{
+                width: '100%',
+                backgroundColor: '#FFFFFF',
+                borderRadius: scaleWidth(14),
+                borderWidth: 1,
+                borderColor: '#EFE7DA',
+                padding: scaleWidth(20),
+                alignItems: 'center',
+                marginBottom: scaleHeight(14),
+              }}
+            >
+              <Ionicons name="cube-outline" size={scaleFont(32)} color="#D99426" />
+              <Text
+                style={{
+                  fontFamily: typography.serifBold,
+                  fontSize: scaleFont(15),
+                  color: colors.primary,
+                  marginTop: scaleHeight(8),
+                  textAlign: 'center',
+                }}
+              >
+                No Store Items Found
+              </Text>
+              <Text
+                style={{
+                  fontFamily: typography.sansRegular,
+                  fontSize: scaleFont(12),
+                  color: '#6B7280',
+                  marginTop: scaleHeight(4),
+                  textAlign: 'center',
+                }}
+              >
+                {searchQuery.trim() || selectedCategory !== 'all' || isInStockOnly
+                  ? 'Try clearing search or category filters.'
+                  : 'Store items added by Admin will appear here.'}
+              </Text>
+            </View>
           ) : (
             bestSellers.map((prod) => {
               const prodId = prod.id || prod._id || prod.title;
@@ -1061,9 +1452,10 @@ export default function ShopScreen({
                   quantity={inCart ? inCart.quantity : 0}
                   isWishlisted={favouriteIds.includes(prodId)}
                   onToggleWishlist={handleToggleFavourite}
-                  onAddToCart={handleAddToCart}
+                  onAddToCart={(p) => handleAddToCart(p)}
                   onIncrement={handleIncrement}
                   onDecrement={handleDecrement}
+                  onProductPress={handleOpenProduct}
                   strings={strings}
                 />
               );
@@ -1072,54 +1464,59 @@ export default function ShopScreen({
         </View>
 
         {/* Ritual Essentials Section */}
-        <View style={[styles.sectionHeaderRow, { marginTop: 12 }]}>
-          <Text style={[styles.sectionTitle, { fontSize: scaleFont(18) }]}>
-            {strings.ritualEssentials}
-          </Text>
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={() => {
-              setAllSamagriInitialCategory(storeMode === 'spiritual_store' ? 'all' : 'samagri');
-              setAllSamagriInitialTitle(strings.ritualEssentials);
-              setCurrentView('all_samagri');
-            }}
-          >
-            <Text style={[styles.viewAllText, { fontSize: scaleFont(12.5) }]}>
-              {strings.viewAll} ›
-            </Text>
-          </TouchableOpacity>
-        </View>
+        {(isLoading || ritualEssentials.length > 0) && (
+          <>
+            <View style={[styles.sectionHeaderRow, { marginTop: 12 }]}>
+              <Text style={[styles.sectionTitle, { fontSize: scaleFont(18) }]}>
+                {strings.ritualEssentials}
+              </Text>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => {
+                  setAllSamagriInitialCategory(storeMode === 'puja_samagri' ? 'samagri' : 'all');
+                  setAllSamagriInitialTitle(strings.ritualEssentials);
+                  pushView('all_samagri');
+                }}
+              >
+                <Text style={[styles.viewAllText, { fontSize: scaleFont(12.5) }]}>
+                  {strings.viewAll} ›
+                </Text>
+              </TouchableOpacity>
+            </View>
 
-        {/* 2-Column Product Grid for Ritual Essentials */}
-        <View style={styles.productGrid}>
-          {isLoading ? (
-            <>
-              <ProductCardSkeleton />
-              <ProductCardSkeleton />
-            </>
-          ) : (
-            ritualEssentials.map((prod) => {
-              const prodId = prod.id || prod._id || prod.title;
-              const inCart = cartItems.find(
-                (c) => (c.product.id || c.product._id || c.product.title) === prodId
-              );
+            {/* 2-Column Product Grid for Ritual Essentials */}
+            <View style={styles.productGrid}>
+              {isLoading ? (
+                <>
+                  <ProductGridCardSkeleton />
+                  <ProductGridCardSkeleton />
+                </>
+              ) : (
+                ritualEssentials.map((prod) => {
+                  const prodId = prod.id || prod._id || prod.title;
+                  const inCart = cartItems.find(
+                    (c) => (c.product.id || c.product._id || c.product.title) === prodId
+                  );
 
-  return (
-                <ProductCard
-                  key={`ritual-${prodId}`}
-                  product={prod}
-                  quantity={inCart ? inCart.quantity : 0}
-                  isWishlisted={favouriteIds.includes(prodId)}
-                  onToggleWishlist={handleToggleFavourite}
-                  onAddToCart={handleAddToCart}
-                  onIncrement={handleIncrement}
-                  onDecrement={handleDecrement}
-                  strings={strings}
-                />
-              );
-            })
-          )}
-        </View>
+      return (
+                    <ProductCard
+                      key={`ritual-${prodId}`}
+                      product={prod}
+                      quantity={inCart ? inCart.quantity : 0}
+                      isWishlisted={favouriteIds.includes(prodId)}
+                      onToggleWishlist={handleToggleFavourite}
+                      onAddToCart={(p) => handleAddToCart(p)}
+                      onIncrement={handleIncrement}
+                      onDecrement={handleDecrement}
+                      onProductPress={handleOpenProduct}
+                      strings={strings}
+                    />
+                  );
+                })
+              )}
+            </View>
+          </>
+        )}
       </ScrollView>
 
       {/* Floating View Cart Pill */}

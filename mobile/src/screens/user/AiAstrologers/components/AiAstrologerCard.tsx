@@ -6,9 +6,11 @@ import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { TranslationDictionary } from '../../../../i18n/translations';
+import { resolveAstrologerAvatar } from '../../../../utils/astrologerImageUtils';
 
 interface AiAstrologerCardProps {
   astrologer: Astrologer;
+  isFocused?: boolean;
   onChatPress: (astrologer: Astrologer) => void;
   onCardPress?: (astrologer: Astrologer) => void;
   strings: TranslationDictionary;
@@ -16,24 +18,20 @@ interface AiAstrologerCardProps {
 
 export default function AiAstrologerCard({
   astrologer,
+  isFocused = false,
   onChatPress,
   onCardPress,
   strings,
 }: AiAstrologerCardProps): React.JSX.Element {
   const { scaleFont, scaleWidth } = useResponsive();
 
-  const avatarSource =
-    typeof astrologer.avatarUrl === 'number'
-      ? astrologer.avatarUrl
-      : astrologer.avatarUrl && typeof astrologer.avatarUrl === 'string' && astrologer.avatarUrl.startsWith('http')
-      ? { uri: astrologer.avatarUrl }
-      : require('../../../../../assets/astrologers/ai_guru.jpg');
+  const avatarSource = resolveAstrologerAvatar(astrologer.avatarUrl, astrologer.name);
 
   return (
     <TouchableOpacity
       activeOpacity={0.9}
       onPress={() => onCardPress && onCardPress(astrologer)}
-      style={styles.cardContainer}
+      style={[styles.cardContainer, isFocused && styles.focusedCardContainer]}
     >
       {/* Left Column: Avatar + Online Badge */}
       <View style={[styles.avatarWrapper, { width: scaleWidth(78) }]}>
@@ -182,6 +180,15 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.05,
     shadowRadius: 4,
     elevation: 2,
+  },
+  focusedCardContainer: {
+    borderWidth: 2,
+    borderColor: colors.gold,
+    backgroundColor: '#FFFDF5',
+    shadowColor: colors.primary,
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    elevation: 6,
   },
   avatarWrapper: {
     position: 'relative',

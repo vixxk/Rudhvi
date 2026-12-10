@@ -16,6 +16,8 @@ export interface ProductItem {
 
 interface SpiritualProductsSectionProps {
   products?: ProductItem[];
+  sectionTitle?: string;
+  viewAllLabel?: string;
   isLoading?: boolean;
   onViewAllPress?: () => void;
   onSelectProduct?: (product: ProductItem) => void;
@@ -24,6 +26,8 @@ interface SpiritualProductsSectionProps {
 
 export default function SpiritualProductsSection({
   products = [],
+  sectionTitle = 'Sacred Store',
+  viewAllLabel = 'View All',
   isLoading = false,
   onViewAllPress,
   onSelectProduct,
@@ -35,7 +39,7 @@ export default function SpiritualProductsSection({
     <View style={styles.sectionContainer}>
       <View style={styles.headerRow}>
         <Text style={[styles.sectionTitle, { fontSize: scaleFont(19) }]}>
-          Sacred Spiritual Store
+          {sectionTitle}
         </Text>
 
         <TouchableOpacity
@@ -44,7 +48,7 @@ export default function SpiritualProductsSection({
           style={styles.viewAllBtn}
         >
           <Text style={[styles.viewAllText, { fontSize: scaleFont(12.5) }]}>
-            View All
+            {viewAllLabel}
           </Text>
           <Ionicons name="chevron-forward" size={scaleFont(13)} color={colors.primary} />
         </TouchableOpacity>
@@ -55,13 +59,30 @@ export default function SpiritualProductsSection({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={[styles.cardsScroll, { paddingRight: scaleWidth(16) }]}
       >
-        {isLoading || !products || products.length === 0 ? (
+        {isLoading ? (
           <>
             <ProductCardSkeleton />
             <ProductCardSkeleton />
             <ProductCardSkeleton />
             <ProductCardSkeleton />
           </>
+        ) : !products || products.length === 0 ? (
+          <View
+            style={[
+              styles.card,
+              {
+                paddingHorizontal: scaleWidth(16),
+                paddingVertical: scaleWidth(18),
+                justifyContent: 'center',
+                alignItems: 'center',
+                minWidth: scaleWidth(220),
+              },
+            ]}
+          >
+            <Text style={{ fontFamily: typography.sansRegular, fontSize: 12.5, color: '#6B7280' }}>
+              No store offerings available yet
+            </Text>
+          </View>
         ) : (
           products.map((product) => (
             <TouchableOpacity

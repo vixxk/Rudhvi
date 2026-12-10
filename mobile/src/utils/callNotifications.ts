@@ -86,6 +86,7 @@ let Notifications: any = {
   getPermissionsAsync: async () => ({ status: 'granted', granted: true }),
   requestPermissionsAsync: async () => ({ status: 'granted', granted: true }),
   getExpoPushTokenAsync: async () => ({ data: null }),
+  getLastNotificationResponseAsync: async () => null,
   addNotificationReceivedListener: () => ({ remove: () => {} }),
   addNotificationResponseReceivedListener: () => ({ remove: () => {} }),
 };
@@ -138,11 +139,15 @@ export interface OneSignalCallbacks {
   onNavigateNotification?: (data: Record<string, any>) => void;
 }
 
+let latestOneSignalCallbacks: OneSignalCallbacks = {};
+const handledPushResponseIds = new Set<string>();
+
 export async function initializeOneSignal(
   userId: string,
   role: 'user' | 'astrologer',
   callbacks?: OneSignalCallbacks
 ) {
+  latestOneSignalCallbacks = callbacks || {};
   if (!OneSignal) return;
   if (!ONESIGNAL_APP_ID || ONESIGNAL_APP_ID.startsWith('placeholder')) return;
   if (!userId) return;
@@ -169,9 +174,9 @@ export async function initializeOneSignal(
             event?.preventDefault?.();
             return;
           }
-          if (data?.type === 'incoming_call' && callbacks?.onIncomingCallAction) {
+          if (data?.type === 'incoming_call' && latestOneSignalCallbacks?.onIncomingCallAction) {
             event?.preventDefault?.();
-            callbacks.onIncomingCallAction({
+            latestOneSignalCallbacks.onIncomingCallAction({
               action: 'show',
               callId: String(data.callId || data.sessionId || ''),
               sessionId: String(data.sessionId || data.callId || ''),
@@ -187,10 +192,10 @@ export async function initializeOneSignal(
             });
           } else if (
             (data?.type === 'call_cancelled' || data?.type === 'call_ended') &&
-            callbacks?.onIncomingCallAction
+            latestOneSignalCallbacks?.onIncomingCallAction
           ) {
             event?.preventDefault?.();
-            callbacks.onIncomingCallAction({
+            latestOneSignalCallbacks.onIncomingCallAction({
               action: 'cancel',
               callId: String(data.callId || data.sessionId || ''),
               sessionId: String(data.sessionId || data.callId || ''),
@@ -207,11 +212,11 @@ export async function initializeOneSignal(
           const data = event?.notification?.additionalData || {};
           const actionId = event?.result?.actionId || event?.action?.actionId;
 
-          if (data?.type === 'incoming_call' && callbacks?.onIncomingCallAction) {
+          if (data?.type === 'incoming_call' && latestOneSignalCallbacks?.onIncomingCallAction) {
             const mappedAction: 'accept' | 'decline' | 'open' =
               actionId === 'accept' ? 'accept' : actionId === 'decline' ? 'decline' : 'open';
 
-            callbacks.onIncomingCallAction({
+            latestOneSignalCallbacks.onIncomingCallAction({
               action: mappedAction,
               callId: String(data.callId || data.sessionId || ''),
               sessionId: String(data.sessionId || data.callId || ''),
@@ -225,8 +230,8 @@ export async function initializeOneSignal(
               agoraToken: data.agoraToken ? String(data.agoraToken) : undefined,
               agoraUid: data.agoraUid ? Number(data.agoraUid) : undefined,
             });
-          } else if (callbacks?.onNavigateNotification) {
-            callbacks.onNavigateNotification(data);
+          } else if (latestOneSignalCallbacks?.onNavigateNotification) {
+            latestOneSignalCallbacks.onNavigateNotification(data);
           }
         } catch {}
       });
@@ -235,6 +240,60 @@ export async function initializeOneSignal(
   } catch (err: any) {
     console.warn('[OneSignal] Initialization failed:', err?.message);
   }
+}
+
+export function subscribeToPushNotificationClicks(
+  onNavigateNotification: (data: Record<string, any>) => void,
+  onIncomingCallAction?: (action: PendingCallAction) => void
+): () => void {
+  const handleResponse = (response: any) => {
+    try {
+      const reqId = String(response?.notification?.request?.identifier || '');
+      if (reqId && handledPushResponseIds.has(reqId)) return;
+      if (reqId) handledPushResponseIds.add(reqId);
+
+      const data = response?.notification?.request?.content?.data || {};
+      if (data?.type === 'incoming_call' && onIncomingCallAction) {
+        onIncomingCallAction({
+          action: 'open',
+          callId: String(data.callId || data.sessionId || ''),
+          sessionId: String(data.sessionId || data.callId || ''),
+          callerId: data.callerId ? String(data.callerId) : undefined,
+          callerName: data.callerName ? String(data.callerName) : undefined,
+          callerPhoto: data.callerPhoto ? String(data.callerPhoto) : undefined,
+          callType: data.callType === 'video' ? 'video' : 'audio',
+          ratePerMin: data.ratePerMin ? Number(data.ratePerMin) : undefined,
+          agoraAppId: data.agoraAppId ? String(data.agoraAppId) : undefined,
+          agoraChannel: data.agoraChannel ? String(data.agoraChannel) : undefined,
+          agoraToken: data.agoraToken ? String(data.agoraToken) : undefined,
+          agoraUid: data.agoraUid ? Number(data.agoraUid) : undefined,
+        });
+        return;
+      }
+      if (data && Object.keys(data).length > 0) {
+        onNavigateNotification(data);
+      }
+    } catch {}
+  };
+
+  try {
+    Notifications.getLastNotificationResponseAsync?.()
+      .then((res: any) => {
+        if (res) handleResponse(res);
+      })
+      .catch(() => {});
+  } catch {}
+
+  let sub: { remove?: () => void } = {};
+  try {
+    sub = Notifications.addNotificationResponseReceivedListener(handleResponse);
+  } catch {}
+
+  return () => {
+    try {
+      sub?.remove?.();
+    } catch {}
+  };
 }
 
 export function logoutOneSignal() {

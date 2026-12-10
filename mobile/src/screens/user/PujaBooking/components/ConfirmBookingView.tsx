@@ -1,32 +1,51 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
-  Image,
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsive } from '../../../../theme/useResponsive';
-import { Devotee, OptionalSeva, PujaPackage } from '../../../../types/pujaBooking';
+import {
+  Devotee,
+  OptionalSeva,
+  PujaPackage,
+  SelectedChadhavaPackageItem,
+} from '../../../../types/pujaBooking';
+import { CouponValidationResult } from '../../../../types/product';
 import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
+import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 import { PujaBookingStepper } from './PujaBookingStepper';
+import { RitualImage } from './PujaDetailsView';
 import { SavedAddress } from '../../Shop/components/CartView';
+import { CouponCodeBox } from '../../common/CouponCodeBox';
+import { useKeyboardAwareScroll } from '../../common/useKeyboardAwareScroll';
 
 interface ConfirmBookingViewProps {
   strings: PujaTranslationDictionary;
+  moduleType?: 'puja' | 'chadhava';
+  pujaId?: string;
   pujaTitle?: string;
+  pujaCategory?: string;
   pujaImage?: any;
-  selectedPackage: PujaPackage;
+  userId?: string;
+  currentLanguage?: string;
+  selectedPackage: PujaPackage | null;
+  selectedChadhavaItems?: SelectedChadhavaPackageItem[];
   devotees: Devotee[];
   contactPhone: string;
   contactEmail: string;
   selectedSevas: OptionalSeva[];
+  comboDiscountAmount?: number;
   requiresShipping?: boolean;
   selectedAddress?: SavedAddress | null;
   onEditAddress?: () => void;
+  appliedCoupon?: CouponValidationResult | null;
+  onApplyCoupon?: (coupon: CouponValidationResult | null) => void;
   isSubmitting: boolean;
   onEditPackage: () => void;
   onEditDevotees: () => void;
@@ -37,16 +56,25 @@ interface ConfirmBookingViewProps {
 
 export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
   strings,
-  pujaTitle = 'Tarapith Maa Tara Puja',
-  pujaImage = require('../../../../../assets/puja/maa_tara.jpg'),
+  moduleType = 'puja',
+  pujaId,
+  pujaTitle = '',
+  pujaCategory,
+  pujaImage,
+  userId,
+  currentLanguage = 'English',
   selectedPackage,
+  selectedChadhavaItems = [],
   devotees,
   contactPhone,
   contactEmail,
   selectedSevas,
+  comboDiscountAmount = 0,
   requiresShipping = false,
   selectedAddress = null,
   onEditAddress,
+  appliedCoupon = null,
+  onApplyCoupon,
   isSubmitting,
   onEditPackage,
   onEditDevotees,
@@ -54,16 +82,57 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
   onBack,
   onConfirmCheckout,
 }) => {
+  const isChadhava = moduleType === 'chadhava';
   const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
+  const rev = getRevisionTranslation(currentLanguage);
+  const {
+    scrollViewRef,
+    isKeyboardVisible,
+    effectiveKeyboardPadding,
+    onRootLayout,
+    onScroll,
+    keepElementAboveKeyboard,
+  } = useKeyboardAwareScroll();
 
-  const totalSevaPrice = selectedSevas.reduce((acc, s) => acc + s.price, 0);
-  const totalAmount = selectedPackage.price + totalSevaPrice;
+  const packageSubtotal =
+    isChadhava && selectedChadhavaItems.length > 0
+      ? selectedChadhavaItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
+      : selectedPackage?.price || 0;
+  const regularSevaPrice = selectedSevas.reduce((acc, s) => acc + s.price, 0);
+  const effectiveComboDiscount = Math.min(regularSevaPrice, Math.max(0, comboDiscountAmount || 0));
+  const totalSevaPrice = Math.max(0, regularSevaPrice - effectiveComboDiscount);
+  const grossTotal = packageSubtotal + totalSevaPrice;
+  const couponDiscount = appliedCoupon?.valid ? Math.round(appliedCoupon.discountAmount || 0) : 0;
+  const totalAmount = Math.max(0, grossTotal - couponDiscount);
+
+  const couponItems = useMemo(
+    () => [
+      {
+        id: String(pujaId || selectedPackage?.id || 'offering'),
+        title: pujaTitle,
+        category: pujaCategory,
+        price: grossTotal,
+        quantity: 1,
+      },
+    ],
+    [pujaId, selectedPackage?.id, pujaTitle, pujaCategory, grossTotal]
+  );
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={onRootLayout}>
       <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingHorizontal: horizontalPadding }]}
+        ref={scrollViewRef}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingHorizontal: horizontalPadding,
+            paddingBottom: scaleHeight(110) + effectiveKeyboardPadding,
+          },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         {/* Title */}
@@ -81,7 +150,7 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
 
         {/* Selected Package Summary Card */}
         <View style={[styles.summaryCard, { borderRadius: scaleWidth(12), marginBottom: scaleHeight(14) }]}>
-          <Image
+          <RitualImage
             source={pujaImage}
             style={[styles.summaryImage, { width: scaleWidth(74), height: scaleHeight(54), borderRadius: scaleWidth(8) }]}
             resizeMode="cover"
@@ -94,11 +163,15 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
               {strings.selectedPackageLabel}
             </Text>
             <Text style={[styles.summaryPackageName, { fontSize: scaleFont(12) }]}>
-              {selectedPackage.name} • {selectedPackage.devoteeLabel}
+              {isChadhava && selectedChadhavaItems.length > 0
+                ? `${selectedChadhavaItems.reduce((s, i) => s + i.quantity, 0)} item(s)`
+                : selectedPackage
+                ? `${selectedPackage.name} • ${selectedPackage.devoteeLabel}`
+                : '—'}
             </Text>
           </View>
           <Text style={[styles.summaryPrice, { fontSize: scaleFont(18) }]}>
-            ₹{selectedPackage.price.toLocaleString('en-IN')}
+            ₹{packageSubtotal.toLocaleString('en-IN')}
           </Text>
         </View>
 
@@ -129,14 +202,29 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
               </Text>
             </TouchableOpacity>
           </View>
-          <View style={[styles.cardContentRow, { marginTop: scaleHeight(8) }]}>
-            <Text style={[styles.itemMainLabel, { fontSize: scaleFont(13) }]}>
-              {selectedPackage.name} • {selectedPackage.devoteeLabel}
-            </Text>
-            <Text style={[styles.itemPrice, { fontSize: scaleFont(16) }]}>
-              ₹{selectedPackage.price.toLocaleString('en-IN')}
-            </Text>
-          </View>
+          {isChadhava && selectedChadhavaItems.length > 0 ? (
+            <View style={{ marginTop: scaleHeight(8), gap: scaleHeight(6) }}>
+              {selectedChadhavaItems.map((line) => (
+                <View key={`${line.id}-${line.purchaseType}`} style={styles.cardContentRow}>
+                  <Text style={[styles.itemMainLabel, { fontSize: scaleFont(13), flex: 1 }]}>
+                    {line.name} × {line.quantity} ({line.purchaseType === 'subscription' ? `${line.billingCycle || 'Monthly'} Sub` : 'One-time'})
+                  </Text>
+                  <Text style={[styles.itemPrice, { fontSize: scaleFont(15) }]}>
+                    ₹{(line.price * line.quantity).toLocaleString('en-IN')}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <View style={[styles.cardContentRow, { marginTop: scaleHeight(8) }]}>
+              <Text style={[styles.itemMainLabel, { fontSize: scaleFont(13) }]}>
+                {selectedPackage ? `${selectedPackage.name} • ${selectedPackage.devoteeLabel}` : '—'}
+              </Text>
+              <Text style={[styles.itemPrice, { fontSize: scaleFont(16) }]}>
+                ₹{(selectedPackage?.price || 0).toLocaleString('en-IN')}
+              </Text>
+            </View>
+          )}
         </View>
 
         {/* Review Section 2: Devotee Details */}
@@ -269,30 +357,74 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
           </View>
 
           {selectedSevas.length > 0 ? (
-            selectedSevas.map((seva) => (
-              <View key={seva.id} style={[styles.sevaItemRow, { marginTop: scaleHeight(10) }]}>
-                <Image
-                  source={seva.image}
-                  style={[styles.sevaReviewThumb, { width: scaleWidth(56), height: scaleHeight(38), borderRadius: scaleWidth(6) }]}
-                  resizeMode="cover"
-                />
-                <View style={[styles.sevaReviewInfo, { marginLeft: scaleWidth(10) }]}>
-                  <Text style={[styles.sevaReviewTitle, { fontSize: scaleFont(13) }]}>{seva.name}</Text>
-                  <Text style={[styles.sevaReviewTag, { fontSize: scaleFont(11) }]}>
-                    {strings.selectedOffering}
+            <>
+              {selectedSevas.map((seva) => (
+                <View key={seva.id} style={[styles.sevaItemRow, { marginTop: scaleHeight(10) }]}>
+                  <RitualImage
+                    source={seva.image}
+                    style={[
+                      styles.sevaReviewThumb,
+                      { width: scaleWidth(56), height: scaleHeight(42), borderRadius: scaleWidth(8) },
+                    ]}
+                    resizeMode="cover"
+                    iconSize={scaleFont(16)}
+                  />
+                  <View style={[styles.sevaReviewInfo, { marginLeft: scaleWidth(10) }]}>
+                    <Text style={[styles.sevaReviewTitle, { fontSize: scaleFont(13) }]}>{seva.name}</Text>
+                    <Text style={[styles.sevaReviewTag, { fontSize: scaleFont(11) }]}>
+                      {strings.selectedOffering}
+                    </Text>
+                  </View>
+                  <Text style={[styles.sevaReviewPrice, { fontSize: scaleFont(15) }]}>
+                    ₹{seva.price.toLocaleString('en-IN')}
                   </Text>
                 </View>
-                <Text style={[styles.sevaReviewPrice, { fontSize: scaleFont(15) }]}>
-                  ₹{seva.price.toLocaleString('en-IN')}
-                </Text>
-              </View>
-            ))
+              ))}
+              {effectiveComboDiscount > 0 && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginTop: scaleHeight(10),
+                    paddingTop: scaleHeight(8),
+                    borderTopWidth: 1,
+                    borderTopColor: '#F3EFE6',
+                  }}
+                >
+                  <Text style={{ fontSize: scaleFont(12.5), fontWeight: '700', color: '#15803D' }}>
+                    {rev.comboDiscountLabel}
+                  </Text>
+                  <Text style={{ fontSize: scaleFont(13.5), fontWeight: '800', color: '#15803D' }}>
+                    -₹{effectiveComboDiscount.toLocaleString('en-IN')}
+                  </Text>
+                </View>
+              )}
+            </>
           ) : (
             <Text style={[styles.contactValue, { fontSize: scaleFont(12.5), marginTop: scaleHeight(8), color: '#888888', fontStyle: 'italic' }]}>
               {strings.noSevaSelected || 'No optional seva selected'}
             </Text>
           )}
         </View>
+
+        {/* Coupon Code Card */}
+        <CouponCodeBox
+          contextType={isChadhava ? 'chadhava' : 'puja'}
+          items={couponItems}
+          subtotal={grossTotal}
+          shippingFee={0}
+          userId={userId}
+          userPhone={contactPhone}
+          appliedCoupon={appliedCoupon}
+          onApplyCoupon={(c) => onApplyCoupon?.(c)}
+          rev={rev}
+          onInputFocus={keepElementAboveKeyboard}
+          containerStyle={[
+            styles.reviewCard,
+            { borderRadius: scaleWidth(12), padding: scaleWidth(14), marginBottom: scaleHeight(12) },
+          ]}
+        />
 
         {/* Total Payable Box */}
         <View style={[styles.totalPayableCard, { borderRadius: scaleWidth(10), padding: scaleWidth(14), marginBottom: scaleHeight(12) }]}>
@@ -306,7 +438,10 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
               </Text>
             </View>
             <Text style={[styles.totalPayableBreakdown, { fontSize: scaleFont(12), marginTop: scaleHeight(4) }]}>
-              ₹{selectedPackage.price} {totalSevaPrice > 0 ? `+ ₹${totalSevaPrice}` : ''}
+              ₹{packageSubtotal}
+              {regularSevaPrice > 0 ? ` + ₹${regularSevaPrice}` : ''}
+              {effectiveComboDiscount > 0 ? ` - ₹${effectiveComboDiscount}` : ''}
+              {couponDiscount > 0 ? ` - ₹${couponDiscount} (${appliedCoupon?.code})` : ''}
             </Text>
           </View>
 
@@ -325,43 +460,45 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
       </ScrollView>
 
       {/* Sticky Bottom Footer */}
-      <View
-        style={[
-          styles.bottomBar,
-          {
-            paddingHorizontal: horizontalPadding,
-            paddingTop: scaleHeight(10),
-            paddingBottom: Math.max(insets.bottom, scaleHeight(12)) + scaleHeight(4),
-          },
-        ]}
-      >
-        <TouchableOpacity
-          style={[styles.backButton, { height: scaleHeight(44), borderRadius: scaleWidth(8), paddingHorizontal: scaleWidth(16) }]}
-          onPress={onBack}
-          activeOpacity={0.7}
-        >
-          <Text style={[styles.backButtonText, { fontSize: scaleFont(13) }]}>← {strings.back}</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
+      {!isKeyboardVisible && (
+        <View
           style={[
-            styles.checkoutButton,
-            { height: scaleHeight(46), borderRadius: scaleWidth(8), paddingHorizontal: scaleWidth(16) },
-            isSubmitting && { opacity: 0.8 },
+            styles.bottomBar,
+            {
+              paddingHorizontal: horizontalPadding,
+              paddingTop: scaleHeight(10),
+              paddingBottom: Math.max(insets.bottom, scaleHeight(12)) + scaleHeight(4),
+            },
           ]}
-          onPress={onConfirmCheckout}
-          disabled={isSubmitting}
-          activeOpacity={0.88}
         >
-          {isSubmitting ? (
-            <ActivityIndicator color="#FFFFFF" size="small" />
-          ) : (
-            <Text style={[styles.checkoutButtonText, { fontSize: scaleFont(13) }]}>
-              {strings.confirmAndCheckout}  →
-            </Text>
-          )}
-        </TouchableOpacity>
-      </View>
+          <TouchableOpacity
+            style={[styles.backButton, { height: scaleHeight(44), borderRadius: scaleWidth(8), paddingHorizontal: scaleWidth(16) }]}
+            onPress={onBack}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.backButtonText, { fontSize: scaleFont(13) }]}>← {strings.back}</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.checkoutButton,
+              { height: scaleHeight(46), borderRadius: scaleWidth(8), paddingHorizontal: scaleWidth(16) },
+              isSubmitting && { opacity: 0.8 },
+            ]}
+            onPress={onConfirmCheckout}
+            disabled={isSubmitting}
+            activeOpacity={0.88}
+          >
+            {isSubmitting ? (
+              <ActivityIndicator color="#FFFFFF" size="small" />
+            ) : (
+              <Text style={[styles.checkoutButtonText, { fontSize: scaleFont(13) }]}>
+                {strings.confirmAndCheckout}  →
+              </Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      )}
     </View>
   );
 };
@@ -553,6 +690,7 @@ const styles = StyleSheet.create({
   },
   sevaReviewThumb: {
     backgroundColor: '#EBE5D8',
+    overflow: 'hidden',
   },
   sevaReviewInfo: {
     flex: 1,

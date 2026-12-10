@@ -20,7 +20,7 @@ import ScanProgressCard from './components/ScanProgressCard';
 import BottomNavBar from '../UserDashboard/components/BottomNavBar';
 import PageExplanationModal from '../common/PageExplanationModal';
 import DivineConfirmModal from '../common/DivineConfirmModal';
-import { Skeleton } from '../common/Skeleton';
+import { PalmHistorySkeleton } from '../common/Skeleton';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { useResponsive } from '../../../theme/useResponsive';
@@ -626,13 +626,7 @@ export default function PalmReadingScreen({
 
         {/* Past Palm Readings History */}
         {isLoadingHistory ? (
-          <View style={{ marginTop: scaleHeight(22) }}>
-            <Skeleton width="52%" height={scaleHeight(16)} borderRadius={4} />
-            <View style={{ marginTop: scaleHeight(10), gap: scaleHeight(8) }}>
-              <Skeleton width="100%" height={scaleHeight(64)} borderRadius={scaleWidth(12)} />
-              <Skeleton width="100%" height={scaleHeight(64)} borderRadius={scaleWidth(12)} />
-            </View>
-          </View>
+          <PalmHistorySkeleton />
         ) : pastReadings.length > 0 ? (
           <View style={{ marginTop: scaleHeight(22) }}>
             <Text style={[styles.sectionHeader, styles.historyHeaderText, { fontSize: scaleFont(15.5), marginBottom: scaleHeight(8) }]}>

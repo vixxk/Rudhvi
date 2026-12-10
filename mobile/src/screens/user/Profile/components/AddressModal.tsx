@@ -1,14 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Modal,
   View,
   Text,
   TextInput,
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
   Alert,
   Keyboard,
 } from 'react-native';
@@ -18,6 +15,7 @@ import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { useAuth } from '../../../../context/AuthContext';
+import KeyboardAwareModal from '../../common/KeyboardAwareModalContainer';
 
 export interface AddressData {
   fullName: string;
@@ -45,30 +43,8 @@ export default function AddressModal({
   onClose,
 }: AddressModalProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
-  const { scaleFont, scaleWidth, scaleHeight, height } = useResponsive();
+  const { scaleFont, scaleWidth, scaleHeight } = useResponsive();
   const { user } = useAuth();
-
-  // Track keyboard height to prevent covering modal content
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-
-  useEffect(() => {
-    const showSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      (e) => {
-        setKeyboardHeight(e.endCoordinates.height);
-      }
-    );
-    const hideSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
-      () => {
-        setKeyboardHeight(0);
-      }
-    );
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
 
   const [address, setAddress] = useState<AddressData>({
     fullName: initialAddress?.fullName || '',
@@ -126,35 +102,24 @@ export default function AddressModal({
   };
 
   return (
-    <Modal
+    <KeyboardAwareModal
       visible={visible}
-      transparent
+      variant="sheet"
       animationType="slide"
-      statusBarTranslucent={true}
+      backdropColor="rgba(0, 0, 0, 0.5)"
       onRequestClose={onClose}
     >
-      <KeyboardAvoidingView
-        style={[
-          styles.overlay,
-          { paddingBottom: Platform.OS === 'android' ? keyboardHeight : 0 },
-        ]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <TouchableOpacity
-          style={StyleSheet.absoluteFill}
-          activeOpacity={1}
-          onPress={() => {
-            Keyboard.dismiss();
-            onClose();
-          }}
-        />
+      {({ isKeyboardVisible, maxCardHeight }) => (
         <View
           style={[
             styles.container,
             {
-              maxHeight: keyboardHeight > 0
-                ? Math.max(height - keyboardHeight - insets.top - 16, 260)
-                : '92%',
+              maxHeight: maxCardHeight,
+              borderTopLeftRadius: scaleWidth(20),
+              borderTopRightRadius: scaleWidth(20),
+              paddingBottom: isKeyboardVisible
+                ? scaleHeight(8)
+                : Math.max(insets.bottom, scaleHeight(16)),
             },
           ]}
         >
@@ -267,8 +232,8 @@ export default function AddressModal({
             </TouchableOpacity>
           </ScrollView>
         </View>
-      </KeyboardAvoidingView>
-    </Modal>
+      )}
+    </KeyboardAwareModal>
   );
 }
 

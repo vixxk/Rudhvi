@@ -1869,9 +1869,12 @@ export function getPujaTranslation(lang?: string): PujaTranslationDictionary {
   const exact = PUJA_TRANSLATIONS[lang];
   if (exact) return exact;
 
-  const foundKey = Object.keys(PUJA_TRANSLATIONS).find(
-    (k) => k.toLowerCase().includes(lang.toLowerCase()) || lang.toLowerCase().includes(k.toLowerCase())
-  );
+  const lower = lang.toLowerCase();
+  const parenMatch = lower.match(/\(([^)]+)\)/)?.[1];
+  const foundKey = Object.keys(PUJA_TRANSLATIONS).find((k) => {
+    const kl = k.toLowerCase();
+    return kl.includes(lower) || lower.includes(kl) || (parenMatch ? kl.includes(parenMatch) : false);
+  });
 
   return foundKey ? PUJA_TRANSLATIONS[foundKey] : PUJA_TRANSLATIONS['English'];
 }

@@ -34,6 +34,7 @@ import { useResponsive } from '../../../theme/useResponsive';
 import { useWallet } from '../../../context/WalletContext';
 import { useNotifications } from '../../../context/NotificationContext';
 import { getTranslation } from '../../../i18n/translations';
+import { getRevisionTranslation } from '../../../i18n/revisionTranslations';
 import {
   getUserProfile,
   saveUserProfile,
@@ -53,7 +54,7 @@ const INDIAN_LANGUAGES = [
   'ಕನ್ನಡ (Kannada)',
   'മലയാളം (Malayalam)',
   'ਪੰਜਾਬੀ (Punjabi)',
-  'ଓଡ଼ਿଆ (Odia)',
+  'ଓଡ଼ିଆ (Odia)',
 ];
 
 const GENDER_OPTIONS = ['Male', 'Female', 'Other', 'Prefer not to say'];
@@ -182,6 +183,7 @@ interface ProfileScreenProps {
   onSignOut?: () => void;
   currentUser?: any;
   onNavigateSettings?: () => void;
+  onNavigateSubscriptions?: () => void;
   initialTab?: 'personal' | 'birth';
 }
 
@@ -201,11 +203,13 @@ export default function ProfileScreen({
   onSignOut,
   currentUser,
   onNavigateSettings,
+  onNavigateSubscriptions,
   initialTab,
 }: ProfileScreenProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth, scaleHeight, horizontalPadding, width } = useResponsive();
   const strings = useMemo(() => getTranslation(currentLanguage), [currentLanguage]);
+  const revStrings = useMemo(() => getRevisionTranslation(currentLanguage), [currentLanguage]);
   const { balance } = useWallet();
   const { unreadCount } = useNotifications();
   const { user, updateUser } = useAuth();
@@ -725,6 +729,50 @@ export default function ProfileScreen({
                 onAddPhoto={handlePickProfilePhoto}
                 onEditProfile={() => setActiveView('birth')}
               />
+
+              {onNavigateSubscriptions && (
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={onNavigateSubscriptions}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    backgroundColor: '#FAF5EA',
+                    borderWidth: 1,
+                    borderColor: '#E8DCB8',
+                    borderRadius: scaleWidth(12),
+                    paddingHorizontal: scaleWidth(14),
+                    paddingVertical: scaleHeight(12),
+                    marginBottom: scaleHeight(12),
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                    <View
+                      style={{
+                        width: scaleWidth(34),
+                        height: scaleWidth(34),
+                        borderRadius: scaleWidth(17),
+                        backgroundColor: '#FFF1F2',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginRight: scaleWidth(10),
+                      }}
+                    >
+                      <Ionicons name="repeat-outline" size={scaleFont(18)} color={colors.primary} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontFamily: typography.sansBold, fontSize: scaleFont(13.5), color: colors.textDark }}>
+                        {revStrings.mySubscriptions}
+                      </Text>
+                      <Text style={{ fontFamily: typography.sansRegular, fontSize: scaleFont(11), color: '#64748B' }}>
+                        {revStrings.chadhavaTitle} • {revStrings.cancelAnytime}
+                      </Text>
+                    </View>
+                  </View>
+                  <Ionicons name="chevron-forward" size={scaleFont(18)} color={colors.primary} />
+                </TouchableOpacity>
+              )}
 
               <PersonalDetailsForm
                 formData={formData}

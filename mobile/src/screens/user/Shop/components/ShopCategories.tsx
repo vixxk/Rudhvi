@@ -1,85 +1,76 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, Image, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
 import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { TranslationDictionary } from '../../../../i18n/translations';
+import { Product } from '../../../../types/product';
+import { resolveStoreImage } from '../../../../utils/productImageUtils';
+import { ShopCategoriesSkeleton } from '../../common/Skeleton';
 
-export interface ShopCategoryItem {
-  id: string;
-  labelKey: keyof TranslationDictionary;
-  image: any;
+const CATEGORY_LABEL_KEYS: Record<string, keyof TranslationDictionary> = {
+  puja_kits: 'catPujaKits',
+  samagri: 'catSamagri',
+  gangajal: 'catGangajal',
+  havan: 'catHavan',
+  diyas: 'catDiyas',
+  rudraksha: 'catRudraksha',
+  bracelets: 'catBracelets',
+  crystals: 'catCrystals',
+  gemstones: 'catGemstones',
+};
+
+function formatCategoryLabel(categoryId: string, strings: TranslationDictionary): string {
+  const key = CATEGORY_LABEL_KEYS[categoryId];
+  if (key && typeof strings[key] === 'string' && strings[key]) {
+    return strings[key] as string;
+  }
+  return categoryId
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
-export const PUJA_SAMAGRI_CATEGORIES: ShopCategoryItem[] = [
-  {
-    id: 'puja_kits',
-    labelKey: 'catPujaKits',
-    image: require('../../../../../assets/shop/brass_thali.jpg'),
-  },
-  {
-    id: 'samagri',
-    labelKey: 'catSamagri',
-    image: require('../../../../../assets/shop/samagri.jpg'),
-  },
-  {
-    id: 'gangajal',
-    labelKey: 'catGangajal',
-    image: require('../../../../../assets/shop/gangajal.jpg'),
-  },
-  {
-    id: 'havan',
-    labelKey: 'catHavan',
-    image: require('../../../../../assets/shop/havan_samagri.jpg'),
-  },
-  {
-    id: 'diyas',
-    labelKey: 'catDiyas',
-    image: require('../../../../../assets/shop/brass_diya.jpg'),
-  },
-];
-
-export const SPIRITUAL_STORE_CATEGORIES: ShopCategoryItem[] = [
-  {
-    id: 'rudraksha',
-    labelKey: 'catRudraksha',
-    image: require('../../../../../assets/shop/rudraksha_mala.jpg'),
-  },
-  {
-    id: 'bracelets',
-    labelKey: 'catBracelets',
-    image: require('../../../../../assets/shop/chakra_bracelet.jpg'),
-  },
-  {
-    id: 'crystals',
-    labelKey: 'catCrystals',
-    image: require('../../../../../assets/shop/crystals.jpg'),
-  },
-  {
-    id: 'gemstones',
-    labelKey: 'catGemstones',
-    image: require('../../../../../assets/shop/gemstones.jpg'),
-  },
-];
-
 interface ShopCategoriesProps {
+  products?: Product[];
+  isLoading?: boolean;
   selectedCategory: string;
   onSelectCategory: (id: string) => void;
   onViewAllPress?: () => void;
   strings: TranslationDictionary;
-  storeMode?: 'puja_samagri' | 'spiritual_store';
+  storeMode?: 'all' | 'puja_samagri' | 'spiritual_store';
 }
 
 export default function ShopCategories({
+  products = [],
+  isLoading = false,
   selectedCategory,
   onSelectCategory,
   onViewAllPress,
   strings,
-  storeMode = 'puja_samagri',
-}: ShopCategoriesProps): React.JSX.Element {
+}: ShopCategoriesProps): React.JSX.Element | null {
   const { scaleFont, scaleWidth } = useResponsive();
-  const categories =
-    storeMode === 'spiritual_store' ? SPIRITUAL_STORE_CATEGORIES : PUJA_SAMAGRI_CATEGORIES;
+
+  const categories = useMemo(() => {
+    const map = new Map<string, { id: string; label: string; image: any }>();
+    products.forEach((prod) => {
+      const catId = String(prod.category || '').trim();
+      if (!catId || catId === 'all' || map.has(catId)) return;
+      map.set(catId, {
+        id: catId,
+        label: formatCategoryLabel(catId, strings),
+        image: resolveStoreImage(prod.imageUrl, prod.title, catId),
+      });
+    });
+    return Array.from(map.values());
+  }, [products, strings]);
+
+  if (isLoading) {
+    return <ShopCategoriesSkeleton />;
+  }
+
+  if (categories.length === 0) {
+    return null;
+  }
 
   return (
     <View style={styles.container}>
@@ -135,7 +126,7 @@ export default function ShopCategories({
                   },
                 ]}
               >
-                {strings[cat.labelKey] as string}
+                {cat.label}
               </Text>
             </TouchableOpacity>
           );

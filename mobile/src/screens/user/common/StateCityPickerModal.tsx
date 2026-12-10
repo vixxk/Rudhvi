@@ -1,20 +1,18 @@
 import React, { useState, useMemo } from 'react';
 import {
-  Modal,
   View,
   Text,
   TextInput,
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  Platform,
-  KeyboardAvoidingView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useResponsive } from '../../../theme/useResponsive';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import LotusIcon from '../UserDashboard/components/LotusIcon';
+import KeyboardAwareModal from './KeyboardAwareModalContainer';
 
 export interface StateCityPickerModalProps {
   visible: boolean;
@@ -272,7 +270,7 @@ export default function StateCityPickerModal({
   onClose,
   title,
 }: StateCityPickerModalProps): React.JSX.Element {
-  const { scaleFont, scaleWidth, scaleHeight, height } = useResponsive();
+  const { scaleFont, scaleWidth, scaleHeight } = useResponsive();
   const [search, setSearch] = useState('');
 
   const displayTitle =
@@ -309,28 +307,22 @@ export default function StateCityPickerModal({
     !filteredItems.some((it) => it.toLowerCase() === search.trim().toLowerCase());
 
   return (
-    <Modal
+    <KeyboardAwareModal
       visible={visible}
-      transparent={true}
+      variant="center"
       animationType="fade"
-      statusBarTranslucent={true}
+      backdropColor="rgba(0, 0, 0, 0.55)"
+      contentContainerStyle={{ maxWidth: 420, paddingHorizontal: scaleWidth(16) }}
       onRequestClose={onClose}
     >
-      <View style={styles.overlay}>
-        <TouchableOpacity
-          style={StyleSheet.absoluteFill}
-          activeOpacity={1}
-          onPress={onClose}
-        />
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.keyboardContainer}
-        >
+      {({ isKeyboardVisible, maxCardHeight }) => (
           <View
             style={[
               styles.card,
               {
-                maxHeight: Math.min(height * 0.78, scaleHeight(560)),
+                maxHeight: isKeyboardVisible
+                  ? maxCardHeight
+                  : Math.min(maxCardHeight, scaleHeight(560)),
                 borderRadius: scaleWidth(20),
                 paddingTop: scaleHeight(16),
                 paddingBottom: scaleHeight(16),
@@ -515,9 +507,8 @@ export default function StateCityPickerModal({
               )}
             </ScrollView>
           </View>
-        </KeyboardAvoidingView>
-      </View>
-    </Modal>
+      )}
+    </KeyboardAwareModal>
   );
 }
 

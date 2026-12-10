@@ -6,8 +6,10 @@ import SunLogo from '../../UserDashboard/components/SunLogo';
 
 interface PujaBookingHeaderProps {
   onBack: () => void;
-  rightAction?: 'bookmark_share' | 'none';
+  rightAction?: 'wishlist_share' | 'bookmark_share' | 'none';
+  isWishlisted?: boolean;
   onRightAction?: () => void;
+  onToggleWishlist?: () => void;
   onBookmark?: () => void;
   onShare?: () => void;
   style?: ViewStyle;
@@ -16,15 +18,18 @@ interface PujaBookingHeaderProps {
 export const PujaBookingHeader: React.FC<PujaBookingHeaderProps> = ({
   onBack,
   rightAction = 'none',
+  isWishlisted = false,
   onRightAction,
+  onToggleWishlist,
   onBookmark,
   onShare,
   style,
 }) => {
   const { scaleWidth, scaleFont, horizontalPadding } = useResponsive();
 
-  const handleBookmarkPress = () => {
-    if (onBookmark) onBookmark();
+  const handleWishlistPress = () => {
+    if (onToggleWishlist) onToggleWishlist();
+    else if (onBookmark) onBookmark();
     else if (onRightAction) onRightAction();
   };
 
@@ -32,6 +37,8 @@ export const PujaBookingHeader: React.FC<PujaBookingHeaderProps> = ({
     if (onShare) onShare();
     else if (onRightAction) onRightAction();
   };
+
+  const showActions = rightAction === 'wishlist_share' || rightAction === 'bookmark_share';
 
   return (
     <View style={[styles.headerContainer, { paddingHorizontal: horizontalPadding }, style]}>
@@ -53,15 +60,19 @@ export const PujaBookingHeader: React.FC<PujaBookingHeaderProps> = ({
 
       {/* Right Action Buttons */}
       <View style={styles.rightActionsContainer}>
-        {rightAction === 'bookmark_share' && (
+        {showActions && (
           <View style={styles.iconRow}>
             <TouchableOpacity
-              onPress={handleBookmarkPress}
+              onPress={handleWishlistPress}
               style={[styles.actionIconButton, { width: scaleWidth(34), height: scaleWidth(34) }]}
               activeOpacity={0.7}
-              accessibilityLabel="Bookmark"
+              accessibilityLabel={isWishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
             >
-              <Ionicons name="bookmark-outline" size={scaleFont(22)} color="#8B0D18" />
+              <Ionicons
+                name={isWishlisted ? 'heart' : 'heart-outline'}
+                size={scaleFont(23)}
+                color={isWishlisted ? '#E11D48' : '#8B0D18'}
+              />
             </TouchableOpacity>
             <TouchableOpacity
               onPress={handleSharePress}

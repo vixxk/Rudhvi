@@ -6,6 +6,7 @@ export { default as AiAstrologyChatScreen } from './AiAstrologyChat';
 export { default as PalmReadingScreen } from './PalmReading';
 export { default as ShopScreen } from './Shop';
 export { default as PujaBookingScreen } from './PujaBooking';
+export { default as ChadhavaScreen } from './Chadhava';
 export { default as KundliScreen } from './Kundli';
 export { default as RashifalScreen } from './Rashifal';
 export { default as SettingsScreen } from './Settings';

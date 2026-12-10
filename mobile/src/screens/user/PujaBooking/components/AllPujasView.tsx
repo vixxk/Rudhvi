@@ -8,17 +8,20 @@ import {
   TouchableOpacity,
   TextInput,
   Modal,
+  RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
+import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 import { colors } from '../../../../theme/colors';
 import SunLogo from '../../UserDashboard/components/SunLogo';
 import NotificationBell from '../../UserDashboard/components/NotificationBell';
 import VoiceSearchModal from '../../UserDashboard/components/VoiceSearchModal';
-import { PujaCardSkeleton } from '../../common/Skeleton';
+import { CatalogPujaCardSkeleton } from '../../common/Skeleton';
 import { isPujaDateExpired } from '../../../../utils/pujaDateUtils';
+import { resolvePujaImageSource, RitualImage } from './PujaDetailsView';
 
 export interface CatalogPujaItem {
   id: string;
@@ -29,15 +32,22 @@ export interface CatalogPujaItem {
   benefits: string;
   price: number;
   image: any;
-  category: 'health' | 'prosperity' | 'protection' | 'festivals';
+  category: string;
+  categoryName?: string;
   badge?: string;
   rating?: number;
+  isBookingClosed?: boolean;
 }
 
 interface AllPujasViewProps {
   strings: PujaTranslationDictionary;
+  moduleType?: 'puja' | 'chadhava';
   pujas?: CatalogPujaItem[];
+  categories?: Array<{ id: string; label: string }>;
+  showHelpButton?: boolean;
   isLoading?: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
   onSelectPuja: (pujaId?: string) => void;
   onBack: () => void;
   onHelpPress?: () => void;
@@ -47,16 +57,23 @@ interface AllPujasViewProps {
 
 export const AllPujasView: React.FC<AllPujasViewProps> = ({
   strings,
+  moduleType = 'puja',
   pujas,
+  categories: propCategories,
+  showHelpButton = false,
   isLoading = false,
+  refreshing = false,
+  onRefresh,
   onSelectPuja,
   onBack,
   onHelpPress,
   onNotificationPress,
   currentLanguage = 'English',
 }) => {
+  const isChadhava = moduleType === 'chadhava';
   const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
+  const revStrings = useMemo(() => getRevisionTranslation(currentLanguage), [currentLanguage]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isVoiceModalVisible, setIsVoiceModalVisible] = useState(false);
@@ -70,16 +87,13 @@ export const AllPujasView: React.FC<AllPujasViewProps> = ({
   const [modalTempCategory, setModalTempCategory] = useState<string>('all');
   const [modalTempPrice, setModalTempPrice] = useState<'all' | 'under_1000' | '1000_1500' | 'above_1500'>('all');
 
-  const categories = useMemo(
-    () => [
-      { id: 'all', label: strings.exploreAll },
-      { id: 'health', label: strings.exploreHealth },
-      { id: 'prosperity', label: strings.exploreProsperity },
-      { id: 'protection', label: strings.exploreProtection },
-      { id: 'festivals', label: strings.exploreFestivals },
-    ],
-    [strings]
-  );
+  const categories = useMemo(() => {
+    const base = [{ id: 'all', label: strings.exploreAll }];
+    if (propCategories && propCategories.length > 0) {
+      return [...base, ...propCategories];
+    }
+    return base;
+  }, [propCategories, strings.exploreAll]);
 
   const priceRanges = useMemo(
     () => [
@@ -93,36 +107,19 @@ export const AllPujasView: React.FC<AllPujasViewProps> = ({
 
   const displayPujas = pujas || [];
 
-  const resolveImageSource = (img: any) => {
-    if (!img) return require('../../../../../assets/puja/maa_tara.jpg');
-    if (typeof img === 'number') return img;
-    if (typeof img === 'string') {
-      if (
-        img.startsWith('http://') ||
-        img.startsWith('https://') ||
-        img.startsWith('data:') ||
-        img.startsWith('file://') ||
-        img.startsWith('blob:')
-      ) {
-        return { uri: img };
-      }
-      if (img.includes('kali')) return require('../../../../../assets/dashboard/maa_kali_puja.jpg');
-      if (img.includes('mrityunjaya')) return require('../../../../../assets/dashboard/mahamrityunjaya_puja.jpg');
-      if (img.includes('lakshmi')) return require('../../../../../assets/dashboard/lakshmi_puja.jpg');
-      return require('../../../../../assets/puja/maa_tara.jpg');
-    }
-    if (img.uri) return img;
-    return require('../../../../../assets/puja/maa_tara.jpg');
-  };
+  const resolveImageSource = (img: any) => resolvePujaImageSource(img);
 
   const filteredPujas = useMemo(() => {
     let list = displayPujas.filter((item) => {
-      if (onlyBookingsOpen && isPujaDateExpired(item.pujaDate)) {
+      const closed = Boolean(item.isBookingClosed || isPujaDateExpired(item.pujaDate));
+      if (onlyBookingsOpen && closed) {
         return false;
       }
 
+      const catLower = String(item.category || item.categoryName || '').toLowerCase();
+      const selLower = selectedCategory.toLowerCase();
       const matchesCategory =
-        selectedCategory === 'all' || item.category === selectedCategory;
+        selectedCategory === 'all' || catLower === selLower || catLower.includes(selLower);
       const matchesSearch =
         !searchQuery.trim() ||
         item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -207,22 +204,24 @@ export const AllPujasView: React.FC<AllPujasViewProps> = ({
         {/* Right Actions: Notification Bell + Help Circle */}
         <View style={styles.rightActionsRow}>
           <NotificationBell onPress={onNotificationPress} />
-          <TouchableOpacity
-            onPress={onHelpPress}
-            style={[
-              styles.helpCircle,
-              {
-                width: scaleWidth(26),
-                height: scaleWidth(26),
-                borderRadius: scaleWidth(13),
-                marginLeft: scaleWidth(8),
-              },
-            ]}
-            activeOpacity={0.7}
-            accessibilityLabel="About Online Puja"
-          >
-            <Text style={[styles.helpText, { fontSize: scaleFont(14) }]}>?</Text>
-          </TouchableOpacity>
+          {showHelpButton && (
+            <TouchableOpacity
+              onPress={onHelpPress}
+              style={[
+                styles.helpCircle,
+                {
+                  width: scaleWidth(26),
+                  height: scaleWidth(26),
+                  borderRadius: scaleWidth(13),
+                  marginLeft: scaleWidth(8),
+                },
+              ]}
+              activeOpacity={0.7}
+              accessibilityLabel="About Online Puja"
+            >
+              <Text style={[styles.helpText, { fontSize: scaleFont(14) }]}>?</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
@@ -236,11 +235,23 @@ export const AllPujasView: React.FC<AllPujasViewProps> = ({
           },
         ]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          onRefresh ? (
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.primary}
+              colors={[colors.primary]}
+            />
+          ) : undefined
+        }
       >
         {/* Title & Count Badge */}
         <View style={[styles.titleSection, { marginTop: scaleHeight(12), marginBottom: scaleHeight(12) }]}>
           <View style={styles.titleRow}>
-            <Text style={[styles.pageTitle, { fontSize: scaleFont(26) }]}>{strings.allPujasTitle}</Text>
+            <Text style={[styles.pageTitle, { fontSize: scaleFont(26) }]}>
+              {isChadhava ? revStrings.allChadhavasTitle : strings.allPujasTitle}
+            </Text>
             <View style={[styles.countBadge, { borderRadius: scaleWidth(12), paddingHorizontal: scaleWidth(8), paddingVertical: scaleHeight(3) }]}>
               <Text style={[styles.countBadgeText, { fontSize: scaleFont(11) }]}>
                 {filteredPujas.length} {strings.pujasAvailable}
@@ -453,9 +464,7 @@ export const AllPujasView: React.FC<AllPujasViewProps> = ({
         {/* Pujas List */}
         {isLoading ? (
           <View style={{ width: '100%', gap: scaleHeight(12) }}>
-            <PujaCardSkeleton />
-            <PujaCardSkeleton />
-            <PujaCardSkeleton />
+            <CatalogPujaCardSkeleton count={3} />
           </View>
         ) : filteredPujas.length > 0 ? (
           <View style={styles.pujasList}>
@@ -468,7 +477,7 @@ export const AllPujasView: React.FC<AllPujasViewProps> = ({
               >
                 {/* Image Section with badges */}
                 <View style={styles.cardImageContainer}>
-                  <Image source={resolveImageSource(item.image)} style={styles.cardCoverImage} resizeMode="cover" />
+                  <RitualImage source={item.image} style={styles.cardCoverImage} resizeMode="cover" iconSize={32} />
 
                   {/* Top Badge Overlay */}
                   <View style={styles.badgeRow}>
@@ -534,7 +543,7 @@ export const AllPujasView: React.FC<AllPujasViewProps> = ({
                     </View>
 
                     {(() => {
-                      const isExpired = isPujaDateExpired(item.pujaDate);
+                      const isExpired = Boolean(item.isBookingClosed || isPujaDateExpired(item.pujaDate));
                       return (
                         <TouchableOpacity
                           style={[
@@ -556,7 +565,7 @@ export const AllPujasView: React.FC<AllPujasViewProps> = ({
                               { fontSize: scaleFont(13) },
                             ]}
                           >
-                            {isExpired ? 'Closed' : `${strings.bookNow} →`}
+                            {isExpired ? revStrings.bookingClosed : `${strings.bookNow} →`}
                           </Text>
                         </TouchableOpacity>
                       );

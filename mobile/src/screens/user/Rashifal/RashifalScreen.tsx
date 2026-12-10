@@ -7,9 +7,6 @@ import {
   StatusBar,
   BackHandler,
   TouchableOpacity,
-  Modal,
-  KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -31,6 +28,7 @@ import { PredictionDetailCards } from './components/PredictionDetailCards';
 import { RashifalBirthForm } from './components/RashifalBirthForm';
 import { RashifalSkeleton } from '../common/Skeleton';
 import PageExplanationModal from '../common/PageExplanationModal';
+import KeyboardAwareModal from '../common/KeyboardAwareModalContainer';
 
 import {
   ZODIAC_SIGNS,
@@ -653,26 +651,25 @@ export default function RashifalScreen({
       />
 
       {/* Personalize by Birth Modal */}
-      <Modal
+      <KeyboardAwareModal
         visible={showBirthModal}
-        transparent
+        variant="sheet"
         animationType="slide"
-        statusBarTranslucent
+        backdropColor="rgba(18, 12, 8, 0.55)"
         onRequestClose={() => setShowBirthModal(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalBackdrop}
-        >
+        {({ isKeyboardVisible, maxCardHeight }) => (
           <View
             style={[
               styles.birthModalCard,
               {
-                maxHeight: '90%',
+                maxHeight: maxCardHeight,
                 borderTopLeftRadius: scaleWidth(22),
                 borderTopRightRadius: scaleWidth(22),
                 paddingTop: scaleHeight(10),
-                paddingBottom: Math.max(insets.bottom, scaleHeight(16)),
+                paddingBottom: isKeyboardVisible
+                  ? scaleHeight(8)
+                  : Math.max(insets.bottom, scaleHeight(16)),
               },
             ]}
           >
@@ -744,8 +741,8 @@ export default function RashifalScreen({
               />
             </ScrollView>
           </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        )}
+      </KeyboardAwareModal>
     </View>
   );
 }

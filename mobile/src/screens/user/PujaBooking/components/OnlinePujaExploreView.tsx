@@ -8,16 +8,21 @@ import {
   TouchableOpacity,
   TextInput,
   Modal,
+  RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
+import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
+import { PujaModuleGlobalSettings } from '../../../../types/pujaBooking';
+import { colors } from '../../../../theme/colors';
 import SunLogo from '../../UserDashboard/components/SunLogo';
 import NotificationBell from '../../UserDashboard/components/NotificationBell';
 import BottomNavBar from '../../UserDashboard/components/BottomNavBar';
 import VoiceSearchModal from '../../UserDashboard/components/VoiceSearchModal';
-import { PujaCardSkeleton } from '../../common/Skeleton';
+import { HorizontalPillsSkeleton, OnlinePujaRowSkeleton, Skeleton } from '../../common/Skeleton';
+import { resolvePujaImageSource, RitualImage } from './PujaDetailsView';
 
 export interface PopularPujaItem {
   id: string;
@@ -25,14 +30,21 @@ export interface PopularPujaItem {
   subtitle: string;
   price: number;
   image: any;
-  category: 'health' | 'prosperity' | 'protection' | 'festivals';
+  category: string;
+  categoryName?: string;
   isPopular?: boolean;
+  isBookingClosed?: boolean;
 }
 
 interface OnlinePujaExploreViewProps {
   strings: PujaTranslationDictionary;
+  moduleType?: 'puja' | 'chadhava';
   pujas?: PopularPujaItem[];
+  categories?: Array<{ id: string; label: string }>;
+  globalSettings?: PujaModuleGlobalSettings | null;
   isLoading?: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
   onSelectPuja: (pujaId?: string, bookFor?: 'individual' | 'couple' | 'family') => void;
   onViewAll?: () => void;
   onViewMyBookings?: () => void;
@@ -45,8 +57,13 @@ interface OnlinePujaExploreViewProps {
 
 export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
   strings,
+  moduleType = 'puja',
   pujas,
+  categories: propCategories,
+  globalSettings,
   isLoading = false,
+  refreshing = false,
+  onRefresh,
   onSelectPuja,
   onViewAll,
   onViewMyBookings,
@@ -56,8 +73,10 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
   onTabPress,
   currentLanguage = 'English',
 }) => {
+  const isChadhava = moduleType === 'chadhava';
   const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding, contentWidth } = useResponsive();
+  const revStrings = useMemo(() => getRevisionTranslation(currentLanguage), [currentLanguage]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isVoiceModalVisible, setIsVoiceModalVisible] = useState(false);
@@ -70,16 +89,13 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
   const [modalTempCategory, setModalTempCategory] = useState<string>('all');
   const [modalTempPrice, setModalTempPrice] = useState<'all' | 'under_1000' | '1000_1500' | 'above_1500'>('all');
 
-  const categories = useMemo(
-    () => [
-      { id: 'all', label: strings.exploreAll },
-      { id: 'health', label: strings.exploreHealth },
-      { id: 'prosperity', label: strings.exploreProsperity },
-      { id: 'protection', label: strings.exploreProtection },
-      { id: 'festivals', label: strings.exploreFestivals },
-    ],
-    [strings]
-  );
+  const categories = useMemo(() => {
+    const base = [{ id: 'all', label: strings.exploreAll }];
+    if (propCategories && propCategories.length > 0) {
+      return [...base, ...propCategories];
+    }
+    return base;
+  }, [propCategories, strings.exploreAll]);
 
   const priceRanges = useMemo(
     () => [
@@ -95,8 +111,10 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
 
   const filteredPujas = useMemo(() => {
     return pujaList.filter((item) => {
+      const catLower = String(item.category || item.categoryName || '').toLowerCase();
+      const selLower = selectedCategory.toLowerCase();
       const matchesCategory =
-        selectedCategory === 'all' || item.category === selectedCategory;
+        selectedCategory === 'all' || catLower === selLower || catLower.includes(selLower);
       const matchesSearch =
         !searchQuery.trim() ||
         item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -135,6 +153,23 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
     setIsFilterModalOpen(false);
   };
 
+  const lp = globalSettings?.listPage;
+  const helpModalCfg = lp?.helpModal;
+  const hasHelpModal = Boolean(
+    onHelpPress &&
+      helpModalCfg &&
+      (helpModalCfg.title?.trim() ||
+        helpModalCfg.subtitle?.trim() ||
+        helpModalCfg.description?.trim() ||
+        (helpModalCfg.points && helpModalCfg.points.length > 0))
+  );
+  const resolvedBanner = resolvePujaImageSource(lp?.bannerUrl);
+  const bannerHeadline = lp?.bannerTitle?.trim() || '';
+  const bannerSubtitle = lp?.bannerSubtitle?.trim() || '';
+  const pageTitleText = lp?.pageTitle?.trim() || '';
+  const pageSubtitleText = lp?.pageSubtitle?.trim() || '';
+  const listSteps = Array.isArray(lp?.steps) ? lp.steps : [];
+
   const hasActiveFilters = selectedCategory !== 'all' || selectedPriceRange !== 'all';
 
   return (
@@ -162,22 +197,24 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
         {/* Right Actions: Notification Bell + Question Mark Help Icon */}
         <View style={styles.rightActionsRow}>
           <NotificationBell onPress={onNotificationPress} />
-          <TouchableOpacity
-            onPress={onHelpPress}
-            style={[
-              styles.helpCircle,
-              {
-                width: scaleWidth(26),
-                height: scaleWidth(26),
-                borderRadius: scaleWidth(13),
-                marginLeft: scaleWidth(8),
-              },
-            ]}
-            activeOpacity={0.7}
-            accessibilityLabel="About Online Puja"
-          >
-            <Text style={[styles.helpText, { fontSize: scaleFont(14) }]}>?</Text>
-          </TouchableOpacity>
+          {hasHelpModal && (
+            <TouchableOpacity
+              onPress={onHelpPress}
+              style={[
+                styles.helpCircle,
+                {
+                  width: scaleWidth(26),
+                  height: scaleWidth(26),
+                  borderRadius: scaleWidth(13),
+                  marginLeft: scaleWidth(8),
+                },
+              ]}
+              activeOpacity={0.7}
+              accessibilityLabel="About Online Puja"
+            >
+              <Text style={[styles.helpText, { fontSize: scaleFont(14) }]}>?</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
@@ -191,14 +228,39 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
           },
         ]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          onRefresh ? (
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.primary}
+              colors={[colors.primary]}
+            />
+          ) : undefined
+        }
       >
-        {/* Page Title & Subtitle */}
-        <View style={[styles.titleSection, { marginTop: scaleHeight(12), marginBottom: scaleHeight(14) }]}>
-          <Text style={[styles.titleText, { fontSize: scaleFont(28) }]}>{strings.onlinePujaTitle}</Text>
-          <Text style={[styles.subtitleText, { fontSize: scaleFont(13), marginTop: scaleHeight(2) }]}>
-            {strings.onlinePujaSubtitle}
-          </Text>
-        </View>
+        {/* Page Title & Subtitle (configurable from Admin Settings) */}
+        {isLoading && !globalSettings ? (
+          <View style={[styles.titleSection, { marginTop: scaleHeight(12), marginBottom: scaleHeight(14), gap: scaleHeight(6) }]}>
+            <Skeleton width="52%" height={scaleFont(26)} borderRadius={8} />
+            <Skeleton width="78%" height={scaleFont(14)} borderRadius={6} />
+          </View>
+        ) : pageTitleText || pageSubtitleText ? (
+          <View style={[styles.titleSection, { marginTop: scaleHeight(12), marginBottom: scaleHeight(14) }]}>
+            {pageTitleText ? (
+              <Text style={[styles.titleText, { fontSize: scaleFont(28) }]}>
+                {pageTitleText}
+              </Text>
+            ) : null}
+            {pageSubtitleText ? (
+              <Text style={[styles.subtitleText, { fontSize: scaleFont(13), marginTop: scaleHeight(2) }]}>
+                {pageSubtitleText}
+              </Text>
+            ) : null}
+          </View>
+        ) : (
+          <View style={{ height: scaleHeight(10) }} />
+        )}
 
         {/* Search Bar with Mic Button */}
         <View style={[styles.searchContainer, { height: scaleHeight(46), borderRadius: scaleWidth(23), marginBottom: scaleHeight(14) }]}>
@@ -210,7 +272,7 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
           />
           <TextInput
             style={[styles.searchInput, { fontSize: scaleFont(13) }]}
-            placeholder={strings.searchPujaPlaceholder}
+            placeholder={isChadhava ? revStrings.searchChadhavaPlaceholder : strings.searchPujaPlaceholder}
             placeholderTextColor="#9CA3AF"
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -244,127 +306,123 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
         </View>
 
         {/* Categories Pills */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={[styles.categoriesScroll, { marginBottom: scaleHeight(16) }]}
-        >
-          {categories.map((cat) => {
-            const isSelected = selectedCategory === cat.id;
-            return (
-              <TouchableOpacity
-                key={cat.id}
-                onPress={() => setSelectedCategory(cat.id)}
-                style={[
-                  styles.categoryPill,
-                  isSelected ? styles.categoryPillActive : styles.categoryPillInactive,
-                  {
-                    height: scaleHeight(32),
-                    paddingHorizontal: scaleWidth(16),
-                    borderRadius: scaleWidth(16),
-                    marginRight: scaleWidth(8),
-                  },
-                ]}
-                activeOpacity={0.8}
-              >
-                <Text
+        {isLoading && categories.length <= 1 ? (
+          <View style={[styles.categoriesScroll, { marginBottom: scaleHeight(16) }]}>
+            <HorizontalPillsSkeleton count={4} pillHeight={32} />
+          </View>
+        ) : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={[styles.categoriesScroll, { marginBottom: scaleHeight(16) }]}
+          >
+            {categories.map((cat) => {
+              const isSelected = selectedCategory === cat.id;
+              return (
+                <TouchableOpacity
+                  key={cat.id}
+                  onPress={() => setSelectedCategory(cat.id)}
                   style={[
-                    styles.categoryPillText,
-                    isSelected ? styles.categoryPillTextActive : styles.categoryPillTextInactive,
-                    { fontSize: scaleFont(12) },
+                    styles.categoryPill,
+                    isSelected ? styles.categoryPillActive : styles.categoryPillInactive,
+                    {
+                      height: scaleHeight(32),
+                      paddingHorizontal: scaleWidth(16),
+                      borderRadius: scaleWidth(16),
+                      marginRight: scaleWidth(8),
+                    },
                   ]}
+                  activeOpacity={0.8}
                 >
-                  {cat.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+                  <Text
+                    style={[
+                      styles.categoryPillText,
+                      isSelected ? styles.categoryPillTextActive : styles.categoryPillTextInactive,
+                      { fontSize: scaleFont(12) },
+                    ]}
+                  >
+                    {cat.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        )}
 
-        {/* Hero Aarti Banner Card (Priest Aarti in Temple) */}
-        <View
-          style={[
-            styles.heroBanner,
-            {
-              height: Math.round(contentWidth * (768 / 1376)),
-              borderRadius: scaleWidth(16),
-              marginBottom: scaleHeight(18),
-            },
-          ]}
-        >
-          <Image
-            source={require('../../../../../assets/dashboard/online_puja_hero.jpg')}
-            style={styles.heroImage}
-            resizeMode="cover"
-          />
-          <View style={styles.heroOverlay}>
-            <View style={styles.heroTextContainer}>
-              <Text style={[styles.heroHeading, { fontSize: scaleFont(20) }]}>
-                {strings.heroBannerTitle.split(',')[0] || 'Blessings,'}
-              </Text>
-              <Text style={[styles.heroHeading, { fontSize: scaleFont(20) }]}>
-                {strings.heroBannerTitle.split(',')[1]?.trim() || 'beyond distance'}
-              </Text>
-              <Text style={[styles.heroSubtitle, { fontSize: scaleFont(11), marginTop: scaleHeight(4) }]}>
-                {strings.heroBannerSubtitle}
-              </Text>
-            </View>
+        {/* Hero Banner Card (configurable from Admin Settings) */}
+        {isLoading && !globalSettings ? (
+          <View style={{ marginBottom: scaleHeight(18) }}>
+            <Skeleton
+              width="100%"
+              height={Math.round(contentWidth * (768 / 1376))}
+              borderRadius={scaleWidth(16)}
+            />
           </View>
-        </View>
-
-        {/* 3-Step Process Strip with Single-Line Headings & Complete Descriptions */}
-        <View style={[styles.processStrip, { borderRadius: scaleWidth(14), paddingVertical: scaleHeight(10), paddingHorizontal: scaleWidth(6), marginBottom: scaleHeight(18) }]}>
-          {/* Step 1 */}
-          <View style={styles.processStep}>
-            <View style={[styles.processIconCircle, { width: scaleWidth(24), height: scaleWidth(24), borderRadius: scaleWidth(12) }]}>
-              <Text style={{ fontSize: scaleFont(11.5) }}>🙏</Text>
-            </View>
-            <View style={styles.processStepInfo}>
-              <Text style={[styles.processStepTitle, { fontSize: scaleFont(9.2) }]} numberOfLines={1}>
-                {strings.choosePuja}
-              </Text>
-              <Text style={[styles.processStepDesc, { fontSize: scaleFont(7.8), lineHeight: scaleFont(9.8) }]} numberOfLines={3}>
-                {strings.choosePujaDesc}
-              </Text>
-            </View>
+        ) : resolvedBanner || bannerHeadline || bannerSubtitle ? (
+          <View
+            style={[
+              styles.heroBanner,
+              {
+                height: Math.round(contentWidth * (768 / 1376)),
+                borderRadius: scaleWidth(16),
+                marginBottom: scaleHeight(18),
+              },
+            ]}
+          >
+            {resolvedBanner ? (
+              <Image source={resolvedBanner} style={styles.heroImage} resizeMode="cover" />
+            ) : null}
+            {(bannerHeadline || bannerSubtitle) && (
+              <View style={styles.heroOverlay}>
+                <View style={styles.heroTextContainer}>
+                  {bannerHeadline ? (
+                    <Text style={[styles.heroHeading, { fontSize: scaleFont(20) }]}>
+                      {bannerHeadline}
+                    </Text>
+                  ) : null}
+                  {bannerSubtitle ? (
+                    <Text style={[styles.heroSubtitle, { fontSize: scaleFont(11), marginTop: scaleHeight(4) }]}>
+                      {bannerSubtitle}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+            )}
           </View>
+        ) : null}
 
-          <Ionicons name="chevron-forward" size={scaleFont(14)} color="#EAB308" style={{ marginHorizontal: scaleWidth(2) }} />
-
-          {/* Step 2 */}
-          <View style={styles.processStep}>
-            <View style={[styles.processIconCircle, { width: scaleWidth(24), height: scaleWidth(24), borderRadius: scaleWidth(12) }]}>
-              <Text style={{ fontSize: scaleFont(11.5) }}>📄</Text>
-            </View>
-            <View style={styles.processStepInfo}>
-              <Text style={[styles.processStepTitle, { fontSize: scaleFont(9.2) }]} numberOfLines={1}>
-                {strings.addSankalp}
-              </Text>
-              <Text style={[styles.processStepDesc, { fontSize: scaleFont(7.8), lineHeight: scaleFont(9.8) }]} numberOfLines={3}>
-                {strings.addSankalpDesc}
-              </Text>
-            </View>
+        {/* Global Steps Process Strip (configurable from Admin Settings) */}
+        {isLoading && !globalSettings ? (
+          <View style={{ marginBottom: scaleHeight(18) }}>
+            <Skeleton width="100%" height={scaleHeight(58)} borderRadius={scaleWidth(14)} />
           </View>
-
-          <Ionicons name="chevron-forward" size={scaleFont(14)} color="#EAB308" style={{ marginHorizontal: scaleWidth(2) }} />
-
-          {/* Step 3 */}
-          <View style={styles.processStep}>
-            <View style={[styles.processIconCircle, { width: scaleWidth(24), height: scaleWidth(24), borderRadius: scaleWidth(12) }]}>
-              <Text style={{ fontSize: scaleFont(11.5) }}>▶️</Text>
-            </View>
-            <View style={styles.processStepInfo}>
-              <Text style={[styles.processStepTitle, { fontSize: scaleFont(9.2) }]} numberOfLines={1}>
-                {strings.bookAndAttend}
-              </Text>
-              <Text style={[styles.processStepDesc, { fontSize: scaleFont(7.8), lineHeight: scaleFont(9.8) }]} numberOfLines={3}>
-                {strings.bookAndAttendDesc}
-              </Text>
-            </View>
+        ) : listSteps.length > 0 ? (
+          <View style={[styles.processStrip, { borderRadius: scaleWidth(14), paddingVertical: scaleHeight(10), paddingHorizontal: scaleWidth(6), marginBottom: scaleHeight(18) }]}>
+            {listSteps.map((step, idx) => (
+              <React.Fragment key={step.id || idx}>
+                {idx > 0 && (
+                  <Ionicons name="chevron-forward" size={scaleFont(14)} color="#EAB308" style={{ marginHorizontal: scaleWidth(2) }} />
+                )}
+                <View style={styles.processStep}>
+                  <View style={[styles.processIconCircle, { width: scaleWidth(24), height: scaleWidth(24), borderRadius: scaleWidth(12) }]}>
+                    <Ionicons name={(step.icon as any) || 'sparkles-outline'} size={scaleFont(13)} color="#9E1B22" />
+                  </View>
+                  <View style={styles.processStepInfo}>
+                    <Text style={[styles.processStepTitle, { fontSize: scaleFont(9.2) }]} numberOfLines={1}>
+                      {step.title}
+                    </Text>
+                    <Text style={[styles.processStepDesc, { fontSize: scaleFont(7.8), lineHeight: scaleFont(9.8) }]} numberOfLines={3}>
+                      {step.description}
+                    </Text>
+                  </View>
+                </View>
+              </React.Fragment>
+            ))}
           </View>
-        </View>
+        ) : null}
 
-        {/* "Book for" Section - Placed ABOVE Popular Pujas as requested */}
+        {/* "Book for" Section — controllable via Settings toggle (Spec 1.7) */}
+        {!isChadhava && globalSettings?.listPage?.showBookForSection !== false && (
         <View style={[styles.bookForSection, { marginBottom: scaleHeight(20) }]}>
           <View style={[styles.bookForHeaderRow, { marginBottom: scaleHeight(10) }]}>
             <Text style={[styles.bookForTitle, { fontSize: scaleFont(18) }]}>{strings.bookFor}</Text>
@@ -451,10 +509,13 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
             </TouchableOpacity>
           </View>
         </View>
+        )}
 
         {/* Popular Pujas Section */}
         <View style={[styles.sectionHeaderRow, { marginBottom: scaleHeight(12) }]}>
-          <Text style={[styles.sectionTitle, { fontSize: scaleFont(20) }]}>{strings.popularPujas}</Text>
+          <Text style={[styles.sectionTitle, { fontSize: scaleFont(20) }]}>
+            {isChadhava ? revStrings.popularChadhavas : strings.popularPujas}
+          </Text>
           <TouchableOpacity
             onPress={onViewAll}
             activeOpacity={0.7}
@@ -467,9 +528,7 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
         <View style={[styles.pujasGrid, { marginBottom: scaleHeight(20) }]}>
           {isLoading ? (
             <View style={{ width: '100%', gap: scaleHeight(12) }}>
-              <PujaCardSkeleton />
-              <PujaCardSkeleton />
-              <PujaCardSkeleton />
+              <OnlinePujaRowSkeleton count={3} />
             </View>
           ) : filteredPujas.length === 0 ? (
             <View style={{ width: '100%', paddingVertical: scaleHeight(28), alignItems: 'center' }}>
@@ -485,7 +544,7 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
               onPress={() => onSelectPuja(item.id, bookForType)}
               activeOpacity={0.88}
             >
-              <Image source={item.image} style={[styles.pujaCardImage, { width: scaleWidth(110) }]} resizeMode="cover" />
+              <RitualImage source={item.image} style={[styles.pujaCardImage, { width: scaleWidth(110) }]} resizeMode="cover" />
 
               <View style={[styles.pujaCardDetails, { padding: scaleWidth(10) }]}>
                 {/* Title and Popular badge */}
@@ -495,7 +554,7 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
                   </Text>
                   {item.isPopular && (
                     <View style={styles.popularBadge}>
-                      <Text style={[styles.popularBadgeText, { fontSize: scaleFont(9) }]}>🔥 {strings.popular}</Text>
+                      <Text style={[styles.popularBadgeText, { fontSize: scaleFont(9) }]}>✨ {strings.popular}</Text>
                     </View>
                   )}
                 </View>
@@ -514,6 +573,7 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
                   <TouchableOpacity
                     style={[
                       styles.cardBookButton,
+                      item.isBookingClosed && { backgroundColor: '#9CA3AF' },
                       {
                         height: scaleHeight(28),
                         paddingHorizontal: scaleWidth(12),
@@ -524,7 +584,7 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
                     activeOpacity={0.85}
                   >
                     <Text style={[styles.cardBookButtonText, { fontSize: scaleFont(11) }]}>
-                      {strings.bookNow} →
+                      {item.isBookingClosed ? revStrings.bookingClosed : `${strings.bookNow} →`}
                     </Text>
                   </TouchableOpacity>
                 </View>

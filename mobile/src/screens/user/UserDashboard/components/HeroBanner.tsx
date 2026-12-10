@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
+import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 
 export interface HeroBannerProps {
   banner?: {
@@ -12,16 +13,22 @@ export interface HeroBannerProps {
     tag?: string;
     cta?: string;
   };
+  currentLanguage?: string;
   onExplorePress?: () => void;
 }
 
-export default function HeroBanner({ banner, onExplorePress }: HeroBannerProps): React.JSX.Element {
+export default function HeroBanner({
+  banner,
+  currentLanguage = 'English',
+  onExplorePress,
+}: HeroBannerProps): React.JSX.Element {
   const { scaleFont, scaleWidth, contentWidth } = useResponsive();
+  const rev = useMemo(() => getRevisionTranslation(currentLanguage), [currentLanguage]);
   const bannerHeight = Math.round(contentWidth * (768 / 1376));
 
-  const headline = banner?.headline || 'Experience the sacred from home';
-  const subText = banner?.tag || 'Puja  |  Astrology  |  Spiritual Products';
-  const rawCta = banner?.cta || 'Explore Now';
+  const headline = banner?.headline || rev.heroBannerHeadline;
+  const subText = banner?.tag || rev.heroBannerTags;
+  const rawCta = banner?.cta || rev.heroExploreNow;
   // Cleanly strip any trailing arrows so exactly one right arrow icon renders
   const cta = rawCta.replace(/[→\->>]+$/, '').trim();
 

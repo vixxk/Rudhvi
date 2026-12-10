@@ -184,6 +184,69 @@ export async function fetchProducts(params: ProductQueryParams = {}): Promise<an
   return apiRequest(endpoint);
 }
 
+export async function fetchProductById(id: string): Promise<any> {
+  return apiRequest(`/products/${encodeURIComponent(id)}`);
+}
+
+export async function fetchStoreSettingsApi(): Promise<any> {
+  return apiRequest('/products/store-settings');
+}
+
+export async function checkPincodeApi(pincode: string): Promise<any> {
+  return apiRequest(`/products/check-pincode?pincode=${encodeURIComponent(pincode)}`);
+}
+
+export async function addProductReviewApi(
+  productId: string,
+  payload: {
+    userId?: string;
+    userName: string;
+    rating: number;
+    type: 'text' | 'video';
+    text?: string;
+    mediaUrl?: string;
+  }
+): Promise<any> {
+  return apiRequest(`/products/${encodeURIComponent(productId)}/reviews`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function validateCouponApi(payload: {
+  code: string;
+  contextType: 'store' | 'puja' | 'chadhava';
+  items: Array<{
+    id: string;
+    title?: string;
+    category?: string;
+    price: number;
+    quantity: number;
+  }>;
+  subtotal?: number;
+  shippingFee?: number;
+  userId?: string;
+  userPhone?: string;
+}): Promise<any> {
+  return apiRequest('/coupons/validate', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchActiveCouponsApi(params?: {
+  contextType?: 'store' | 'puja' | 'chadhava';
+  userId?: string;
+  userPhone?: string;
+}): Promise<any> {
+  const qs = new URLSearchParams();
+  if (params?.contextType) qs.append('contextType', params.contextType);
+  if (params?.userId) qs.append('userId', params.userId);
+  if (params?.userPhone) qs.append('userPhone', params.userPhone);
+  const query = qs.toString();
+  return apiRequest(`/coupons/active${query ? `?${query}` : ''}`);
+}
+
 export async function fetchAiChatSession(
   userId = 'default_user',
   astrologerName = 'Rishi Vedant',
@@ -665,17 +728,73 @@ export async function fetchAgoraConfigApi(): Promise<any> {
   return apiRequest('/agora/config');
 }
 
-export async function fetchPublicPujas(params: { category?: string; search?: string; featured?: boolean } = {}): Promise<any> {
+export async function fetchPublicPujas(
+  params: { category?: string; search?: string; featured?: boolean; moduleType?: 'puja' | 'chadhava' } = {}
+): Promise<any> {
   const query = new URLSearchParams();
   if (params.category && params.category !== 'all') query.append('category', params.category);
   if (params.search) query.append('search', params.search);
   if (params.featured) query.append('featured', 'true');
-  const endpoint = `/pujas${query.toString() ? `?${query.toString()}` : ''}`;
-  return apiRequest(endpoint);
+  const isChadhava = params.moduleType === 'chadhava';
+  const base = isChadhava ? '/chadhava' : '/pujas';
+  const endpoint = `${base}${query.toString() ? `?${query.toString()}` : ''}`;
+  try {
+    return await apiRequest(endpoint);
+  } catch (err: any) {
+    if (isChadhava && err?.status === 404) {
+      const fallbackQuery = new URLSearchParams(query.toString());
+      fallbackQuery.set('moduleType', 'chadhava');
+      return apiRequest(`/pujas?${fallbackQuery.toString()}`);
+    }
+    throw err;
+  }
 }
 
-export async function fetchPublicPujaById(id: string): Promise<any> {
-  return apiRequest(`/pujas/${encodeURIComponent(id)}`);
+export async function fetchPublicPujaById(
+  id: string,
+  moduleType: 'puja' | 'chadhava' = 'puja'
+): Promise<any> {
+  const isChadhava = moduleType === 'chadhava';
+  const base = isChadhava ? '/chadhava' : '/pujas';
+  try {
+    return await apiRequest(`${base}/${encodeURIComponent(id)}`);
+  } catch (err: any) {
+    if (isChadhava && err?.status === 404) {
+      return apiRequest(`/pujas/${encodeURIComponent(id)}?moduleType=chadhava`);
+    }
+    throw err;
+  }
+}
+
+export async function fetchPublicPujaMeta(
+  moduleType: 'puja' | 'chadhava' = 'puja'
+): Promise<any> {
+  const isChadhava = moduleType === 'chadhava';
+  const base = isChadhava ? '/chadhava' : '/pujas';
+  try {
+    return await apiRequest(`${base}/meta`);
+  } catch (err: any) {
+    if (isChadhava && err?.status === 404) {
+      return apiRequest('/pujas/meta?moduleType=chadhava');
+    }
+    throw err;
+  }
+}
+
+export async function fetchUserSubscriptionsApi(
+  userId = 'default_user',
+  phone?: string
+): Promise<any> {
+  const params = new URLSearchParams({ userId });
+  if (phone) params.append('phone', phone);
+  return apiRequest(`/subscriptions?${params.toString()}`);
+}
+
+export async function cancelSubscriptionApi(subscriptionId: string, reason?: string): Promise<any> {
+  return apiRequest(`/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, {
+    method: 'PATCH',
+    body: JSON.stringify({ reason }),
+  });
 }
 
 export async function fetchPublicBanners(placement?: string): Promise<any> {
@@ -775,6 +894,9 @@ export async function syncCartApi(payload: {
     quantity: number;
     imageUrl?: string;
     category?: string;
+    variantId?: string;
+    variantLabel?: string;
+    isAddOn?: boolean;
   }>;
 }): Promise<any> {
   return apiRequest('/cart/sync', {

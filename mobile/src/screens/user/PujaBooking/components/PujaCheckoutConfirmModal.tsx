@@ -11,21 +11,37 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useResponsive } from '../../../../theme/useResponsive';
-import { Devotee, OptionalSeva, PujaPackage } from '../../../../types/pujaBooking';
+import {
+  Devotee,
+  OptionalSeva,
+  PujaModuleGlobalSettings,
+  PujaPackage,
+  SelectedChadhavaPackageItem,
+} from '../../../../types/pujaBooking';
 import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
+import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 import { SavedAddress } from '../../Shop/components/CartView';
+import { RitualImage } from './PujaDetailsView';
 
 export interface PujaCheckoutConfirmModalProps {
   visible: boolean;
   onClose: () => void;
   onConfirm: () => void;
   isSubmitting?: boolean;
+  moduleType?: 'puja' | 'chadhava';
+  currentLanguage?: string;
+  checkoutModalSettings?: PujaModuleGlobalSettings['checkoutModal'];
   pujaTitle?: string;
   templeLocation?: string;
   pujaDate?: string;
-  selectedPackage: PujaPackage;
+  selectedPackage: PujaPackage | null;
+  selectedChadhavaItems?: SelectedChadhavaPackageItem[];
+  packageSubtotalOverride?: number;
+  couponDiscount?: number;
+  couponCode?: string;
   devotees: Devotee[];
   selectedSevas: OptionalSeva[];
+  comboDiscountAmount?: number;
   contactPhone?: string;
   contactEmail?: string;
   requiresShipping?: boolean;
@@ -38,12 +54,20 @@ export default function PujaCheckoutConfirmModal({
   onClose,
   onConfirm,
   isSubmitting = false,
-  pujaTitle = 'Maa Tara Puja Online',
-  templeLocation = 'Tarapith, West Bengal',
-  pujaDate = '18 November, 2026',
+  moduleType = 'puja',
+  currentLanguage = 'English',
+  checkoutModalSettings,
+  pujaTitle = '',
+  templeLocation = '',
+  pujaDate = '',
   selectedPackage,
+  selectedChadhavaItems,
+  packageSubtotalOverride,
+  couponDiscount = 0,
+  couponCode,
   devotees,
   selectedSevas,
+  comboDiscountAmount = 0,
   contactPhone,
   contactEmail,
   requiresShipping = false,
@@ -51,9 +75,121 @@ export default function PujaCheckoutConfirmModal({
   strings,
 }: PujaCheckoutConfirmModalProps): React.JSX.Element {
   const { scaleWidth, scaleHeight, scaleFont, width } = useResponsive();
+  const isChadhava = moduleType === 'chadhava';
+  const rev = getRevisionTranslation(currentLanguage);
+  const cm = checkoutModalSettings;
+  const chadhavaItems = isChadhava ? (selectedChadhavaItems || []) : [];
 
-  const totalSevasPrice = (selectedSevas || []).reduce((acc, s) => acc + s.price, 0);
-  const totalAmount = selectedPackage.price + totalSevasPrice;
+  const resolveAdminText = (
+    adminVal: string | undefined,
+    defaultEn: string,
+    localizedVal: string,
+    hideIfBlank = false
+  ): string => {
+    if (adminVal === undefined) return localizedVal;
+    const trimmed = adminVal.trim();
+    if (!trimmed) return hideIfBlank ? '' : localizedVal;
+    if (trimmed === defaultEn) return localizedVal;
+    return trimmed;
+  };
+
+  const formatReadableDate = (raw?: string): string => {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return '';
+    if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+      const parsed = new Date(trimmed);
+      if (!Number.isNaN(parsed.getTime())) {
+        return parsed.toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        });
+      }
+    }
+    return trimmed;
+  };
+
+  const headerEmoji =
+    cm?.emoji && cm.emoji.trim() && cm.emoji.trim() !== '🔥'
+      ? cm.emoji.trim()
+      : isChadhava
+      ? '🪔'
+      : '🔱';
+  const badgeIconName = (
+    cm?.badgeIcon && cm.badgeIcon.trim() && cm.badgeIcon.trim() !== 'flame'
+      ? cm.badgeIcon.trim()
+      : isChadhava
+      ? 'flower'
+      : 'sparkles'
+  ) as keyof typeof Ionicons.glyphMap;
+  const badgeText = resolveAdminText(
+    cm?.badgeText,
+    isChadhava ? 'TEMPLE CHADHAVA SEVA' : 'SACRED PUJA BOOKING',
+    isChadhava ? rev.checkoutBadgeChadhava : rev.checkoutBadgePuja,
+    true
+  );
+  const modalTitle = resolveAdminText(
+    cm?.title,
+    isChadhava ? 'Review Your Chadhava' : 'Confirm Sacred Booking',
+    isChadhava ? rev.checkoutTitleChadhava : rev.checkoutTitlePuja
+  );
+  const offeringsIconName = (
+    cm?.offeringsIcon && cm.offeringsIcon.trim() && cm.offeringsIcon.trim() !== 'flame-outline'
+      ? cm.offeringsIcon.trim()
+      : isChadhava
+      ? 'flower-outline'
+      : 'sparkles-outline'
+  ) as keyof typeof Ionicons.glyphMap;
+  const offeringsSectionLabel = resolveAdminText(
+    cm?.offeringsSectionLabel,
+    isChadhava ? 'Chosen Chadhava Offerings' : 'Selected Packages',
+    isChadhava ? rev.checkoutOfferingsLabelChadhava : rev.checkoutOfferingsLabelPuja
+  );
+  const devoteesSectionLabel = resolveAdminText(
+    cm?.devoteesSectionLabel,
+    'Devotees for Sankalp',
+    rev.checkoutDevoteesLabel
+  );
+  const contactSectionLabel = resolveAdminText(
+    cm?.contactSectionLabel,
+    'Contact & Confirmation',
+    rev.checkoutContactLabel
+  );
+  const totalBannerLabel = resolveAdminText(
+    cm?.totalLabel,
+    isChadhava ? 'Total Chadhava Offering' : 'Total Puja Dakshina',
+    isChadhava ? rev.checkoutTotalLabelChadhava : rev.checkoutTotalLabelPuja
+  );
+  const dateLabelPrefix = resolveAdminText(
+    cm?.dateLabel,
+    isChadhava ? 'Offering Date' : 'Ritual Date',
+    isChadhava ? rev.checkoutDateLabelChadhava : rev.checkoutDateLabelPuja
+  );
+  const trustBannerText = resolveAdminText(
+    cm?.trustText,
+    '100% Verified Purohits • Sacred Sankalp Chanted Live',
+    rev.checkoutTrustText,
+    true
+  );
+  const reviewBtnText = resolveAdminText(cm?.reviewButtonLabel, 'Review', rev.checkoutReviewBtn);
+  const confirmBtnText = resolveAdminText(
+    cm?.confirmButtonLabel,
+    isChadhava ? 'Confirm & Offer Seva' : 'Confirm & Book',
+    isChadhava ? rev.checkoutConfirmBtnChadhava : rev.checkoutConfirmBtnPuja
+  );
+  const readablePujaDate = formatReadableDate(pujaDate);
+
+  const regularSevasPrice = isChadhava ? 0 : (selectedSevas || []).reduce((acc, s) => acc + s.price, 0);
+  const netSevasPrice = isChadhava
+    ? 0
+    : Math.max(0, regularSevasPrice - Math.max(0, comboDiscountAmount || 0));
+  const pkgSubtotal =
+    packageSubtotalOverride !== undefined
+      ? packageSubtotalOverride
+      : isChadhava && chadhavaItems.length > 0
+      ? chadhavaItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
+      : selectedPackage?.price || 0;
+  const totalAmount = Math.max(0, pkgSubtotal + netSevasPrice - couponDiscount);
   const dialogWidth = Math.min(width - scaleWidth(32), 430);
 
   return (
@@ -69,25 +205,27 @@ export default function PujaCheckoutConfirmModal({
         <View style={styles.modalOverlay}>
           <TouchableWithoutFeedback>
             <View style={[styles.dialogCard, { width: dialogWidth, borderRadius: scaleWidth(20), padding: scaleWidth(20) }]}>
-              {/* Divine Kalash/Flames Icon */}
+              {/* Sacred Symbol Icon & Configurable Header */}
               <View style={styles.headerIconContainer}>
                 <View style={[styles.headerIconRing, { width: scaleWidth(56), height: scaleWidth(56), borderRadius: scaleWidth(28) }]}>
-                  <Text style={{ fontSize: scaleFont(26) }}>🔱</Text>
+                  <Text style={{ fontSize: scaleFont(26) }}>{headerEmoji}</Text>
                 </View>
-                <View style={[styles.badgePill, { marginTop: scaleHeight(8) }]}>
-                  <Ionicons name="sparkles" size={scaleFont(11)} color="#B45309" />
-                  <Text style={[styles.badgeText, { fontSize: scaleFont(10), marginLeft: scaleWidth(4) }]}>
-                    DIVINE SANKALP CONFIRMATION
-                  </Text>
-                </View>
+                {Boolean(badgeText) && (
+                  <View style={[styles.badgePill, { marginTop: scaleHeight(8) }]}>
+                    <Ionicons name={badgeIconName} size={scaleFont(11)} color="#B45309" />
+                    <Text style={[styles.badgeText, { fontSize: scaleFont(10), marginLeft: scaleWidth(4) }]}>
+                      {badgeText}
+                    </Text>
+                  </View>
+                )}
               </View>
 
               {/* Title & Subtitle */}
               <Text style={[styles.modalTitle, { fontSize: scaleFont(20), marginTop: scaleHeight(8) }]}>
-                {strings.confirmYourBooking || 'Confirm Sacred Dakshina'}
+                {modalTitle}
               </Text>
               <Text style={[styles.modalSubtitle, { fontSize: scaleFont(12.5), marginTop: scaleHeight(2) }]}>
-                {pujaTitle} • {templeLocation}
+                {[pujaTitle, templeLocation].filter(Boolean).join(' • ')}
               </Text>
 
               {/* Booking Summary Box */}
@@ -95,29 +233,58 @@ export default function PujaCheckoutConfirmModal({
                 style={[styles.scrollSection, { maxHeight: scaleHeight(280), marginTop: scaleHeight(14) }]}
                 showsVerticalScrollIndicator={false}
               >
-                {/* Package Row */}
-                <View style={[styles.summaryCardBox, { borderRadius: scaleWidth(12), padding: scaleWidth(12), marginBottom: scaleHeight(10) }]}>
-                  <View style={styles.rowBetween}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.itemTitle, { fontSize: scaleFont(13.5) }]}>
-                        {selectedPackage.name}
-                      </Text>
-                      <Text style={[styles.itemSub, { fontSize: scaleFont(11.5), marginTop: scaleHeight(2) }]}>
-                        {selectedPackage.devoteeLabel}
+                {/* Package / Offerings Row */}
+                {isChadhava && chadhavaItems.length > 0 ? (
+                  <View style={[styles.summaryCardBox, { borderRadius: scaleWidth(12), padding: scaleWidth(12), marginBottom: scaleHeight(10) }]}>
+                    <View style={styles.sectionHeaderRow}>
+                      <Ionicons name={offeringsIconName} size={scaleFont(15)} color="#800000" />
+                      <Text style={[styles.sectionHeading, { fontSize: scaleFont(12), marginLeft: scaleWidth(6) }]}>
+                        {offeringsSectionLabel} ({chadhavaItems.reduce((s, i) => s + i.quantity, 0)})
                       </Text>
                     </View>
-                    <Text style={[styles.itemPrice, { fontSize: scaleFont(15) }]}>
-                      ₹{selectedPackage.price.toLocaleString('en-IN')}
-                    </Text>
+                    {chadhavaItems.map((item) => (
+                      <View
+                        key={`${item.id}-${item.purchaseType}`}
+                        style={[styles.rowBetween, { marginTop: scaleHeight(6) }]}
+                      >
+                        <View style={{ flex: 1, marginRight: scaleWidth(8) }}>
+                          <Text style={[styles.itemTitle, { fontSize: scaleFont(13) }]}>
+                            {item.name} × {item.quantity}
+                          </Text>
+                          <Text style={[styles.itemSub, { fontSize: scaleFont(11), marginTop: scaleHeight(1) }]}>
+                            {item.purchaseType === 'subscription' ? rev.chadhavaSubscriptionTag : rev.chadhavaOneTimeTag}
+                          </Text>
+                        </View>
+                        <Text style={[styles.itemPrice, { fontSize: scaleFont(14) }]}>
+                          ₹{(item.price * item.quantity).toLocaleString('en-IN')}
+                        </Text>
+                      </View>
+                    ))}
                   </View>
-                </View>
+                ) : (
+                  <View style={[styles.summaryCardBox, { borderRadius: scaleWidth(12), padding: scaleWidth(12), marginBottom: scaleHeight(10) }]}>
+                    <View style={styles.rowBetween}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.itemTitle, { fontSize: scaleFont(13.5) }]}>
+                          {selectedPackage?.name || '—'}
+                        </Text>
+                        <Text style={[styles.itemSub, { fontSize: scaleFont(11.5), marginTop: scaleHeight(2) }]}>
+                          {selectedPackage?.devoteeLabel || ''}
+                        </Text>
+                      </View>
+                      <Text style={[styles.itemPrice, { fontSize: scaleFont(15) }]}>
+                        ₹{(pkgSubtotal || 0).toLocaleString('en-IN')}
+                      </Text>
+                    </View>
+                  </View>
+                )}
 
                 {/* Devotees List */}
                 <View style={[styles.summaryCardBox, { borderRadius: scaleWidth(12), padding: scaleWidth(12), marginBottom: scaleHeight(10) }]}>
                   <View style={styles.sectionHeaderRow}>
                     <Ionicons name="people-outline" size={scaleFont(15)} color="#800000" />
                     <Text style={[styles.sectionHeading, { fontSize: scaleFont(12), marginLeft: scaleWidth(6) }]}>
-                      Devotees for Sankalp ({devotees.length})
+                      {devoteesSectionLabel} ({devotees.length})
                     </Text>
                   </View>
                   {devotees.map((dev, idx) => (
@@ -137,8 +304,8 @@ export default function PujaCheckoutConfirmModal({
                   ))}
                 </View>
 
-                {/* Optional Sevas if any */}
-                {selectedSevas && selectedSevas.length > 0 && (
+                {/* Optional Sevas if any (Online Puja only) */}
+                {!isChadhava && selectedSevas && selectedSevas.length > 0 && (
                   <View style={[styles.summaryCardBox, { borderRadius: scaleWidth(12), padding: scaleWidth(12), marginBottom: scaleHeight(10) }]}>
                     <View style={styles.sectionHeaderRow}>
                       <Ionicons name="gift-outline" size={scaleFont(15)} color="#800000" />
@@ -147,11 +314,37 @@ export default function PujaCheckoutConfirmModal({
                       </Text>
                     </View>
                     {selectedSevas.map((seva) => (
-                      <View key={seva.id} style={[styles.rowBetween, { marginTop: scaleHeight(6) }]}>
-                        <Text style={[styles.sevaName, { fontSize: scaleFont(12) }]}>• {seva.name}</Text>
+                      <View key={seva.id} style={[styles.rowBetween, { marginTop: scaleHeight(6), alignItems: 'center' }]}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: scaleWidth(8) }}>
+                          <RitualImage
+                            source={seva.image}
+                            style={{
+                              width: scaleWidth(28),
+                              height: scaleWidth(28),
+                              borderRadius: scaleWidth(6),
+                              marginRight: scaleWidth(8),
+                              overflow: 'hidden',
+                            }}
+                            resizeMode="cover"
+                            iconSize={scaleFont(13)}
+                          />
+                          <Text style={[styles.sevaName, { fontSize: scaleFont(12), flex: 1 }]} numberOfLines={2}>
+                            {seva.name}
+                          </Text>
+                        </View>
                         <Text style={[styles.sevaPrice, { fontSize: scaleFont(12) }]}>+₹{seva.price}</Text>
                       </View>
                     ))}
+                    {comboDiscountAmount > 0 && (
+                      <View style={[styles.rowBetween, { marginTop: scaleHeight(6) }]}>
+                        <Text style={[styles.sevaName, { fontSize: scaleFont(12), color: '#15803D', fontWeight: '700' }]}>
+                          • Combo Discount
+                        </Text>
+                        <Text style={[styles.sevaPrice, { fontSize: scaleFont(12), color: '#15803D', fontWeight: '700' }]}>
+                          -₹{comboDiscountAmount}
+                        </Text>
+                      </View>
+                    )}
                   </View>
                 )}
 
@@ -161,17 +354,17 @@ export default function PujaCheckoutConfirmModal({
                     <View style={styles.sectionHeaderRow}>
                       <Ionicons name="call-outline" size={scaleFont(14)} color="#800000" />
                       <Text style={[styles.sectionHeading, { fontSize: scaleFont(11.5), marginLeft: scaleWidth(6) }]}>
-                        Contact & Confirmation
+                        {contactSectionLabel}
                       </Text>
                     </View>
                     {Boolean(contactPhone) && (
                       <Text style={[styles.contactLine, { fontSize: scaleFont(11.5), marginTop: scaleHeight(4) }]}>
-                        Phone: {contactPhone}
+                        {rev.checkoutPhoneLabel}: {contactPhone}
                       </Text>
                     )}
                     {Boolean(contactEmail) && (
                       <Text style={[styles.contactLine, { fontSize: scaleFont(11.5), marginTop: scaleHeight(2) }]}>
-                        Email: {contactEmail}
+                        {rev.checkoutEmailLabel}: {contactEmail}
                       </Text>
                     )}
                   </View>
@@ -198,13 +391,20 @@ export default function PujaCheckoutConfirmModal({
 
               {/* Total Dakshina Banner */}
               <View style={[styles.totalDakshinaRow, { borderRadius: scaleWidth(12), padding: scaleWidth(12), marginTop: scaleHeight(10) }]}>
-                <View>
+                <View style={{ flex: 1, marginRight: scaleWidth(8) }}>
                   <Text style={[styles.totalDakshinaLabel, { fontSize: scaleFont(12) }]}>
-                    {strings.totalPayable || 'Total Sacred Dakshina'}
+                    {totalBannerLabel}
                   </Text>
-                  <Text style={[styles.dateSub, { fontSize: scaleFont(10.5) }]}>
-                    Ritual Date: {pujaDate}
-                  </Text>
+                  {(Boolean(readablePujaDate) || couponDiscount > 0) && (
+                    <Text style={[styles.dateSub, { fontSize: scaleFont(10.5) }]}>
+                      {[
+                        readablePujaDate ? `${dateLabelPrefix}: ${readablePujaDate}` : '',
+                        couponDiscount > 0 ? `${rev.checkoutCouponSavedPrefix} ${couponCode || ''} (-₹${couponDiscount})` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' • ')}
+                    </Text>
+                  )}
                 </View>
                 <Text style={[styles.totalDakshinaAmount, { fontSize: scaleFont(22) }]}>
                   ₹{totalAmount.toLocaleString('en-IN')}
@@ -212,12 +412,14 @@ export default function PujaCheckoutConfirmModal({
               </View>
 
               {/* 100% Secured Guarantee */}
-              <View style={[styles.trustStrip, { marginTop: scaleHeight(10) }]}>
-                <Ionicons name="shield-checkmark" size={scaleFont(14)} color="#15803D" />
-                <Text style={[styles.trustText, { fontSize: scaleFont(10.5), marginLeft: scaleWidth(5) }]}>
-                  100% Verified Purohits • Sacred Sankalp Chanted Live
-                </Text>
-              </View>
+              {Boolean(trustBannerText) && (
+                <View style={[styles.trustStrip, { marginTop: scaleHeight(10) }]}>
+                  <Ionicons name="shield-checkmark" size={scaleFont(14)} color="#15803D" />
+                  <Text style={[styles.trustText, { fontSize: scaleFont(10.5), marginLeft: scaleWidth(5) }]}>
+                    {trustBannerText}
+                  </Text>
+                </View>
+              )}
 
               {/* Action Buttons */}
               <View style={[styles.buttonsRow, { marginTop: scaleHeight(16) }]}>
@@ -228,7 +430,7 @@ export default function PujaCheckoutConfirmModal({
                   activeOpacity={0.7}
                 >
                   <Text style={[styles.cancelBtnText, { fontSize: scaleFont(13) }]}>
-                    Review
+                    {reviewBtnText}
                   </Text>
                 </TouchableOpacity>
 
@@ -243,7 +445,7 @@ export default function PujaCheckoutConfirmModal({
                   ) : (
                     <View style={styles.confirmBtnContent}>
                       <Text style={[styles.confirmBtnText, { fontSize: scaleFont(13.5) }]}>
-                        Confirm & Book
+                        {confirmBtnText}
                       </Text>
                       <Ionicons name="arrow-forward" size={scaleFont(15)} color="#FFFFFF" style={{ marginLeft: 4 }} />
                     </View>

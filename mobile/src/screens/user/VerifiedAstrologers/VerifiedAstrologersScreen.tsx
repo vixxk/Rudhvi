@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -37,8 +37,14 @@ import { useWallet } from '../../../context/WalletContext';
 import { useNotifications } from '../../../context/NotificationContext';
 import { fetchAstrologers, requestConsultationApi } from '../../../api/apiClient';
 import VedicPopupModal from '../../common/VedicPopupModal';
-import { AstrologerCardSkeleton } from '../common/Skeleton';
+import { VerifiedAstrologerListSkeleton } from '../common/Skeleton';
 import { resolveAstrologerAvatar, isPortableImageUri } from '../../../utils/astrologerImageUtils';
+import {
+  findAstrologerFocusIndex,
+  getAstrologerFocusKey,
+  handleAstrologerScrollToIndexFailed,
+  scrollFlatListToFocusedIndex,
+} from '../../../utils/astrologerFocus';
 
 interface VerifiedAstrologersScreenProps {
   onBackPress?: () => void;
@@ -51,6 +57,7 @@ interface VerifiedAstrologersScreenProps {
   onNavigateRecharge?: () => void;
   onNavigateNotifications?: () => void;
   currentLanguage?: string;
+  initialFocusedAstrologer?: any;
 }
 
 const PRICE_FILTER_OPTIONS: DropdownOption[] = [
@@ -95,6 +102,7 @@ export default function VerifiedAstrologersScreen({
   onNavigateRecharge,
   onNavigateNotifications,
   currentLanguage = 'English',
+  initialFocusedAstrologer,
 }: VerifiedAstrologersScreenProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth } = useResponsive();
@@ -142,6 +150,9 @@ export default function VerifiedAstrologersScreen({
   const [astrologers, setAstrologers] = useState<Astrologer[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [focusedAstrologerKey, setFocusedAstrologerKey] = useState<string | null>(null);
+  const flatListRef = useRef<FlatList<Astrologer> | null>(null);
+  const appliedFocusTargetRef = useRef<string>('');
 
   // Hardware Back button handling on mobile
   useEffect(() => {
@@ -433,6 +444,33 @@ export default function VerifiedAstrologersScreen({
     selectedSort,
   ]);
 
+  // Scroll smoothly and highlight the search-selected astrologer card once loaded
+  useEffect(() => {
+    if (!initialFocusedAstrologer || isLoading || filteredAstrologers.length === 0) return;
+    const focusKey = getAstrologerFocusKey(initialFocusedAstrologer);
+    if (!focusKey || appliedFocusTargetRef.current === focusKey) return;
+
+    const matchIndex = findAstrologerFocusIndex(filteredAstrologers, initialFocusedAstrologer);
+    if (matchIndex < 0) return;
+
+    appliedFocusTargetRef.current = focusKey;
+    const matchedItemKey = getAstrologerFocusKey(filteredAstrologers[matchIndex]);
+    setFocusedAstrologerKey(matchedItemKey);
+
+    const scrollTimer = setTimeout(() => {
+      scrollFlatListToFocusedIndex(flatListRef, matchIndex);
+    }, 180);
+
+    const clearTimer = setTimeout(() => {
+      setFocusedAstrologerKey((prev) => (prev === matchedItemKey ? null : prev));
+    }, 4500);
+
+    return () => {
+      clearTimeout(scrollTimer);
+      clearTimeout(clearTimer);
+    };
+  }, [initialFocusedAstrologer, isLoading, filteredAstrologers]);
+
   const handleChatPress = (item: Astrologer) => {
     setSessionConfirmModal({
       visible: true,
@@ -513,8 +551,10 @@ export default function VerifiedAstrologersScreen({
 
       {/* FlatList for performant scrollable content */}
       <FlatList
+        ref={flatListRef}
         data={filteredAstrologers}
         keyExtractor={(item) => item.id || item._id || item.name}
+        onScrollToIndexFailed={(info) => handleAstrologerScrollToIndexFailed(flatListRef, info)}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -644,20 +684,22 @@ export default function VerifiedAstrologersScreen({
         renderItem={({ item }) => (
           <AstrologerCard
             astrologer={item}
+            isFocused={
+              Boolean(focusedAstrologerKey) &&
+              getAstrologerFocusKey(item) === focusedAstrologerKey
+            }
             onChatPress={handleChatPress}
             onCallPress={handleCallPress}
-            onCardPress={(astro) => setSelectedAstrologerForModal(astro)}
+            onCardPress={(astro) => {
+              setFocusedAstrologerKey(null);
+              setSelectedAstrologerForModal(astro);
+            }}
             strings={strings}
           />
         )}
         ListEmptyComponent={
           isLoading ? (
-            <View style={{ marginTop: 8 }}>
-              <AstrologerCardSkeleton />
-              <AstrologerCardSkeleton />
-              <AstrologerCardSkeleton />
-              <AstrologerCardSkeleton />
-            </View>
+            <VerifiedAstrologerListSkeleton />
           ) : (
             <View style={styles.emptyContainer}>
               <Ionicons name="people-outline" size={scaleFont(40)} color="#C7C7CC" />

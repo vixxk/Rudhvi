@@ -14,7 +14,7 @@ import {
   StatusBar,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SunLogo from './SunLogo';
 import LotusIcon from './LotusIcon';
@@ -23,12 +23,14 @@ import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { getTranslation, TranslationDictionary } from '../../../../i18n/translations';
+import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 import { getAiFeatureTranslation } from '../../../../i18n/aiFeatureTranslations';
 import {
   fetchUserPujaBookings,
   fetchUserOrdersApi,
   fetchUserKundlisApi,
 } from '../../../../api/apiClient';
+import { loadAllWishlistsSummary } from '../../../../utils/wishlistStorage';
 
 import { useWallet } from '../../../../context/WalletContext';
 import { useNotifications } from '../../../../context/NotificationContext';
@@ -39,9 +41,11 @@ export interface SidebarDrawerProps {
   onNavigateProfile?: () => void;
   onNavigateSettings?: () => void;
   onNavigatePujaBooking?: (step?: 'explore' | 'my_bookings') => void;
+  onNavigateChadhava?: (step?: 'explore' | 'my_bookings') => void;
+  onNavigateSubscriptions?: () => void;
   onNavigateVerifiedAstrologers?: () => void;
   onNavigateAiAstrologer?: () => void;
-  onNavigateShop?: (mode?: 'puja_samagri' | 'spiritual_store') => void;
+  onNavigateShop?: (mode?: 'all' | 'puja_samagri' | 'spiritual_store') => void;
   onNavigatePalmReading?: () => void;
   onNavigateRashifal?: () => void;
   onNavigateKundli?: () => void;
@@ -96,122 +100,14 @@ interface SavedKundliItem {
   dob: string;
 }
 
-const PUJA_HISTORY: PujaHistoryItem[] = [
-  {
-    id: 'ph-1',
-    title: 'Maha Mrityunjaya Jaap & Havan',
-    temple: 'Mahakaleshwar Temple, Ujjain',
-    date: '12 Nov 2026, 08:00 AM',
-    pandit: 'Acharya Somesh Shastri',
-    status: 'scheduled',
-    prasad: 'Bhasma, Rudraksha & Silver Coin',
-    price: '₹ 2,100',
-  },
-  {
-    id: 'ph-2',
-    title: 'Kashi Vishwanath Rudrabhishek',
-    temple: 'Kashi Vishwanath, Varanasi',
-    date: '28 Oct 2026, 06:30 AM',
-    pandit: 'Pt. Vidyadhar Shukla',
-    status: 'prasad_dispatched',
-    prasad: 'Vibhuti, Belpatra & Ganga Jal',
-    price: '₹ 1,500',
-  },
-  {
-    id: 'ph-3',
-    title: 'Navgrah Dosh Nivaran Shanti Puja',
-    temple: 'Gaya Ji Kshetra',
-    date: '14 Oct 2026, 09:15 AM',
-    pandit: 'Acharya Ramanuj Dwivedi',
-    status: 'completed',
-    prasad: 'Energized Yantra & Dry Prasad',
-    price: '₹ 1,850',
-  },
-];
-
-const OLD_ORDERS: OldOrderItem[] = [
-  {
-    id: 'ord-1',
-    orderNumber: 'RD-89214',
-    items: '5 Mukhi Nepal Rudraksha Mala & Gangajal (Pack of 2)',
-    date: '02 Nov 2026',
-    total: '₹ 798',
-    status: 'in_transit',
-  },
-  {
-    id: 'ord-2',
-    orderNumber: 'RD-81042',
-    items: 'Sampoorna Diwali Laxmi-Ganesh Puja Samagri Kit',
-    date: '24 Oct 2026',
-    total: '₹ 1,499',
-    status: 'delivered',
-  },
-];
-
-const SAVED_ITEMS: SavedItem[] = [
-  {
-    id: 'sv-1',
-    title: 'Acharya Somesh Shastri',
-    type: 'astrologer',
-    subtitle: 'Vedic Astrology & Vastu Specialist (18+ yrs exp)',
-    priceOrRating: '★ 4.9 · ₹ 35/min',
-  },
-  {
-    id: 'sv-2',
-    title: 'Pure Brass Puja Thali Set (9 Items)',
-    type: 'product',
-    subtitle: 'Authentic engraved brass with diya, bell & incense holder',
-    priceOrRating: '₹ 899',
-  },
-  {
-    id: 'sv-3',
-    title: 'Maa Durga Navarna Jaap & Chandi Path',
-    type: 'puja',
-    subtitle: 'Vindhyachal Shaktipeeth for family protection',
-    priceOrRating: '₹ 2,500',
-  },
-  {
-    id: 'sv-4',
-    title: '7 Chakra Natural Crystal Healing Bracelet',
-    type: 'product',
-    subtitle: 'Certified energized stones for aura cleansing',
-    priceOrRating: '₹ 699',
-  },
-];
-
-const SAVED_KUNDLIS: SavedKundliItem[] = [
-  {
-    id: 'kd-1',
-    name: 'Aditya Sharma',
-    relation: 'Self',
-    rashi: 'Mesh (Aries)',
-    nakshatra: 'Ashwini',
-    dob: '18 Aug 1994, 07:15 AM • New Delhi',
-  },
-  {
-    id: 'kd-2',
-    name: 'Pooja Sharma',
-    relation: 'Spouse',
-    rashi: 'Kanya (Virgo)',
-    nakshatra: 'Hasta',
-    dob: '05 Nov 1996, 11:40 AM • Jaipur',
-  },
-  {
-    id: 'kd-3',
-    name: 'Aarav Sharma',
-    relation: 'Son',
-    rashi: 'Dhanu (Sagittarius)',
-    nakshatra: 'Moola',
-    dob: '22 Feb 2022, 03:20 PM • New Delhi',
-  },
-];
-
 export default function SidebarDrawer({
   visible,
   onClose,
   onNavigateProfile,
   onNavigateSettings,
   onNavigatePujaBooking,
+  onNavigateChadhava,
+  onNavigateSubscriptions,
   onNavigateVerifiedAstrologers,
   onNavigateAiAstrologer,
   onNavigateShop,
@@ -234,6 +130,7 @@ export default function SidebarDrawer({
   const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth, scaleHeight, width } = useResponsive();
   const strings: TranslationDictionary = getTranslation(currentLanguage);
+  const revStrings = getRevisionTranslation(currentLanguage);
   const aiStrings = getAiFeatureTranslation(currentLanguage);
   const { balance } = useWallet();
   const { unreadCount } = useNotifications();
@@ -250,10 +147,14 @@ export default function SidebarDrawer({
   >('none');
   const [pujaFilter, setPujaFilter] = useState<'all' | 'scheduled' | 'completed'>('all');
 
-  // Real Dynamic Counts
+  // Real Dynamic Counts & Data
   const [pujaBookingsCount, setPujaBookingsCount] = useState<number>(0);
+  const [chadhavaBookingsCount, setChadhavaBookingsCount] = useState<number>(0);
+  const [pujaHistoryList, setPujaHistoryList] = useState<PujaHistoryItem[]>([]);
   const [myOrdersCount, setMyOrdersCount] = useState<number>(0);
+  const [oldOrdersList, setOldOrdersList] = useState<OldOrderItem[]>([]);
   const [savedItemsCount, setSavedItemsCount] = useState<number>(0);
+  const [savedItemsList, setSavedItemsList] = useState<SavedItem[]>([]);
   const [savedKundlisCount, setSavedKundlisCount] = useState<number>(0);
   const [savedKundlis, setSavedKundlis] = useState<SavedKundliItem[]>([]);
 
@@ -265,12 +166,27 @@ export default function SidebarDrawer({
         const userEmail = currentUser?.email || currentUser?.mobileNumber || '';
         const userId = currentUser?.userId || currentUser?._id || 'default_user';
 
-        // 1. Puja bookings
+        // 1. Puja bookings & Chadhava offerings history
         try {
-          const pujaRes = await fetchUserPujaBookings(userEmail || userId);
+          const pujaRes = await fetchUserPujaBookings(userId, currentUser?.mobileNumber || undefined);
           const list = pujaRes?.data?.bookings || pujaRes?.data || [];
           if (isMounted && Array.isArray(list)) {
-            setPujaBookingsCount(list.length);
+            const chadhavaOnly = list.filter((b: any) => String(b.moduleType || '').toLowerCase() === 'chadhava');
+            const pujaOnly = list.filter((b: any) => String(b.moduleType || '').toLowerCase() !== 'chadhava');
+            setPujaBookingsCount(pujaOnly.length);
+            setChadhavaBookingsCount(chadhavaOnly.length);
+            setPujaHistoryList(
+              pujaOnly.map((b: any, idx: number) => ({
+                id: String(b._id || b.bookingId || `ph-${idx}`),
+                title: b.pujaTitle || '',
+                temple: b.templeLocation || '',
+                date: b.pujaDate || (b.createdAt ? new Date(b.createdAt).toLocaleDateString('en-IN') : ''),
+                pandit: b.assignedPanditName || b.panditName || '',
+                status: b.status === 'completed' ? 'completed' : 'scheduled',
+                prasad: b.requiresShipping ? 'Prasad Delivery' : 'Online Sankalp',
+                price: `₹ ${Number(b.totalAmount || 0).toLocaleString('en-IN')}`,
+              }))
+            );
           }
         } catch {}
 
@@ -323,19 +239,52 @@ export default function SidebarDrawer({
 
           if (isMounted) {
             setMyOrdersCount(orderList.length);
+            setOldOrdersList(
+              orderList.map((o: any, idx: number) => ({
+                id: String(o._id || o.orderId || `ord-${idx}`),
+                orderNumber: String(o.orderId || o.orderNumber || o._id || '').slice(-8).toUpperCase(),
+                items: Array.isArray(o.items)
+                  ? o.items.map((it: any) => `${it.title || ''}${it.quantity > 1 ? ` ×${it.quantity}` : ''}`).filter(Boolean).join(', ')
+                  : '',
+                date: o.createdAt ? new Date(o.createdAt).toLocaleDateString('en-IN') : '',
+                total: `₹ ${Number(o.totalAmount || 0).toLocaleString('en-IN')}`,
+                status: o.status === 'delivered' ? 'delivered' : 'in_transit',
+              }))
+            );
           }
         } catch (err) {
           console.warn('Orders count load error:', err);
         }
 
-        // 3. Saved Items (Favourites)
+        // 3. Unified Wishlist (Store Favourites + Pujas + Chadhavas)
         try {
-          const favsStr = await AsyncStorage.getItem(`@rudhvi_shop_favourites_${userId}`);
-          if (isMounted && favsStr) {
-            const favs = JSON.parse(favsStr);
-            if (Array.isArray(favs)) {
-              setSavedItemsCount(favs.length);
-            }
+          const summary = await loadAllWishlistsSummary(userId);
+          if (isMounted) {
+            setSavedItemsCount(summary.totalCount);
+            const combined: SavedItem[] = [
+              ...(summary.pujaWishlist || []).map((p: any, i: number) => ({
+                id: `pw-${p.id || i}`,
+                title: p.title || '',
+                type: 'puja' as const,
+                subtitle: p.templeLocation || p.subtitle || '',
+                priceOrRating: p.price ? `₹ ${Number(p.price).toLocaleString('en-IN')}` : '',
+              })),
+              ...(summary.chadhavaWishlist || []).map((c: any, i: number) => ({
+                id: `cw-${c.id || i}`,
+                title: c.title || '',
+                type: 'puja' as const,
+                subtitle: c.templeLocation || c.subtitle || '',
+                priceOrRating: c.price ? `₹ ${Number(c.price).toLocaleString('en-IN')}` : '',
+              })),
+              ...(summary.shopFavourites || []).map((pr: any, i: number) => ({
+                id: `sw-${pr._id || pr.id || i}`,
+                title: pr.title || '',
+                type: 'product' as const,
+                subtitle: pr.subtitle || pr.category || '',
+                priceOrRating: pr.price ? `₹ ${Number(pr.price).toLocaleString('en-IN')}` : '',
+              })),
+            ];
+            setSavedItemsList(combined);
           }
         } catch {}
 
@@ -455,7 +404,7 @@ export default function SidebarDrawer({
     }
   };
 
-  const filteredPujas = PUJA_HISTORY.filter((p) => {
+  const filteredPujas = pujaHistoryList.filter((p) => {
     if (pujaFilter === 'scheduled') return p.status === 'scheduled';
     if (pujaFilter === 'completed') return p.status === 'completed' || p.status === 'prasad_dispatched';
     return true;
@@ -528,12 +477,6 @@ export default function SidebarDrawer({
                 <Text style={[styles.userContact, { fontSize: scaleFont(11.5) }]}>
                   {currentUser?.mobileNumber ? `+91 ${currentUser.mobileNumber}` : '+91 98765 43210'}
                 </Text>
-
-                <View style={[styles.devoteeTag, { marginTop: scaleHeight(4) }]}>
-                  <Text style={[styles.devoteeTagText, { fontSize: scaleFont(9.5) }]}>
-                    ✨ Verified Devotee
-                  </Text>
-                </View>
               </View>
 
               <TouchableOpacity
@@ -650,7 +593,11 @@ export default function SidebarDrawer({
                   },
                 ]}
               >
-                <Ionicons name="flame-outline" size={scaleFont(18)} color={colors.goldDark} />
+                <MaterialCommunityIcons
+                  name="temple-hindu-outline"
+                  size={scaleFont(19)}
+                  color={colors.goldDark}
+                />
               </View>
 
               <View style={[styles.menuItemTextCol, { marginLeft: scaleWidth(12) }]}>
@@ -683,6 +630,97 @@ export default function SidebarDrawer({
                 </Text>
               </View>
             </TouchableOpacity>
+
+            {/* My Chadhavas History */}
+            {onNavigateChadhava && (
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() => {
+                  onClose();
+                  onNavigateChadhava('my_bookings');
+                }}
+                style={[styles.menuItem, { paddingVertical: scaleHeight(10.5) }]}
+              >
+                <View
+                  style={[
+                    styles.iconWrap,
+                    {
+                      backgroundColor: 'rgba(217, 148, 38, 0.14)',
+                      width: scaleWidth(36),
+                      height: scaleWidth(36),
+                      borderRadius: scaleWidth(10),
+                    },
+                  ]}
+                >
+                  <Ionicons name="flower-outline" size={scaleFont(18)} color={colors.goldDark} />
+                </View>
+
+                <View style={[styles.menuItemTextCol, { marginLeft: scaleWidth(12) }]}>
+                  <Text style={[styles.menuItemTitle, { fontSize: scaleFont(13) }]}>
+                    {revStrings.myOfferingsTitle}
+                  </Text>
+                  <Text style={[styles.menuItemSubtitle, { fontSize: scaleFont(10.5) }]}>
+                    {revStrings.myChadhavasSubtitle}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.countBadge,
+                    {
+                      backgroundColor: 'rgba(158, 27, 34, 0.08)',
+                      borderRadius: scaleWidth(12),
+                      paddingHorizontal: scaleWidth(8),
+                      paddingVertical: scaleHeight(2),
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.countBadgeText,
+                      { fontSize: scaleFont(10.5), color: colors.primary },
+                    ]}
+                  >
+                    {chadhavaBookingsCount}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            )}
+
+            {/* My Subscriptions */}
+            {onNavigateSubscriptions && (
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() => {
+                  onClose();
+                  onNavigateSubscriptions();
+                }}
+                style={[styles.menuItem, { paddingVertical: scaleHeight(10.5) }]}
+              >
+                <View
+                  style={[
+                    styles.iconWrap,
+                    {
+                      backgroundColor: 'rgba(158, 27, 34, 0.08)',
+                      width: scaleWidth(36),
+                      height: scaleWidth(36),
+                      borderRadius: scaleWidth(10),
+                    },
+                  ]}
+                >
+                  <Ionicons name="repeat-outline" size={scaleFont(18)} color={colors.primary} />
+                </View>
+
+                <View style={[styles.menuItemTextCol, { marginLeft: scaleWidth(12) }]}>
+                  <Text style={[styles.menuItemTitle, { fontSize: scaleFont(13) }]}>
+                    {revStrings.mySubscriptions}
+                  </Text>
+                  <Text style={[styles.menuItemSubtitle, { fontSize: scaleFont(10.5) }]}>
+                    {revStrings.cancelAnytime}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={scaleFont(16)} color="#94A3B8" />
+              </TouchableOpacity>
+            )}
 
             {/* My Orders */}
             <TouchableOpacity
@@ -896,12 +934,12 @@ export default function SidebarDrawer({
               <Ionicons name="chevron-forward" size={scaleFont(14)} color="#C7C7CC" style={styles.chevron} />
             </TouchableOpacity>
 
-            {/* Spiritual Store */}
+            {/* Sacred Store */}
             <TouchableOpacity
               activeOpacity={0.75}
               onPress={() => {
                 handleClose();
-                if (onNavigateShop) onNavigateShop('spiritual_store');
+                if (onNavigateShop) onNavigateShop('all');
               }}
               style={[styles.menuItem, { paddingVertical: scaleHeight(9.5) }]}
             >
@@ -909,7 +947,7 @@ export default function SidebarDrawer({
               <Text
                 style={[styles.simpleMenuText, { marginLeft: scaleWidth(12), fontSize: scaleFont(13) }]}
               >
-                Spiritual Store & Samagri
+                {revStrings.unifiedStoreTitle}
               </Text>
               <Ionicons name="chevron-forward" size={scaleFont(14)} color="#C7C7CC" style={styles.chevron} />
             </TouchableOpacity>
@@ -1133,10 +1171,10 @@ export default function SidebarDrawer({
                       ]}
                     >
                       {tab === 'all'
-                        ? 'All (3)'
+                        ? `All (${pujaHistoryList.length})`
                         : tab === 'scheduled'
-                        ? 'Scheduled (1)'
-                        : 'Completed (2)'}
+                        ? `Scheduled (${pujaHistoryList.filter((p) => p.status === 'scheduled').length})`
+                        : `Completed (${pujaHistoryList.filter((p) => p.status !== 'scheduled').length})`}
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -1292,7 +1330,7 @@ export default function SidebarDrawer({
               </View>
 
               <ScrollView showsVerticalScrollIndicator={false} style={{ marginTop: scaleHeight(14) }}>
-                {OLD_ORDERS.map((order) => (
+                {oldOrdersList.map((order) => (
                   <View
                     key={order.id}
                     style={[
@@ -1358,12 +1396,11 @@ export default function SidebarDrawer({
                         {order.status === 'in_transit' ? (
                           <TouchableOpacity
                             activeOpacity={0.8}
-                            onPress={() =>
-                              Alert.alert(
-                                'Tracking Status',
-                                'Package is in transit via BlueDart (AWB: 9812401). Expected delivery: Friday.'
-                              )
-                            }
+                            onPress={() => {
+                              setActiveSheet('none');
+                              handleClose();
+                              onNavigateOldOrders?.();
+                            }}
                             style={[
                               styles.cardActionBtn,
                               {
@@ -1391,7 +1428,7 @@ export default function SidebarDrawer({
                                     onPress: () => {
                                       setActiveSheet('none');
                                       handleClose();
-                                      if (onNavigateShop) onNavigateShop('puja_samagri');
+                                      if (onNavigateShop) onNavigateShop('all');
                                     },
                                   },
                                 ]
@@ -1459,7 +1496,7 @@ export default function SidebarDrawer({
               </View>
 
               <ScrollView showsVerticalScrollIndicator={false} style={{ marginTop: scaleHeight(14) }}>
-                {SAVED_ITEMS.map((item) => (
+                {savedItemsList.map((item) => (
                   <View
                     key={item.id}
                     style={[
@@ -1511,7 +1548,7 @@ export default function SidebarDrawer({
                           setActiveSheet('none');
                           handleClose();
                           if (item.type === 'product' && onNavigateShop) {
-                            onNavigateShop('spiritual_store');
+                            onNavigateShop('all');
                           } else if (item.type === 'puja' && onNavigatePujaBooking) {
                             onNavigatePujaBooking();
                           } else if (item.type === 'astrologer' && onNavigateVerifiedAstrologers) {

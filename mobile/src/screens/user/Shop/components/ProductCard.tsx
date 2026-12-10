@@ -1,12 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
   Image,
   TouchableOpacity,
   StyleSheet,
-  Modal,
-  TouchableWithoutFeedback,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,6 +14,7 @@ import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { TranslationDictionary } from '../../../../i18n/translations';
 import { resolveStoreImage } from '../../../../utils/productImageUtils';
+import { FullScreenImageZoomModal } from '../../common/FullScreenImageZoomModal';
 
 interface ProductCardProps {
   product: Product;
@@ -41,12 +40,26 @@ export default function ProductCard({
   strings,
 }: ProductCardProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
-  const { scaleFont, scaleWidth, scaleHeight, width, height } = useResponsive();
+  const { scaleFont, scaleWidth, scaleHeight } = useResponsive();
   const [localWishlisted, setLocalWishlisted] = useState(false);
   const [isFullScreenOpen, setIsFullScreenOpen] = useState(false);
   const isWishlisted = onToggleWishlist ? Boolean(controlledWishlisted) : localWishlisted;
 
   const imageSource = resolveStoreImage(product.imageUrl, product.title, product.category);
+  const zoomImages = useMemo(() => {
+    const raw: any[] = [];
+    if (Array.isArray(product.images) && product.images.length > 0) {
+      product.images.forEach((img) => {
+        if (img && !raw.includes(img)) raw.push(img);
+      });
+    }
+    if (product.imageUrl && !raw.includes(product.imageUrl)) {
+      raw.unshift(product.imageUrl);
+    }
+    return raw.length > 0
+      ? raw.map((img) => resolveStoreImage(img, product.title, product.category))
+      : [imageSource];
+  }, [product.images, product.imageUrl, product.title, product.category, imageSource]);
 
   return (
     <>
@@ -65,9 +78,13 @@ export default function ProductCard({
         <View style={[styles.imageContainer, { height: scaleHeight(116) }]}>
           <TouchableOpacity
             activeOpacity={0.88}
-            onPress={() => setIsFullScreenOpen(true)}
+            onPress={() => (onProductPress ? onProductPress(product) : setIsFullScreenOpen(true))}
             style={StyleSheet.absoluteFill}
-            accessibilityLabel={`View full screen image of ${product.title}`}
+            accessibilityLabel={
+              onProductPress
+                ? `View details of ${product.title}`
+                : `View full screen image of ${product.title}`
+            }
           >
             <Image source={imageSource} style={styles.image} resizeMode="cover" />
             <View
@@ -155,19 +172,52 @@ export default function ProductCard({
 
         {/* Price & Add to Cart button / Stepper */}
         <View style={[styles.bottomRow, { marginTop: scaleHeight(8) }]}>
-          <Text style={[styles.price, { fontSize: scaleFont(14.5) }]}>
-            ₹{product.price}
-          </Text>
+          <View
+            style={{
+              flex: 1,
+              minWidth: 0,
+              flexDirection: 'row',
+              alignItems: 'baseline',
+              marginRight: scaleWidth(5),
+              overflow: 'hidden',
+            }}
+          >
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+              style={[styles.price, { fontSize: scaleFont(13), flexShrink: 1 }]}
+            >
+              ₹{product.price}
+            </Text>
+            {product.originalPrice && product.originalPrice > product.price ? (
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                style={{
+                  fontSize: scaleFont(9.5),
+                  color: '#9CA3AF',
+                  textDecorationLine: 'line-through',
+                  marginLeft: scaleWidth(3),
+                  flexShrink: 1,
+                }}
+              >
+                ₹{product.originalPrice}
+              </Text>
+            ) : null}
+          </View>
 
           {quantity > 0 ? (
             <View
               style={[
                 styles.qtyContainer,
                 {
-                  borderRadius: scaleWidth(10),
-                  height: scaleHeight(28),
-                  minWidth: scaleWidth(78),
-                  paddingHorizontal: scaleWidth(4),
+                  borderRadius: scaleWidth(8),
+                  height: scaleHeight(25),
+                  minWidth: scaleWidth(66),
+                  paddingHorizontal: scaleWidth(3),
+                  flexShrink: 0,
                 },
               ]}
             >
@@ -177,8 +227,8 @@ export default function ProductCard({
                 style={[
                   styles.qtyBtn,
                   {
-                    width: scaleWidth(24),
-                    height: scaleHeight(24),
+                    width: scaleWidth(21),
+                    height: scaleHeight(22),
                   },
                 ]}
                 hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
@@ -187,12 +237,12 @@ export default function ProductCard({
               >
                 <Ionicons
                   name={quantity === 1 ? 'trash-outline' : 'remove'}
-                  size={scaleFont(14)}
+                  size={scaleFont(12.5)}
                   color="#FFFFFF"
                 />
               </TouchableOpacity>
 
-              <Text style={[styles.qtyText, { fontSize: scaleFont(12) }]}>
+              <Text style={[styles.qtyText, { fontSize: scaleFont(11) }]}>
                 {quantity}
               </Text>
 
@@ -202,15 +252,15 @@ export default function ProductCard({
                 style={[
                   styles.qtyBtn,
                   {
-                    width: scaleWidth(24),
-                    height: scaleHeight(24),
+                    width: scaleWidth(21),
+                    height: scaleHeight(22),
                   },
                 ]}
                 hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                 accessibilityRole="button"
                 accessibilityLabel="Increase quantity"
               >
-                <Ionicons name="add" size={scaleFont(14)} color="#FFFFFF" />
+                <Ionicons name="add" size={scaleFont(12.5)} color="#FFFFFF" />
               </TouchableOpacity>
             </View>
           ) : (
@@ -220,9 +270,10 @@ export default function ProductCard({
               style={[
                 styles.addBtn,
                 {
-                  borderRadius: scaleWidth(10),
-                  paddingHorizontal: scaleWidth(10),
-                  height: scaleHeight(28),
+                  borderRadius: scaleWidth(8),
+                  paddingHorizontal: scaleWidth(7),
+                  height: scaleHeight(25),
+                  flexShrink: 0,
                 },
               ]}
               accessibilityRole="button"
@@ -230,14 +281,16 @@ export default function ProductCard({
             >
               <Ionicons
                 name="add"
-                size={scaleFont(13)}
+                size={scaleFont(11.5)}
                 color="#FFFFFF"
-                style={{ marginRight: scaleWidth(2) }}
+                style={{ marginRight: scaleWidth(1.5) }}
               />
               <Text
                 numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
                 ellipsizeMode="tail"
-                style={[styles.addBtnText, { fontSize: scaleFont(10.5), maxWidth: scaleWidth(70) }]}
+                style={[styles.addBtnText, { fontSize: scaleFont(9.5), maxWidth: scaleWidth(62) }]}
               >
                 {strings.addToCart}
               </Text>
@@ -247,74 +300,15 @@ export default function ProductCard({
       </View>
     </TouchableOpacity>
 
-    {/* Full-Screen Image Preview Modal */}
-    <Modal
+    {/* Full-Screen Zoomable Image Preview Modal */}
+    <FullScreenImageZoomModal
       visible={isFullScreenOpen}
-      transparent
-      animationType="fade"
-      onRequestClose={() => setIsFullScreenOpen(false)}
-      statusBarTranslucent
-    >
-      <View style={styles.fullScreenOverlay}>
-        {/* Header Bar with Safe Top Padding */}
-        <View
-          style={[
-            styles.fullScreenHeader,
-            {
-              paddingTop: Math.max(insets.top, scaleHeight(16)) + scaleHeight(6),
-              paddingHorizontal: scaleWidth(18),
-              paddingBottom: scaleHeight(12),
-            },
-          ]}
-        >
-          <View style={{ flex: 1, marginRight: scaleWidth(12) }}>
-            <Text numberOfLines={1} style={[styles.fullScreenTitle, { fontSize: scaleFont(16) }]}>
-              {product.title}
-            </Text>
-            {product.subtitle ? (
-              <Text numberOfLines={1} style={[styles.fullScreenSubtitle, { fontSize: scaleFont(11.5) }]}>
-                {product.subtitle}
-              </Text>
-            ) : null}
-          </View>
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => setIsFullScreenOpen(false)}
-            style={[
-              styles.fullScreenCloseBtn,
-              {
-                width: scaleWidth(36),
-                height: scaleWidth(36),
-                borderRadius: scaleWidth(18),
-              },
-            ]}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            accessibilityLabel="Close full screen image"
-          >
-            <Ionicons name="close" size={scaleFont(22)} color="#FFFFFF" />
-          </TouchableOpacity>
-        </View>
-
-        {/* Centered Image Preview */}
-        <TouchableWithoutFeedback onPress={() => setIsFullScreenOpen(false)}>
-          <View style={styles.fullScreenImageWrapper}>
-            <TouchableWithoutFeedback>
-              <Image
-                source={imageSource}
-                style={[
-                  styles.fullScreenImage,
-                  {
-                    width: width,
-                    height: Math.min(height * 0.68, scaleHeight(520)),
-                  },
-                ]}
-                resizeMode="contain"
-              />
-            </TouchableWithoutFeedback>
-          </View>
-        </TouchableWithoutFeedback>
-
-        {/* Bottom Bar with Price & Add to Cart action */}
+      images={zoomImages}
+      initialIndex={0}
+      title={product.title}
+      subtitle={product.subtitle}
+      onClose={() => setIsFullScreenOpen(false)}
+      footer={
         <View
           style={[
             styles.fullScreenFooter,
@@ -385,8 +379,8 @@ export default function ProductCard({
             </TouchableOpacity>
           )}
         </View>
-      </View>
-    </Modal>
+      }
+    />
   </>
   );
 }

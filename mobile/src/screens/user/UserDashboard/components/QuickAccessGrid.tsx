@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
+import { getTranslation } from '../../../../i18n/translations';
+import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 
 export interface ServiceItem {
   id: string;
@@ -16,70 +18,79 @@ export interface ServiceItem {
   badgeIcon?: keyof typeof Ionicons.glyphMap;
 }
 
-const SERVICES: ServiceItem[] = [
-  {
-    id: 'ai-astrologer',
-    title: 'AI Astrologer',
-    subtitle: 'Free 2 Mins',
-    subtitleColor: '#D32F2F',
-    image: require('../../../../../assets/dashboard/ai_astrologer.jpg'),
-    badgeType: 'text',
-    badgeText: 'FREE',
-  },
-  {
-    id: 'chat-call',
-    title: 'Chat & Call',
-    subtitle: 'Astrologer',
-    image: require('../../../../../assets/dashboard/chat_call.jpg'),
-  },
-  {
-    id: 'online-puja',
-    title: 'Online Puja',
-    subtitle: 'Book Now',
-    image: require('../../../../../assets/dashboard/online_puja.jpg'),
-  },
-  {
-    id: 'puja-samagri',
-    title: 'Puja Samagri',
-    subtitle: 'Store',
-    image: require('../../../../../assets/dashboard/puja_samagri.jpg'),
-  },
-  {
-    id: 'spiritual-products',
-    title: 'Spiritual Products',
-    subtitle: 'Shop Now',
-    image: require('../../../../../assets/dashboard/spiritual_products.jpg'),
-  },
-  {
-    id: 'palm-reading',
-    title: 'Palm Reading',
-    subtitle: 'Scan Your Palm',
-    image: require('../../../../../assets/dashboard/palm_reading.jpg'),
-  },
-  {
-    id: 'rashifal',
-    title: 'Rashifal',
-    subtitle: 'Daily Guidance',
-    image: require('../../../../../assets/dashboard/rashifal.jpg'),
-  },
-  {
-    id: 'kundli',
-    title: 'Kundli',
-    subtitle: 'Birth Chart',
-    image: require('../../../../../assets/dashboard/kundli.jpg'),
-  },
-];
-
 interface QuickAccessGridProps {
   onSelectService?: (service: ServiceItem) => void;
+  currentLanguage?: string;
 }
 
-export default function QuickAccessGrid({ onSelectService }: QuickAccessGridProps): React.JSX.Element {
-  const { scaleFont, scaleWidth, gridItemWidth, avatarSize } = useResponsive();
+export default function QuickAccessGrid({
+  onSelectService,
+  currentLanguage = 'English',
+}: QuickAccessGridProps): React.JSX.Element {
+  const { scaleFont, scaleWidth, scaleHeight, gridItemWidth, avatarSize } = useResponsive();
+  const strings = useMemo(() => getTranslation(currentLanguage), [currentLanguage]);
+  const revStrings = useMemo(() => getRevisionTranslation(currentLanguage), [currentLanguage]);
+
+  const services: ServiceItem[] = useMemo(
+    () => [
+      {
+        id: 'ai-astrologer',
+        title: 'AI Astrologer',
+        subtitle: 'Free 2 Mins',
+        subtitleColor: '#D32F2F',
+        image: require('../../../../../assets/dashboard/ai_astrologer.jpg'),
+        badgeType: 'text',
+        badgeText: 'FREE',
+      },
+      {
+        id: 'chat-call',
+        title: 'Chat & Call',
+        subtitle: 'Astrologer',
+        image: require('../../../../../assets/dashboard/chat_call.jpg'),
+      },
+      {
+        id: 'online-puja',
+        title: 'Online Puja',
+        subtitle: 'Book Now',
+        image: require('../../../../../assets/dashboard/online_puja.jpg'),
+      },
+      {
+        id: 'chadhava',
+        title: revStrings.quickChadhavaTitle,
+        subtitle: revStrings.quickChadhavaSubtitle,
+        image: require('../../../../../assets/dashboard/chadhava.jpg'),
+      },
+      {
+        id: 'sacred-store',
+        title: revStrings.unifiedStoreTitle,
+        subtitle: strings.shopNow || 'Shop Now',
+        image: require('../../../../../assets/dashboard/spiritual_products.jpg'),
+      },
+      {
+        id: 'palm-reading',
+        title: 'Palm Reading',
+        subtitle: 'Scan Your Palm',
+        image: require('../../../../../assets/dashboard/palm_reading.jpg'),
+      },
+      {
+        id: 'rashifal',
+        title: 'Rashifal',
+        subtitle: 'Daily Guidance',
+        image: require('../../../../../assets/dashboard/rashifal.jpg'),
+      },
+      {
+        id: 'kundli',
+        title: 'Kundli',
+        subtitle: 'Birth Chart',
+        image: require('../../../../../assets/dashboard/kundli.jpg'),
+      },
+    ],
+    [revStrings.quickChadhavaSubtitle, revStrings.quickChadhavaTitle, revStrings.unifiedStoreTitle, strings.shopNow]
+  );
 
   return (
-    <View style={[styles.gridContainer, { rowGap: 16 }]}>
-      {SERVICES.map((item) => (
+    <View style={[styles.gridContainer, { rowGap: scaleHeight(16) }]}>
+      {services.map((item) => (
         <TouchableOpacity
           key={item.id}
           activeOpacity={0.8}
@@ -133,11 +144,13 @@ export default function QuickAccessGrid({ onSelectService }: QuickAccessGridProp
 
           <Text
             numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.78}
             style={[
               styles.itemTitle,
               {
                 fontSize: scaleFont(11.5),
-                marginTop: 6,
+                marginTop: scaleHeight(6),
               },
             ]}
           >
@@ -146,12 +159,14 @@ export default function QuickAccessGrid({ onSelectService }: QuickAccessGridProp
 
           <Text
             numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.78}
             style={[
               styles.itemSubtitle,
               {
                 fontSize: scaleFont(9.5),
                 color: item.subtitleColor || '#78787E',
-                marginTop: 2,
+                marginTop: scaleHeight(2),
               },
             ]}
           >

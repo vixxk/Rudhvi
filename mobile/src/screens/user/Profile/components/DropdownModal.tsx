@@ -1,18 +1,18 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
-  Modal,
   View,
   Text,
   TextInput,
   TouchableOpacity,
   FlatList,
   StyleSheet,
-  Pressable,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
+import KeyboardAwareModal from '../../common/KeyboardAwareModalContainer';
 
 export interface DropdownOption {
   label: string;
@@ -36,6 +36,7 @@ export default function DropdownModal({
   onSelect,
   onClose,
 }: DropdownModalProps): React.JSX.Element {
+  const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth, scaleHeight, height } = useResponsive();
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -57,25 +58,23 @@ export default function DropdownModal({
   }, [options, searchQuery]);
 
   return (
-    <Modal
+    <KeyboardAwareModal
       visible={visible}
-      transparent
+      variant="sheet"
       animationType="slide"
+      backdropColor="rgba(15, 23, 42, 0.55)"
       onRequestClose={onClose}
     >
-      <View style={styles.modalOverlay}>
-        {/* Backdrop - pressing closes modal */}
-        <Pressable style={styles.backdrop} onPress={onClose} />
-
-        {/* Modal Sheet Container - isolated from backdrop touches so scrolling works smoothly */}
+      {({ isKeyboardVisible, maxCardHeight }) => (
         <View
           style={[
             styles.sheetContainer,
             {
-              height: height * 0.72,
-              maxHeight: '85%',
+              height: isKeyboardVisible ? maxCardHeight : Math.min(height * 0.72, maxCardHeight),
+              maxHeight: maxCardHeight,
               borderTopLeftRadius: scaleWidth(22),
               borderTopRightRadius: scaleWidth(22),
+              paddingBottom: isKeyboardVisible ? scaleHeight(8) : Math.max(insets.bottom, scaleHeight(12)),
             },
           ]}
         >
@@ -200,8 +199,8 @@ export default function DropdownModal({
             }}
           />
         </View>
-      </View>
-    </Modal>
+      )}
+    </KeyboardAwareModal>
   );
 }
 

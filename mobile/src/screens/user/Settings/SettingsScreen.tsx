@@ -10,8 +10,6 @@ import {
   Share,
   Modal,
   TextInput,
-  KeyboardAvoidingView,
-  Platform,
   Keyboard,
   ActivityIndicator,
 } from 'react-native';
@@ -20,13 +18,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import SunLogo from '../UserDashboard/components/SunLogo';
 import VedicPopupModal from '../../common/VedicPopupModal';
+import KeyboardAwareModal from '../common/KeyboardAwareModalContainer';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { useResponsive } from '../../../theme/useResponsive';
 import { getTranslation, TranslationDictionary } from '../../../i18n/translations';
+import { getRevisionTranslation } from '../../../i18n/revisionTranslations';
 import { useAuth } from '../../../context/AuthContext';
 import { SavedAddress } from '../Shop/components/CartView';
-import { submitFeedbackApi } from '../../../api/apiClient';
+import { submitFeedbackApi, fetchWalletBalance } from '../../../api/apiClient';
+import { TransactionListSkeleton } from '../common/Skeleton';
 
 export interface SettingsScreenProps {
   onBackPress?: () => void;
@@ -44,33 +45,6 @@ interface TransactionItem {
   type: 'credits' | 'puja' | 'store';
 }
 
-const TRANSACTIONS: TransactionItem[] = [
-  {
-    id: 'tx-101',
-    title: 'Maha Mrityunjaya Jaap & Havan Dakshina',
-    amount: '₹ 2,100',
-    date: '31 Oct 2026, 11:20 AM',
-    status: 'success',
-    type: 'puja',
-  },
-  {
-    id: 'tx-102',
-    title: '5 Mukhi Nepal Rudraksha Mala Order',
-    amount: '₹ 798',
-    date: '28 Oct 2026, 02:40 PM',
-    status: 'success',
-    type: 'store',
-  },
-  {
-    id: 'tx-103',
-    title: 'Kashi Vishwanath Rudrabhishek Booking',
-    amount: '₹ 1,500',
-    date: '15 Oct 2026, 08:10 AM',
-    status: 'success',
-    type: 'puja',
-  },
-];
-
 export default function SettingsScreen({
   onBackPress,
   currentLanguage = 'English',
@@ -81,6 +55,7 @@ export default function SettingsScreen({
   const { scaleFont, scaleWidth, scaleHeight, height } = useResponsive();
   const { user } = useAuth();
   const strings: TranslationDictionary = getTranslation(currentLanguage);
+  const revStrings = getRevisionTranslation(currentLanguage);
 
   // Active modal
   const [activeModal, setActiveModal] = useState<
@@ -94,31 +69,34 @@ export default function SettingsScreen({
     | 'transactions'
   >('none');
 
-  // Track keyboard height to prevent covering popup content on Android & iOS
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-
-  useEffect(() => {
-    const showSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      (e) => {
-        setKeyboardHeight(e.endCoordinates.height);
-      }
-    );
-    const hideSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
-      () => {
-        setKeyboardHeight(0);
-      }
-    );
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
-
   // Saved Addresses state (shared with Shop / CartView via AsyncStorage)
   const addressesStorageKey = `@rudhvi_saved_addresses_${user?.userId || 'default_user'}`;
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const [transactionsList, setTransactionsList] = useState<TransactionItem[]>([]);
+  const [isLoadingTransactions, setIsLoadingTransactions] = useState(true);
+
+  useEffect(() => {
+    const uid = user?.userId || 'default_user';
+    setIsLoadingTransactions(true);
+    fetchWalletBalance(uid)
+      .then((res) => {
+        const list = res?.data?.transactions;
+        if (Array.isArray(list)) {
+          setTransactionsList(
+            list.map((t: any, idx: number) => ({
+              id: String(t._id || t.id || `tx-${idx}`),
+              title: t.description || t.title || 'Wallet Transaction',
+              amount: `₹ ${Math.abs(Number(t.amount || 0)).toLocaleString('en-IN')}`,
+              date: t.createdAt ? new Date(t.createdAt).toLocaleString('en-IN') : '',
+              status: 'success' as const,
+              type: t.type === 'credit' ? ('credits' as const) : ('puja' as const),
+            }))
+          );
+        }
+      })
+      .catch(() => {})
+      .finally(() => setIsLoadingTransactions(false));
+  }, [user?.userId]);
   const [addressSearch, setAddressSearch] = useState('');
   const [isEditingAddress, setIsEditingAddress] = useState(false);
   const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
@@ -857,22 +835,24 @@ export default function SettingsScreen({
           ========================================================================= */}
 
       {/* 1. FEEDBACK & SUGGESTIONS MODAL */}
-      <Modal
+      <KeyboardAwareModal
         visible={activeModal === 'feedback'}
-        transparent
+        variant="sheet"
         animationType="slide"
-        statusBarTranslucent={true}
+        backdropColor="rgba(0, 0, 0, 0.45)"
         onRequestClose={() => setActiveModal('none')}
       >
-        <View style={styles.modalBackdrop}>
+        {({ isKeyboardVisible, maxCardHeight }) => (
           <View
             style={[
               styles.modalSheet,
               {
                 paddingTop: scaleHeight(16),
-                paddingBottom: Math.max(insets.bottom, scaleHeight(16)),
+                paddingBottom: isKeyboardVisible
+                  ? scaleHeight(10)
+                  : Math.max(insets.bottom, scaleHeight(16)),
                 paddingHorizontal: scaleWidth(16),
-                maxHeight: '92%',
+                maxHeight: maxCardHeight,
               },
             ]}
           >
@@ -887,7 +867,10 @@ export default function SettingsScreen({
               </View>
               <TouchableOpacity
                 activeOpacity={0.7}
-                onPress={() => setActiveModal('none')}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setActiveModal('none');
+                }}
                 style={styles.modalCloseBtn}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
@@ -895,7 +878,11 @@ export default function SettingsScreen({
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} style={{ marginTop: scaleHeight(12) }}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              style={{ marginTop: scaleHeight(12) }}
+            >
                 {/* Type Selection: Suggestion vs Feedback */}
                 <Text style={[styles.inputLabel, { fontSize: scaleFont(12), marginBottom: scaleHeight(6) }]}>
                   What would you like to share?
@@ -1094,9 +1081,9 @@ export default function SettingsScreen({
                   </Text>
                 </TouchableOpacity>
               </ScrollView>
-          </View>
-        </View>
-      </Modal>
+            </View>
+        )}
+      </KeyboardAwareModal>
 
       {/* 2. CONTACT US MODAL */}
       <Modal
@@ -1252,7 +1239,17 @@ export default function SettingsScreen({
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false} style={{ marginTop: scaleHeight(14) }}>
-              {TRANSACTIONS.map((tx) => (
+              {isLoadingTransactions && transactionsList.length === 0 ? (
+                <TransactionListSkeleton />
+              ) : transactionsList.length === 0 ? (
+                <View style={{ paddingVertical: scaleHeight(32), alignItems: 'center' }}>
+                  <Ionicons name="receipt-outline" size={scaleFont(32)} color="#B8A99A" />
+                  <Text style={{ fontSize: scaleFont(13), color: '#8E8E93', marginTop: scaleHeight(8) }}>
+                    {revStrings.noTransactionsYet}
+                  </Text>
+                </View>
+              ) : (
+                transactionsList.map((tx) => (
                 <View
                   key={tx.id}
                   style={[
@@ -1301,7 +1298,8 @@ export default function SettingsScreen({
                     </View>
                   </View>
                 </View>
-              ))}
+                ))
+              )}
             </ScrollView>
           </View>
         </View>
@@ -1419,43 +1417,26 @@ export default function SettingsScreen({
       {/* ==========================================
           MODAL: SAVED ADDRESSES (SEARCH, EDIT, ADD)
           ========================================== */}
-      <Modal
+      <KeyboardAwareModal
         visible={activeModal === 'addresses'}
-        transparent={true}
+        variant="sheet"
         animationType="slide"
-        statusBarTranslucent={true}
+        backdropColor="rgba(0, 0, 0, 0.45)"
         onRequestClose={() => setActiveModal('none')}
       >
-        <View
-          style={[
-            styles.addrModalOverlay,
-            { paddingBottom: Platform.OS === 'android' ? keyboardHeight : 0 },
-          ]}
-        >
-          <TouchableOpacity
-            style={StyleSheet.absoluteFill}
-            activeOpacity={1}
-            onPress={() => {
-              Keyboard.dismiss();
-              setActiveModal('none');
-            }}
-          />
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            style={{ width: '100%', justifyContent: 'flex-end' }}
-          >
+        {({ isKeyboardVisible, maxCardHeight }) => (
             <View
               style={[
                 styles.addrModalSheet,
                 {
                   paddingHorizontal: scaleWidth(18),
                   paddingTop: scaleHeight(18),
-                  paddingBottom: Math.max(insets.bottom, scaleHeight(16)),
+                  paddingBottom: isKeyboardVisible
+                    ? scaleHeight(10)
+                    : Math.max(insets.bottom, scaleHeight(16)),
                   borderTopLeftRadius: scaleWidth(22),
                   borderTopRightRadius: scaleWidth(22),
-                  maxHeight: keyboardHeight > 0
-                    ? Math.max(height - keyboardHeight - insets.top - scaleHeight(16), 260)
-                    : Math.round(height * 0.90),
+                  maxHeight: maxCardHeight,
                 },
               ]}
             >
@@ -1687,9 +1668,8 @@ export default function SettingsScreen({
               </>
             )}
             </View>
-          </KeyboardAvoidingView>
-        </View>
-      </Modal>
+        )}
+      </KeyboardAwareModal>
 
       <VedicPopupModal
         visible={feedbackSubmittedSuccess}

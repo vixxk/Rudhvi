@@ -1,5 +1,41 @@
-export const API_BASE_URL: string =
+import { NativeModules } from 'react-native';
+
+const CONFIGURED_API_URL =
   process.env.EXPO_PUBLIC_API_URL || 'https://43.204.219.64.sslip.io/api/v1';
+
+function resolveApiBaseUrl(): string {
+  // When running local Expo dev mode, route to the local backend sharing the Metro host
+  if (typeof __DEV__ !== 'undefined' && __DEV__) {
+    if (
+      process.env.EXPO_PUBLIC_API_URL &&
+      process.env.EXPO_PUBLIC_API_URL.startsWith('http://')
+    ) {
+      return process.env.EXPO_PUBLIC_API_URL;
+    }
+
+    const scriptURL: string | undefined =
+      NativeModules?.SourceCode?.getConstants?.()?.scriptURL;
+    if (scriptURL) {
+      const match = scriptURL.match(/^https?:\/\/([^/:]+)(?::\d+)?/i);
+      const host = match?.[1];
+      if (
+        host &&
+        (host === 'localhost' ||
+          host === '127.0.0.1' ||
+          host === '10.0.2.2' ||
+          /^192\.168\.\d+\.\d+$/.test(host) ||
+          /^10\.\d+\.\d+\.\d+$/.test(host) ||
+          /^172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+$/.test(host))
+      ) {
+        return `http://${host}:5000/api/v1`;
+      }
+    }
+  }
+
+  return CONFIGURED_API_URL;
+}
+
+export const API_BASE_URL: string = resolveApiBaseUrl();
 
 export const AGORA_APP_ID: string =
   process.env.EXPO_PUBLIC_AGORA_APP_ID || '8834c7bd129d4aba90bc322fdba03b4b';

@@ -15,13 +15,14 @@ import { useResponsive } from '../../../../theme/useResponsive';
 import { Devotee, PujaPackage } from '../../../../types/pujaBooking';
 import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
 import { PujaBookingStepper } from './PujaBookingStepper';
+import { RitualImage } from './PujaDetailsView';
 import { SavedAddress } from '../../Shop/components/CartView';
 
 interface DevoteeDetailsViewProps {
   strings: PujaTranslationDictionary;
   pujaTitle?: string;
   pujaImage?: any;
-  selectedPackage: PujaPackage;
+  selectedPackage: PujaPackage | null;
   devotees: Devotee[];
   onChangeDevotees: (devotees: Devotee[]) => void;
   contactPhone: string;
@@ -37,8 +38,8 @@ interface DevoteeDetailsViewProps {
 
 export const DevoteeDetailsView: React.FC<DevoteeDetailsViewProps> = ({
   strings,
-  pujaTitle = 'Tarapith Maa Tara Puja',
-  pujaImage = require('../../../../../assets/puja/maa_tara.jpg'),
+  pujaTitle = '',
+  pujaImage,
   selectedPackage,
   devotees,
   onChangeDevotees,
@@ -101,7 +102,7 @@ export const DevoteeDetailsView: React.FC<DevoteeDetailsViewProps> = ({
 
         {/* Selected Package Summary Card */}
         <View style={[styles.summaryCard, { borderRadius: scaleWidth(12), marginBottom: scaleHeight(14) }]}>
-          <Image
+          <RitualImage
             source={pujaImage}
             style={[styles.summaryImage, { width: scaleWidth(74), height: scaleHeight(54), borderRadius: scaleWidth(8) }]}
             resizeMode="cover"
@@ -115,7 +116,7 @@ export const DevoteeDetailsView: React.FC<DevoteeDetailsViewProps> = ({
             </Text>
             <View style={styles.summaryPackageRow}>
               <Text style={[styles.summaryPackageName, { fontSize: scaleFont(12) }]}>
-                {selectedPackage.name} • {selectedPackage.devoteeLabel}
+                {selectedPackage ? `${selectedPackage.name} • ${selectedPackage.devoteeLabel}` : '—'}
               </Text>
               <TouchableOpacity onPress={onBackToPackages} activeOpacity={0.7}>
                 <Text style={[styles.changeButtonText, { fontSize: scaleFont(12), marginLeft: scaleWidth(8) }]}>
@@ -125,7 +126,7 @@ export const DevoteeDetailsView: React.FC<DevoteeDetailsViewProps> = ({
             </View>
           </View>
           <Text style={[styles.summaryPrice, { fontSize: scaleFont(18) }]}>
-            ₹{selectedPackage.price.toLocaleString('en-IN')}
+            ₹{(selectedPackage?.price || 0).toLocaleString('en-IN')}
           </Text>
         </View>
 

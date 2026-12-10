@@ -99,8 +99,16 @@ export const AstrologerNotificationsScreen: React.FC<AstrologerNotificationsScre
             isRead: Boolean(n.isRead),
             createdAt: n.createdAt || new Date().toISOString(),
             actionRoute:
-              n.actionRoute === 'chat' || n.actionRoute === 'sessions' || n.actionRoute === 'earnings' || n.actionRoute === 'profile'
-                ? n.actionRoute
+              n.actionRoute === 'chat' ||
+              n.actionRoute === 'consultation_chat' ||
+              n.actionRoute === 'sessions' ||
+              n.actionRoute === 'earnings' ||
+              n.actionRoute === 'profile'
+                ? n.actionRoute === 'consultation_chat'
+                  ? 'chat'
+                  : n.actionRoute
+                : n.type === 'payout'
+                ? 'earnings'
                 : 'sessions',
             actionParams: n.actionParams || {},
           }));
@@ -504,7 +512,11 @@ export const AstrologerNotificationsScreen: React.FC<AstrologerNotificationsScre
                 {/* Direct Action Link */}
                 {notif.actionRoute ? (
                   <View style={[styles.actionRow, { marginTop: scaleHeight(10) }]}>
-                    <View style={styles.actionPill}>
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={() => handleNotificationPress(notif)}
+                      style={styles.actionPill}
+                    >
                       <Text style={[styles.actionPillText, { fontSize: scaleFont(11.5) }]}>
                         {notif.actionRoute === 'chat'
                           ? 'Open Consultation Room →'
@@ -518,7 +530,7 @@ export const AstrologerNotificationsScreen: React.FC<AstrologerNotificationsScre
                           ? 'View Council Updates →'
                           : 'Open Dashboard →'}
                       </Text>
-                    </View>
+                    </TouchableOpacity>
                   </View>
                 ) : null}
               </TouchableOpacity>

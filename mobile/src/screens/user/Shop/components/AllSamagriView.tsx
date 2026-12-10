@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,23 +7,30 @@ import {
   StyleSheet,
   StatusBar,
   TextInput,
+  RefreshControl,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import NotificationBell from '../../UserDashboard/components/NotificationBell';
 import ProductCard from './ProductCard';
 import FloatingCartBar from './FloatingCartBar';
-import SortModal from '../../VerifiedAstrologers/components/SortModal';
 import VoiceSearchModal from '../../UserDashboard/components/VoiceSearchModal';
+import { ProductGridCardSkeleton } from '../../common/Skeleton';
+import { fetchProducts } from '../../../../api/apiClient';
+import { resolveStoreImage } from '../../../../utils/productImageUtils';
 import { Product, CartItem } from '../../../../types/product';
 import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { TranslationDictionary } from '../../../../i18n/translations';
+import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 
 export interface AllSamagriViewProps {
   initialCategory?: string;
   initialTitle?: string;
+  products?: Product[];
+  isLoading?: boolean;
+  onRefresh?: () => Promise<void> | void;
   cartCount: number;
   cartItems?: CartItem[];
   onBackPress: () => void;
@@ -31,379 +38,40 @@ export interface AllSamagriViewProps {
   onAddToCart: (product: Product) => void;
   onIncrement?: (product: Product) => void;
   onDecrement?: (product: Product) => void;
+  onProductPress?: (product: Product) => void;
   favouriteIds?: string[];
   onToggleWishlist?: (product: Product) => void;
   strings: TranslationDictionary;
-  storeMode?: 'puja_samagri' | 'spiritual_store';
+  storeMode?: 'all' | 'puja_samagri' | 'spiritual_store';
   currentLanguage?: string;
 }
 
-// Complete authentic Spiritual Store Catalog
-export const SPIRITUAL_CATALOG: Product[] = [
-  {
-    id: 'sp-1',
-    title: '5 Mukhi Nepal Rudraksha Mala',
-    subtitle: '108 authentic blessed sacred beads from Nepal for Shiva grace',
-    category: 'rudraksha',
-    price: 599,
-    originalPrice: 799,
-    discountPercentage: 25,
-    inStock: true,
-    badge: 'Energized',
-    rating: 4.9,
-    reviewCount: 640,
-    imageUrl: require('../../../../../assets/shop/rudraksha_mala.jpg'),
-    isBestSeller: true,
-    isRitualEssential: true,
-  },
-  {
-    id: 'sp-2',
-    title: '7 Chakra Healing Bracelet',
-    subtitle: 'Natural energizing gemstone beads with OM charm for aura balance',
-    category: 'bracelets',
-    price: 699,
-    originalPrice: 899,
-    discountPercentage: 22,
-    inStock: true,
-    badge: 'Popular',
-    rating: 4.8,
-    reviewCount: 390,
-    imageUrl: require('../../../../../assets/shop/chakra_bracelet.jpg'),
-    isBestSeller: true,
-    isRitualEssential: false,
-  },
-  {
-    id: 'sp-3',
-    title: 'Natural Amethyst Crystal Cluster',
-    subtitle: 'High vibration quartz for meditation altar & peace',
-    category: 'crystals',
-    price: 899,
-    originalPrice: 1199,
-    discountPercentage: 25,
-    inStock: true,
-    badge: 'Certified',
-    rating: 4.9,
-    reviewCount: 180,
-    imageUrl: require('../../../../../assets/shop/crystals.jpg'),
-    isBestSeller: false,
-    isRitualEssential: false,
-  },
-  {
-    id: 'sp-4',
-    title: 'Vedic Navratna Gemstone Pack',
-    subtitle: '9 certified astrological gemstones for planetary peace',
-    category: 'gemstones',
-    price: 1299,
-    originalPrice: 1699,
-    discountPercentage: 23,
-    inStock: true,
-    badge: 'Vedic',
-    rating: 4.9,
-    reviewCount: 145,
-    imageUrl: require('../../../../../assets/shop/gemstones.jpg'),
-    isBestSeller: true,
-    isRitualEssential: false,
-  },
-  {
-    id: 'sp-5',
-    title: 'Black Tourmaline Protection Bracelet',
-    subtitle: 'Protection against evil eye, negative energy & harm',
-    category: 'bracelets',
-    price: 549,
-    originalPrice: 749,
-    discountPercentage: 27,
-    inStock: true,
-    badge: 'Shield',
-    rating: 4.8,
-    reviewCount: 210,
-    imageUrl: require('../../../../../assets/shop/chakra_bracelet.jpg'),
-    isBestSeller: false,
-    isRitualEssential: false,
-  },
-  {
-    id: 'sp-6',
-    title: 'Sphatik Pure Quartz Mala',
-    subtitle: '108 cooling crystal beads for mantra jaap & clarity',
-    category: 'crystals',
-    price: 799,
-    originalPrice: 1099,
-    discountPercentage: 27,
-    inStock: true,
-    badge: 'Pure',
-    rating: 4.8,
-    reviewCount: 180,
-    imageUrl: require('../../../../../assets/shop/crystals.jpg'),
-    isBestSeller: false,
-    isRitualEssential: false,
-  },
-  {
-    id: 'sp-7',
-    title: 'Original Vrindavan Tulsi Mala',
-    subtitle: 'Handcrafted holy basil beads for Krishna & Vishnu japa',
-    category: 'rudraksha',
-    price: 299,
-    originalPrice: 399,
-    discountPercentage: 25,
-    inStock: true,
-    badge: 'Sacred',
-    rating: 4.9,
-    reviewCount: 320,
-    imageUrl: require('../../../../../assets/shop/rudraksha_mala.jpg'),
-    isBestSeller: true,
-    isRitualEssential: true,
-  },
-  {
-    id: 'sp-8',
-    title: 'Kamal Gatta Lotus Seed Mala',
-    subtitle: '108 natural sacred lotus seeds for Lakshmi wealth prayer',
-    category: 'rudraksha',
-    price: 399,
-    originalPrice: 499,
-    discountPercentage: 20,
-    inStock: true,
-    badge: 'Lakshmi Grace',
-    rating: 4.8,
-    reviewCount: 215,
-    imageUrl: require('../../../../../assets/shop/rudraksha_mala.jpg'),
-    isBestSeller: false,
-    isRitualEssential: true,
-  },
-];
+const CATEGORY_LABEL_KEYS: Record<string, keyof TranslationDictionary> = {
+  puja_kits: 'catPujaKits',
+  samagri: 'catSamagri',
+  gangajal: 'catGangajal',
+  havan: 'catHavan',
+  diyas: 'catDiyas',
+  rudraksha: 'catRudraksha',
+  bracelets: 'catBracelets',
+  crystals: 'catCrystals',
+  gemstones: 'catGemstones',
+};
 
-// Complete authentic Hindu Puja Samagri Catalog
-export const SAMAGRI_CATALOG: Product[] = [
-  // 1. Puja Kits & Thalis
-  {
-    id: 'sam-1',
-    title: 'Brass Puja Thali Set',
-    subtitle: 'Complete 7-piece brass worship set with bell & diya',
-    category: 'puja_kits',
-    price: 799,
-    originalPrice: 999,
-    discountPercentage: 20,
-    inStock: true,
-    badge: 'Popular',
-    rating: 4.9,
-    reviewCount: 420,
-    imageUrl: require('../../../../../assets/shop/brass_thali.jpg'),
-    isBestSeller: true,
-    isRitualEssential: true,
-  },
-  {
-    id: 'sam-2',
-    title: 'Carved Brass Diya Pair',
-    subtitle: 'Handcrafted traditional oil lamps (Set of 2)',
-    category: 'puja_kits',
-    price: 449,
-    originalPrice: 499,
-    discountPercentage: 10,
-    inStock: true,
-    badge: '10% OFF',
-    rating: 4.8,
-    reviewCount: 210,
-    imageUrl: require('../../../../../assets/shop/brass_diya.jpg'),
-    isBestSeller: true,
-    isRitualEssential: true,
-  },
-  {
-    id: 'sam-3',
-    title: 'Copper Panchpatra & Achmani',
-    subtitle: 'Pure copper Vedic ritual holy water vessel',
-    category: 'puja_kits',
-    price: 349,
-    originalPrice: 449,
-    discountPercentage: 22,
-    inStock: true,
-    badge: '',
-    rating: 4.7,
-    reviewCount: 135,
-    imageUrl: require('../../../../../assets/shop/brass_thali.jpg'),
-    isBestSeller: false,
-    isRitualEssential: true,
-  },
-  {
-    id: 'sam-4',
-    title: 'Pure Kumkum & Haldi Samagri',
-    subtitle: 'Organic Vedic Roli & turmeric powder set',
-    category: 'samagri',
-    price: 199,
-    originalPrice: 249,
-    discountPercentage: 20,
-    inStock: true,
-    badge: 'Pure',
-    rating: 4.9,
-    reviewCount: 380,
-    imageUrl: require('../../../../../assets/shop/samagri.jpg'),
-    isBestSeller: true,
-    isRitualEssential: true,
-  },
-  {
-    id: 'sam-5',
-    title: 'Certified Haridwar Gangajal',
-    subtitle: 'Holy Ganga water in sealed brass-capped bottle',
-    category: 'samagri',
-    price: 149,
-    originalPrice: 199,
-    discountPercentage: 25,
-    inStock: true,
-    badge: 'Sacred',
-    rating: 5.0,
-    reviewCount: 560,
-    imageUrl: require('../../../../../assets/shop/gangajal.jpg'),
-    isBestSeller: true,
-    isRitualEssential: true,
-  },
-  {
-    id: 'sam-6',
-    title: 'Sampoorna Havan Samagri',
-    subtitle: '31 pure Ayurvedic herbs with gola & samidha wood',
-    category: 'samagri',
-    price: 299,
-    originalPrice: 399,
-    discountPercentage: 25,
-    inStock: true,
-    badge: 'Havan Kit',
-    rating: 4.9,
-    reviewCount: 310,
-    imageUrl: require('../../../../../assets/shop/havan_samagri.jpg'),
-    isBestSeller: true,
-    isRitualEssential: true,
-  },
-  {
-    id: 'sam-7',
-    title: 'Pure Bhimseni Kapur Tablets',
-    subtitle: 'Residue-free 100% pure edible camphor for Aarti',
-    category: 'samagri',
-    price: 199,
-    originalPrice: 249,
-    discountPercentage: 20,
-    inStock: true,
-    badge: 'Bestseller',
-    rating: 4.9,
-    reviewCount: 310,
-    imageUrl: require('../../../../../assets/shop/brass_diya.jpg'),
-    isBestSeller: true,
-    isRitualEssential: true,
-  },
-  // 3. Sacred Camphor & Dhoop
-  {
-    id: 'sam-8',
-    title: 'Pure Bhimseni Camphor',
-    subtitle: '100% organic divine aroma camphor for daily aarti',
-    category: 'samagri',
-    price: 199,
-    originalPrice: 249,
-    discountPercentage: 20,
-    inStock: true,
-    badge: 'Aarti',
-    rating: 4.9,
-    reviewCount: 310,
-    imageUrl: require('../../../../../assets/shop/samagri.jpg'),
-    isBestSeller: true,
-    isRitualEssential: true,
-  },
-  {
-    id: 'sam-9',
-    title: 'Pure Mysore Chandan Paste & Tika',
-    subtitle: 'Vedic sandalwood paste with kesar for deity tilak',
-    category: 'samagri',
-    price: 179,
-    originalPrice: 229,
-    discountPercentage: 22,
-    inStock: true,
-    badge: '',
-    rating: 4.8,
-    reviewCount: 190,
-    imageUrl: require('../../../../../assets/shop/samagri.jpg'),
-    isBestSeller: false,
-    isRitualEssential: true,
-  },
-  {
-    id: 'sam-10',
-    title: 'Shuddha Desi Ghee Diya Wicks',
-    subtitle: 'Ready-to-light cow ghee batti (Pack of 50)',
-    category: 'diyas',
-    price: 129,
-    originalPrice: 169,
-    discountPercentage: 24,
-    inStock: true,
-    badge: 'Bestseller',
-    rating: 4.9,
-    reviewCount: 410,
-    imageUrl: require('../../../../../assets/shop/brass_diya.jpg'),
-    isBestSeller: true,
-    isRitualEssential: true,
-  },
-  {
-    id: 'sam-11',
-    title: 'Sacred Raksha Sutra Mouli & Kalawa',
-    subtitle: 'Consecrated pure cotton puja thread roll (Set of 3)',
-    category: 'samagri',
-    price: 99,
-    originalPrice: 149,
-    discountPercentage: 34,
-    inStock: true,
-    badge: 'Pure',
-    rating: 4.9,
-    reviewCount: 360,
-    imageUrl: require('../../../../../assets/shop/samagri.jpg'),
-    isBestSeller: true,
-    isRitualEssential: true,
-  },
-  {
-    id: 'sam-12',
-    title: 'Sacred Mango Wood Samidha Sticks',
-    subtitle: 'Natural dried mango wood twigs for Havan & Yajna',
-    category: 'havan',
-    price: 149,
-    originalPrice: 199,
-    discountPercentage: 25,
-    inStock: true,
-    badge: '',
-    rating: 4.7,
-    reviewCount: 120,
-    imageUrl: require('../../../../../assets/shop/havan_samagri.jpg'),
-    isBestSeller: false,
-    isRitualEssential: true,
-  },
-  {
-    id: 'sam-13',
-    title: 'Certified Haridwar Gangajal (1 Litre)',
-    subtitle: 'Original Brahmakund holy Ganga water bottle',
-    category: 'gangajal',
-    price: 249,
-    originalPrice: 329,
-    discountPercentage: 24,
-    inStock: true,
-    badge: 'Holy',
-    rating: 5.0,
-    reviewCount: 480,
-    imageUrl: require('../../../../../assets/shop/gangajal.jpg'),
-    isBestSeller: true,
-    isRitualEssential: true,
-  },
-  // 5. Sacred Fabrics & Chunri
-  {
-    id: 'sam-14',
-    title: 'Mata Rani Red Chunri',
-    subtitle: 'Golden zari border sacred altar cloth (Set of 2)',
-    category: 'fabrics',
-    price: 199,
-    originalPrice: 249,
-    discountPercentage: 20,
-    inStock: true,
-    badge: 'Devi Puja',
-    rating: 4.9,
-    reviewCount: 230,
-    imageUrl: require('../../../../../assets/puja/red_chunri.jpg'),
-    isBestSeller: true,
-    isRitualEssential: true,
-  },
-];
+function formatCategoryLabel(id: string, strings: TranslationDictionary): string {
+  const key = CATEGORY_LABEL_KEYS[id];
+  if (key && typeof strings[key] === 'string' && strings[key]) {
+    return strings[key] as string;
+  }
+  return id.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
 
 export default function AllSamagriView({
   initialCategory = 'all',
   initialTitle,
+  products: propProducts,
+  isLoading: propLoading,
+  onRefresh: propOnRefresh,
   cartCount,
   cartItems = [],
   onBackPress,
@@ -411,44 +79,99 @@ export default function AllSamagriView({
   onAddToCart,
   onIncrement,
   onDecrement,
+  onProductPress,
   favouriteIds = [],
   onToggleWishlist,
   strings,
-  storeMode = 'puja_samagri',
+  storeMode = 'all',
   currentLanguage = 'English',
 }: AllSamagriViewProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth, scaleHeight } = useResponsive();
+  const revStrings = useMemo(() => getRevisionTranslation(currentLanguage), [currentLanguage]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isVoiceModalVisible, setIsVoiceModalVisible] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
   const [isInStockOnly, setIsInStockOnly] = useState(false);
-  const [selectedSort, setSelectedSort] = useState('rating');
-  const [isSortModalOpen, setIsSortModalOpen] = useState(false);
+  const [selectedSort] = useState('rating');
+
+  const [fetchedProducts, setFetchedProducts] = useState<Product[]>([]);
+  const [localLoading, setLocalLoading] = useState<boolean>(propProducts === undefined);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+
+  const loadStandaloneProducts = useCallback(async (isPull = false) => {
+    try {
+      if (isPull) setRefreshing(true);
+      else setLocalLoading(true);
+      const res = await fetchProducts();
+      const rows = Array.isArray(res?.data) ? res.data : [];
+      const mapped: Product[] = rows.map((item: any, idx: number) => ({
+        ...item,
+        id: item._id || item.id || String(idx),
+        imageUrl: resolveStoreImage(item.imageUrl || item.image, item.title, item.category),
+      }));
+      const spiritualCats = new Set(['rudraksha', 'bracelets', 'gemstones', 'crystals']);
+      if (storeMode === 'spiritual_store') {
+        setFetchedProducts(
+          mapped.filter(
+            (p) =>
+              (p as any).storeType === 'spiritual_store' ||
+              ((p as any).storeType !== 'puja_samagri' && spiritualCats.has(p.category))
+          )
+        );
+      } else if (storeMode === 'puja_samagri') {
+        setFetchedProducts(
+          mapped.filter(
+            (p) =>
+              (p as any).storeType === 'puja_samagri' ||
+              ((p as any).storeType !== 'spiritual_store' && !spiritualCats.has(p.category))
+          )
+        );
+      } else {
+        setFetchedProducts(mapped);
+      }
+    } catch {
+      setFetchedProducts([]);
+    } finally {
+      setLocalLoading(false);
+      setRefreshing(false);
+    }
+  }, [storeMode]);
+
+  useEffect(() => {
+    if (propProducts === undefined) {
+      loadStandaloneProducts(false);
+    }
+  }, [propProducts, loadStandaloneProducts]);
+
+  const handleRefresh = useCallback(async () => {
+    if (propOnRefresh) {
+      setRefreshing(true);
+      try {
+        await propOnRefresh();
+      } finally {
+        setRefreshing(false);
+      }
+      return;
+    }
+    await loadStandaloneProducts(true);
+  }, [propOnRefresh, loadStandaloneProducts]);
+
+  const catalog = propProducts !== undefined ? propProducts : fetchedProducts;
+  const effectiveLoading = propLoading !== undefined ? propLoading : localLoading;
 
   const categories = useMemo(() => {
-    if (storeMode === 'spiritual_store') {
-      return [
-        { id: 'all', label: strings.catAll },
-        { id: 'rudraksha', label: strings.catRudraksha || 'Rudraksha' },
-        { id: 'bracelets', label: strings.catBracelets || 'Bracelets' },
-        { id: 'crystals', label: strings.catCrystals || 'Crystals' },
-        { id: 'gemstones', label: strings.catGemstones || 'Gemstones' },
-      ];
-    }
-    return [
-      { id: 'all', label: strings.catAll },
-      { id: 'puja_kits', label: strings.catPujaKits },
-      { id: 'samagri', label: strings.catSamagri },
-      { id: 'gangajal', label: strings.catGangajal },
-      { id: 'havan', label: strings.catHavan },
-      { id: 'diyas', label: strings.catDiyas },
-      { id: 'fabrics', label: 'Sacred Fabrics' },
-    ];
-  }, [storeMode, strings]);
-
-  const catalog = storeMode === 'spiritual_store' ? SPIRITUAL_CATALOG : SAMAGRI_CATALOG;
+    const seen = new Set<string>();
+    const list: Array<{ id: string; label: string }> = [{ id: 'all', label: strings.catAll }];
+    catalog.forEach((p) => {
+      const catId = String(p.category || '').trim();
+      if (!catId || catId === 'all' || seen.has(catId)) return;
+      seen.add(catId);
+      list.push({ id: catId, label: formatCategoryLabel(catId, strings) });
+    });
+    return list;
+  }, [catalog, strings]);
 
   const filteredProducts = useMemo(() => {
     let list = [...catalog];
@@ -458,8 +181,8 @@ export default function AllSamagriView({
       list = list.filter(
         (p) =>
           p.title.toLowerCase().includes(q) ||
-          p.subtitle.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q)
+          (p.subtitle || '').toLowerCase().includes(q) ||
+          (p.category || '').toLowerCase().includes(q)
       );
     }
 
@@ -476,7 +199,7 @@ export default function AllSamagriView({
     } else if (selectedSort === 'price_desc') {
       list.sort((a, b) => b.price - a.price);
     } else {
-      list.sort((a, b) => b.rating - a.rating);
+      list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
     }
 
     return list;
@@ -484,7 +207,9 @@ export default function AllSamagriView({
 
   const pageTitle =
     initialTitle ||
-    (storeMode === 'spiritual_store'
+    (storeMode === 'all'
+      ? revStrings.unifiedStoreTitle
+      : storeMode === 'spiritual_store'
       ? strings.spiritualStoreTitle || 'Spiritual Store'
       : strings.storeTitle);
 
@@ -639,6 +364,14 @@ export default function AllSamagriView({
       {/* 2-Column Product Grid */}
       <ScrollView
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
         contentContainerStyle={[
           styles.gridContent,
           {
@@ -647,27 +380,98 @@ export default function AllSamagriView({
           },
         ]}
       >
-        <View style={styles.grid}>
-          {filteredProducts.map((prod) => {
-            const prodId = prod.id || (prod as any)._id || prod.title;
-            const inCart = cartItems.find(
-              (c) => (c.product.id || (c.product as any)._id || c.product.title) === prodId
-            );
-            return (
-              <ProductCard
-                key={prodId}
-                product={prod}
-                quantity={inCart ? inCart.quantity : 0}
-                isWishlisted={favouriteIds.includes(prodId)}
-                onToggleWishlist={onToggleWishlist}
-                onAddToCart={onAddToCart}
-                onIncrement={onIncrement}
-                onDecrement={onDecrement}
-                strings={strings}
-              />
-            );
-          })}
-        </View>
+        {effectiveLoading ? (
+          <View style={styles.grid}>
+            <ProductGridCardSkeleton />
+            <ProductGridCardSkeleton />
+            <ProductGridCardSkeleton />
+            <ProductGridCardSkeleton />
+            <ProductGridCardSkeleton />
+            <ProductGridCardSkeleton />
+          </View>
+        ) : filteredProducts.length === 0 ? (
+          <View
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: scaleWidth(14),
+              borderWidth: 1,
+              borderColor: '#EFE7DA',
+              padding: scaleWidth(24),
+              alignItems: 'center',
+              marginTop: scaleHeight(16),
+            }}
+          >
+            <Ionicons name="cube-outline" size={scaleFont(36)} color="#D99426" />
+            <Text
+              style={{
+                fontFamily: typography.serifBold,
+                fontSize: scaleFont(16),
+                color: colors.primary,
+                marginTop: scaleHeight(10),
+                textAlign: 'center',
+              }}
+            >
+              No Store Items Found
+            </Text>
+            <Text
+              style={{
+                fontFamily: typography.sansRegular,
+                fontSize: scaleFont(12.5),
+                color: '#6B7280',
+                marginTop: scaleHeight(4),
+                textAlign: 'center',
+              }}
+            >
+              {searchQuery.trim() || selectedCategory !== 'all' || isInStockOnly
+                ? 'Try clearing search or filter chips to browse available items.'
+                : 'Store offerings will appear once added by Admin.'}
+            </Text>
+            {(searchQuery.trim() || selectedCategory !== 'all' || isInStockOnly) && (
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => {
+                  setSearchQuery('');
+                  setSelectedCategory('all');
+                  setIsInStockOnly(false);
+                }}
+                style={{
+                  marginTop: scaleHeight(12),
+                  paddingHorizontal: scaleWidth(16),
+                  paddingVertical: scaleHeight(8),
+                  borderRadius: scaleWidth(10),
+                  backgroundColor: colors.primary,
+                }}
+              >
+                <Text style={{ color: '#FFFFFF', fontFamily: typography.sansBold, fontSize: scaleFont(12.5) }}>
+                  Reset Filters
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        ) : (
+          <View style={styles.grid}>
+            {filteredProducts.map((prod) => {
+              const prodId = prod.id || (prod as any)._id || prod.title;
+              const inCart = cartItems.find(
+                (c) => (c.product.id || (c.product as any)._id || c.product.title) === prodId
+              );
+              return (
+                <ProductCard
+                  key={prodId}
+                  product={prod}
+                  quantity={inCart ? inCart.quantity : 0}
+                  isWishlisted={favouriteIds.includes(prodId)}
+                  onToggleWishlist={onToggleWishlist}
+                  onAddToCart={onAddToCart}
+                  onIncrement={onIncrement}
+                  onDecrement={onDecrement}
+                  onProductPress={onProductPress}
+                  strings={strings}
+                />
+              );
+            })}
+          </View>
+        )}
       </ScrollView>
 
       {/* Floating View Cart Pill */}

@@ -1,14 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  Modal,
   View,
   Text,
   TextInput,
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  Platform,
-  KeyboardAvoidingView,
   Alert,
   Keyboard,
 } from 'react-native';
@@ -21,6 +18,7 @@ import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { SavedAddress } from '../Shop/components/CartView';
 import DivineConfirmModal from './DivineConfirmModal';
+import KeyboardAwareModal from './KeyboardAwareModalContainer';
 
 export interface SavedAddressesModalProps {
   visible: boolean;
@@ -37,7 +35,7 @@ export default function SavedAddressesModal({
   selectedAddressId,
 }: SavedAddressesModalProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
-  const { scaleFont, scaleWidth, scaleHeight, height } = useResponsive();
+  const { scaleFont, scaleWidth, scaleHeight } = useResponsive();
   const { user } = useAuth();
   const userId = user?.userId || 'default_user';
   const addressesStorageKey = `@rudhvi_saved_addresses_${userId}`;
@@ -56,8 +54,6 @@ export default function SavedAddressesModal({
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [validationMsg, setValidationMsg] = useState<string | null>(null);
 
-  // Track keyboard height and ScrollView ref to keep the focused input just above the keyboard
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const formScrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const fieldYMap = useRef<Record<string, number>>({});
   const focusedFieldRef = useRef<string | null>(null);
@@ -76,24 +72,13 @@ export default function SavedAddressesModal({
   };
 
   useEffect(() => {
-    const showSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      (e) => {
-        setKeyboardHeight(e.endCoordinates.height);
-        if (focusedFieldRef.current) {
-          scrollToField(focusedFieldRef.current);
-        }
+    const showSub = Keyboard.addListener('keyboardDidShow', () => {
+      if (focusedFieldRef.current) {
+        scrollToField(focusedFieldRef.current);
       }
-    );
-    const hideSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
-      () => {
-        setKeyboardHeight(0);
-      }
-    );
+    });
     return () => {
       showSub.remove();
-      hideSub.remove();
     };
   }, []);
 
@@ -212,42 +197,67 @@ export default function SavedAddressesModal({
   };
 
   return (
-    <Modal
+    <KeyboardAwareModal
       visible={visible}
-      transparent
-      statusBarTranslucent={true}
-      navigationBarTranslucent={true}
+      variant="sheet"
       animationType="slide"
+      backdropColor="rgba(0, 0, 0, 0.55)"
       onRequestClose={onClose}
-    >
-      <View style={styles.modalOverlay}>
-        <TouchableOpacity
-          style={StyleSheet.absoluteFill}
-          activeOpacity={1}
-          onPress={() => {
-            Keyboard.dismiss();
-            onClose();
-          }}
-          accessibilityLabel="Close overlay"
-        />
+      extraContent={
+        <>
+          {/* Delete Address Confirmation Modal */}
+          <DivineConfirmModal
+            visible={!!deleteConfirmId}
+            onClose={() => setDeleteConfirmId(null)}
+            onConfirm={async () => {
+              if (deleteConfirmId) {
+                const updated = savedAddresses.filter((a) => a.id !== deleteConfirmId);
+                setSavedAddresses(updated);
+                try {
+                  await AsyncStorage.setItem(addressesStorageKey, JSON.stringify(updated));
+                } catch {}
+                setDeleteConfirmId(null);
+              }
+            }}
+            title="Delete Address"
+            message="Are you sure you want to remove this saved delivery address?"
+            iconName="trash-outline"
+            iconColor="#DC2626"
+            iconBg="#FEF2F2"
+            isDestructive
+            confirmText="Delete"
+            cancelText="Cancel"
+          />
 
-        {/* KeyboardAvoidingView handles iOS; Android Modal window resizes natively to sit flush above the keyboard */}
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.keyboardAvoid}
-        >
+          {/* Address Form Incomplete Notice */}
+          <DivineConfirmModal
+            visible={!!validationMsg}
+            onClose={() => setValidationMsg(null)}
+            onConfirm={() => setValidationMsg(null)}
+            title="Incomplete Address"
+            message={validationMsg || ''}
+            iconName="alert-circle-outline"
+            iconColor="#B45309"
+            iconBg="#FEF3C7"
+            singleButton
+            confirmText="Understood"
+          />
+        </>
+      }
+    >
+      {({ isKeyboardVisible, maxCardHeight }) => (
           <View
             style={[
               styles.modalSheet,
               {
                 paddingHorizontal: scaleWidth(18),
                 paddingTop: scaleHeight(18),
-                paddingBottom: keyboardHeight > 0 ? scaleHeight(10) : Math.max(insets.bottom, scaleHeight(16)),
+                paddingBottom: isKeyboardVisible ? scaleHeight(10) : Math.max(insets.bottom, scaleHeight(16)),
                 borderTopLeftRadius: scaleWidth(22),
                 borderTopRightRadius: scaleWidth(22),
-                maxHeight: keyboardHeight > 0
-                  ? Math.max(height - keyboardHeight - insets.top - scaleHeight(12), 260)
-                  : (isEditingAddress ? Math.min(height * 0.90, 720) : Math.min(height * 0.86, 680)),
+                maxHeight: isKeyboardVisible
+                  ? maxCardHeight
+                  : (isEditingAddress ? Math.min(maxCardHeight, 720) : Math.min(maxCardHeight, 680)),
               },
             ]}
           >
@@ -435,8 +445,8 @@ export default function SavedAddressesModal({
                   keyboardShouldPersistTaps="handled"
                 >
                   {filteredAddresses.length === 0 ? (
-                    <View style={{ paddingVertical: scaleHeight(32), alignItems: 'center' }}>
-                      <Ionicons name="location-outline" size={scaleFont(38)} color="#D1D5DB" />
+                    <View style={{ paddingVertical: scaleHeight(isKeyboardVisible ? 12 : 32), alignItems: 'center' }}>
+                      <Ionicons name="location-outline" size={scaleFont(isKeyboardVisible ? 28 : 38)} color="#D1D5DB" />
                       <Text style={{ color: '#6B7280', fontSize: scaleFont(13), marginTop: scaleHeight(8), textAlign: 'center' }}>
                         {savedAddresses.length === 0
                           ? 'No saved addresses yet. Add your delivery address below.'
@@ -526,47 +536,8 @@ export default function SavedAddressesModal({
               </>
             )}
           </View>
-        </KeyboardAvoidingView>
-      </View>
-
-      {/* Delete Address Confirmation Modal */}
-      <DivineConfirmModal
-        visible={!!deleteConfirmId}
-        onClose={() => setDeleteConfirmId(null)}
-        onConfirm={async () => {
-          if (deleteConfirmId) {
-            const updated = savedAddresses.filter((a) => a.id !== deleteConfirmId);
-            setSavedAddresses(updated);
-            try {
-              await AsyncStorage.setItem(addressesStorageKey, JSON.stringify(updated));
-            } catch {}
-            setDeleteConfirmId(null);
-          }
-        }}
-        title="Delete Address"
-        message="Are you sure you want to remove this saved delivery address?"
-        iconName="trash-outline"
-        iconColor="#DC2626"
-        iconBg="#FEF2F2"
-        isDestructive
-        confirmText="Delete"
-        cancelText="Cancel"
-      />
-
-      {/* Address Form Incomplete Notice */}
-      <DivineConfirmModal
-        visible={!!validationMsg}
-        onClose={() => setValidationMsg(null)}
-        onConfirm={() => setValidationMsg(null)}
-        title="Incomplete Address"
-        message={validationMsg || ''}
-        iconName="alert-circle-outline"
-        iconColor="#B45309"
-        iconBg="#FEF3C7"
-        singleButton
-        confirmText="Understood"
-      />
-    </Modal>
+      )}
+    </KeyboardAwareModal>
   );
 }
 

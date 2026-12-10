@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -19,13 +19,14 @@ import { fetchUserOrdersApi } from '../../../../api/apiClient';
 import { getTranslation } from '../../../../i18n/translations';
 import { resolveStoreImage } from '../../../../utils/productImageUtils';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { NotificationListSkeleton } from '../../common/Skeleton';
+import { OrderListSkeleton } from '../../common/Skeleton';
 import { useSSE } from '../../../../utils/useSSE';
 
 interface MyOrdersViewProps {
   onBackPress: () => void;
   onBrowseStore?: () => void;
   currentLanguage?: string;
+  focusOrderId?: string;
 }
 
 const getOrderStatusTheme = (rawStatus: string) => {
@@ -79,6 +80,7 @@ export default function MyOrdersView({
   onBackPress,
   onBrowseStore,
   currentLanguage = 'English',
+  focusOrderId,
 }: MyOrdersViewProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
@@ -92,6 +94,10 @@ export default function MyOrdersView({
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [fullscreenImage, setFullscreenImage] = useState<{ source: any; title: string } | null>(null);
+  const [highlightedOrderKey, setHighlightedOrderKey] = useState<string>('');
+  const scrollViewRef = useRef<React.ElementRef<typeof ScrollView> | null>(null);
+  const cardOffsetsRef = useRef<Record<string, number>>({});
+  const focusedTargetRef = useRef<string>('');
 
   const loadOrders = async (isRefresh = false) => {
     try {
@@ -144,6 +150,38 @@ export default function MyOrdersView({
       loadOrders(true);
     }
   }, [latestMessage]);
+
+  useEffect(() => {
+    if (!focusOrderId || isLoading || orders.length === 0) return;
+    const cleanTarget = String(focusOrderId).replace(/^#/, '').toLowerCase();
+    if (!cleanTarget || focusedTargetRef.current === cleanTarget) return;
+
+    const matched = orders.find((o) => {
+      const oid = String(o.orderId || '').replace(/^#/, '').toLowerCase();
+      const rawId = String(o._id || '').toLowerCase();
+      return (
+        oid === cleanTarget ||
+        rawId === cleanTarget ||
+        (cleanTarget.length >= 4 && rawId.endsWith(cleanTarget))
+      );
+    });
+    if (!matched) return;
+    const key = String(matched._id || matched.orderId || '');
+    focusedTargetRef.current = cleanTarget;
+    setHighlightedOrderKey(key);
+
+    const scrollTimer = setTimeout(() => {
+      const y = cardOffsetsRef.current[key];
+      if (typeof y === 'number') {
+        scrollViewRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true });
+      }
+    }, 180);
+    const clearTimer = setTimeout(() => setHighlightedOrderKey(''), 3600);
+    return () => {
+      clearTimeout(scrollTimer);
+      clearTimeout(clearTimer);
+    };
+  }, [focusOrderId, isLoading, orders]);
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -225,6 +263,7 @@ export default function MyOrdersView({
       </View>
 
       <ScrollView
+        ref={scrollViewRef}
         contentContainerStyle={{
           paddingHorizontal: horizontalPadding,
           paddingTop: scaleHeight(8),
@@ -240,7 +279,7 @@ export default function MyOrdersView({
         }
       >
         {isLoading ? (
-          <NotificationListSkeleton />
+          <OrderListSkeleton />
         ) : filteredOrders.length === 0 ? (
           <View style={[styles.emptyCard, { padding: scaleWidth(24), borderRadius: scaleWidth(16) }]}>
             <Ionicons name="cube-outline" size={scaleFont(40)} color="#D99426" />
@@ -283,15 +322,21 @@ export default function MyOrdersView({
               : '';
             const status = order.fulfilmentStatus || 'Packing';
             const statusTheme = getOrderStatusTheme(status);
+            const orderKey = String(order._id || order.orderId);
+            const isHighlighted = Boolean(highlightedOrderKey && highlightedOrderKey === orderKey);
 
             return (
               <View
-                key={order._id || order.orderId}
+                key={orderKey}
+                onLayout={(e) => {
+                  cardOffsetsRef.current[orderKey] = e.nativeEvent.layout.y;
+                }}
                 style={[
                   styles.orderCard,
                   {
                     backgroundColor: statusTheme.cardBg,
-                    borderColor: statusTheme.cardBorder,
+                    borderColor: isHighlighted ? '#800000' : statusTheme.cardBorder,
+                    borderWidth: isHighlighted ? 2 : 1,
                     padding: scaleWidth(16),
                     borderRadius: scaleWidth(16),
                     marginBottom: scaleHeight(14),

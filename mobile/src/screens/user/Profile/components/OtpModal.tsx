@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import {
-  Modal,
   View,
   Text,
   TextInput,
   TouchableOpacity,
+  ScrollView,
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
@@ -12,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
+import KeyboardAwareModal from '../../common/KeyboardAwareModalContainer';
 
 interface OtpModalProps {
   visible: boolean;
@@ -28,7 +29,7 @@ export default function OtpModal({
   onClose,
   loading = false,
 }: OtpModalProps): React.JSX.Element {
-  const { scaleFont } = useResponsive();
+  const { scaleFont, scaleWidth } = useResponsive();
   const [otp, setOtp] = useState('');
 
   const handleVerify = () => {
@@ -38,67 +39,77 @@ export default function OtpModal({
   };
 
   return (
-    <Modal
+    <KeyboardAwareModal
       visible={visible}
-      transparent
-      animationType="slide"
+      variant="center"
+      animationType="fade"
+      backdropColor="rgba(0, 0, 0, 0.5)"
+      contentContainerStyle={{ maxWidth: 360, paddingHorizontal: scaleWidth(20) }}
       onRequestClose={onClose}
     >
-      <View style={styles.overlay}>
-        <View style={styles.card}>
-          <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-            <Ionicons name="close" size={scaleFont(22)} color="#666666" />
-          </TouchableOpacity>
-
-          <View style={styles.iconCircle}>
-            <Ionicons name="shield-checkmark" size={scaleFont(28)} color={colors.primary} />
-          </View>
-
-          <Text style={[styles.title, { fontSize: scaleFont(18) }]}>
-            Verify Mobile Number
-          </Text>
-
-          <Text style={[styles.subtitle, { fontSize: scaleFont(12) }]}>
-            Enter the 4-digit OTP sent to +91 {mobileNumber}
-          </Text>
-
-          <View style={styles.otpInputContainer}>
-            <TextInput
-              value={otp}
-              onChangeText={setOtp}
-              keyboardType="number-pad"
-              maxLength={4}
-              placeholder="1234"
-              placeholderTextColor="#BBBBBB"
-              style={[styles.otpInput, { fontSize: scaleFont(24) }]}
-              autoFocus
-            />
-          </View>
-
-          <Text style={[styles.hintText, { fontSize: scaleFont(10.5) }]}>
-            (Default dev test OTP is: 1234)
-          </Text>
-
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={handleVerify}
-            disabled={loading || otp.trim().length < 4}
-            style={[
-              styles.verifyBtn,
-              (loading || otp.trim().length < 4) && styles.disabledBtn,
-            ]}
+      {({ maxCardHeight }) => (
+        <View style={[styles.card, { maxHeight: maxCardHeight }]}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+            keyboardShouldPersistTaps="handled"
+            style={{ width: '100%' }}
+            contentContainerStyle={{ alignItems: 'center' }}
           >
-            {loading ? (
-              <ActivityIndicator color="#FFFFFF" size="small" />
-            ) : (
-              <Text style={[styles.verifyBtnText, { fontSize: scaleFont(13.5) }]}>
-                Verify & Confirm
-              </Text>
-            )}
-          </TouchableOpacity>
+            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+              <Ionicons name="close" size={scaleFont(22)} color="#666666" />
+            </TouchableOpacity>
+
+            <View style={styles.iconCircle}>
+              <Ionicons name="shield-checkmark" size={scaleFont(28)} color={colors.primary} />
+            </View>
+
+            <Text style={[styles.title, { fontSize: scaleFont(18) }]}>
+              Verify Mobile Number
+            </Text>
+
+            <Text style={[styles.subtitle, { fontSize: scaleFont(12) }]}>
+              Enter the 4-digit OTP sent to +91 {mobileNumber}
+            </Text>
+
+            <View style={styles.otpInputContainer}>
+              <TextInput
+                value={otp}
+                onChangeText={setOtp}
+                keyboardType="number-pad"
+                maxLength={4}
+                placeholder="1234"
+                placeholderTextColor="#BBBBBB"
+                style={[styles.otpInput, { fontSize: scaleFont(24) }]}
+                autoFocus
+              />
+            </View>
+
+            <Text style={[styles.hintText, { fontSize: scaleFont(10.5) }]}>
+              (Default dev test OTP is: 1234)
+            </Text>
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={handleVerify}
+              disabled={loading || otp.trim().length < 4}
+              style={[
+                styles.verifyBtn,
+                (loading || otp.trim().length < 4) && styles.disabledBtn,
+              ]}
+            >
+              {loading ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={[styles.verifyBtnText, { fontSize: scaleFont(13.5) }]}>
+                  Verify & Confirm
+                </Text>
+              )}
+            </TouchableOpacity>
+          </ScrollView>
         </View>
-      </View>
-    </Modal>
+      )}
+    </KeyboardAwareModal>
   );
 }
 

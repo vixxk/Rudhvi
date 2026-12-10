@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Modal,
   View,
@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useResponsive } from '../../../../theme/useResponsive';
+import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 
 export interface SavedPujaSuccessModalProps {
   visible: boolean;
@@ -16,16 +17,19 @@ export interface SavedPujaSuccessModalProps {
   onViewSaved: () => void;
   pujaTitle?: string;
   isRemoved?: boolean;
+  currentLanguage?: string;
 }
 
 export default function SavedPujaSuccessModal({
   visible,
   onClose,
   onViewSaved,
-  pujaTitle = 'Consecrated Puja',
+  pujaTitle = 'Sacred Offering',
   isRemoved = false,
+  currentLanguage = 'English',
 }: SavedPujaSuccessModalProps): React.JSX.Element {
   const { scaleWidth, scaleHeight, scaleFont, width } = useResponsive();
+  const revStrings = useMemo(() => getRevisionTranslation(currentLanguage), [currentLanguage]);
   const dialogWidth = Math.min(width - scaleWidth(40), 380);
 
   return (
@@ -42,22 +46,21 @@ export default function SavedPujaSuccessModal({
               {/* Icon Circle */}
               <View style={[styles.iconRing, { width: scaleWidth(60), height: scaleWidth(60), borderRadius: scaleWidth(30) }]}>
                 <Ionicons
-                  name={isRemoved ? 'bookmark-outline' : 'bookmark'}
+                  name={isRemoved ? 'heart-outline' : 'heart'}
                   size={scaleFont(28)}
-                  color={isRemoved ? '#64748B' : '#8B0D18'}
+                  color={isRemoved ? '#64748B' : '#E11D48'}
                 />
               </View>
 
               {/* Title */}
               <Text style={[styles.title, { fontSize: scaleFont(19), marginTop: scaleHeight(12) }]}>
-                {isRemoved ? 'Removed from Saved' : 'Saved to Your Sacred Pujas 🙏'}
+                {isRemoved ? revStrings.removedFromWishlistTitle : revStrings.addedToWishlistTitle}
               </Text>
 
               {/* Subtitle */}
               <Text style={[styles.subtitle, { fontSize: scaleFont(13), marginTop: scaleHeight(6) }]}>
-                {isRemoved
-                  ? `"${pujaTitle}" has been removed from your saved pujas.`
-                  : `"${pujaTitle}" has been added to your sacred bookmarks. You can revisit and book your Sankalp anytime.`}
+                &ldquo;{pujaTitle}&rdquo;{' '}
+                {isRemoved ? revStrings.removedFromWishlistBody : revStrings.addedToWishlistBody}
               </Text>
 
               {/* Buttons */}
@@ -77,9 +80,9 @@ export default function SavedPujaSuccessModal({
                   onPress={onViewSaved}
                   activeOpacity={0.88}
                 >
-                  <Ionicons name="bookmarks" size={scaleFont(15)} color="#FFFFFF" style={{ marginRight: 6 }} />
+                  <Ionicons name="heart" size={scaleFont(15)} color="#FFFFFF" style={{ marginRight: 6 }} />
                   <Text style={[styles.primaryBtnText, { fontSize: scaleFont(13) }]}>
-                    View Saved
+                    {revStrings.viewWishlistBtn}
                   </Text>
                 </TouchableOpacity>
               </View>

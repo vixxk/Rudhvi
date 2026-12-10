@@ -3,6 +3,7 @@ import {
   View,
   Text,
   FlatList,
+  ScrollView,
   KeyboardAvoidingView,
   Keyboard,
   Platform,
@@ -10,7 +11,6 @@ import {
   StatusBar,
   BackHandler,
   TouchableOpacity,
-  Modal,
   TextInput,
   ActivityIndicator,
 } from 'react-native';
@@ -24,7 +24,9 @@ import ChatMessageBubble, { ChatMessage } from './components/ChatMessageBubble';
 import ChatInputBar from './components/ChatInputBar';
 import FreeTrialExpiredModal from './components/FreeTrialExpiredModal';
 import DivineConfirmModal from '../common/DivineConfirmModal';
+import KeyboardAwareModal from '../common/KeyboardAwareModalContainer';
 import ProfileIncompleteModal, { getMissingProfileStatus } from '../common/ProfileIncompleteModal';
+import { ChatSkeleton } from '../common/Skeleton';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { useResponsive } from '../../../theme/useResponsive';
@@ -772,6 +774,11 @@ export default function AiAstrologyChatScreen({
         style={[styles.chatArea, { paddingBottom: Platform.OS === 'android' ? keyboardHeight : 0 }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
+        {!isSessionLoaded ? (
+          <View style={{ flex: 1, paddingHorizontal: scaleWidth(14), paddingTop: scaleHeight(14) }}>
+            <ChatSkeleton />
+          </View>
+        ) : (
         <FlatList
           ref={flatListRef}
           data={messages}
@@ -801,6 +808,7 @@ export default function AiAstrologyChatScreen({
             <ChatMessageBubble message={item} aiAvatarSource={avatarSource} />
           )}
         />
+        )}
 
         {/* Low Balance Warning Banner during paid session */}
         {remainingSeconds <= 0 &&
@@ -894,17 +902,23 @@ export default function AiAstrologyChatScreen({
       />
 
       {/* Personalize Birth Details Modal */}
-      <Modal
+      <KeyboardAwareModal
         visible={isBirthModalVisible}
-        transparent
+        variant="center"
         animationType="fade"
+        backdropColor="rgba(0,0,0,0.5)"
+        contentContainerStyle={{ maxWidth: 420, paddingHorizontal: scaleWidth(20) }}
         onRequestClose={() => setIsBirthModalVisible(false)}
       >
-        <View style={styles.birthModalOverlay}>
+        {({ maxCardHeight }) => (
           <View
             style={[
               styles.birthModalCard,
-              { borderRadius: scaleWidth(16), padding: scaleWidth(18) },
+              {
+                maxHeight: maxCardHeight,
+                borderRadius: scaleWidth(16),
+                padding: scaleWidth(18),
+              },
             ]}
           >
             <View style={styles.birthModalHeader}>
@@ -916,59 +930,65 @@ export default function AiAstrologyChatScreen({
               </TouchableOpacity>
             </View>
 
-            <TextInput
-              value={birthName}
-              onChangeText={setBirthName}
-              placeholder="Full Name"
-              placeholderTextColor="#9CA3AF"
-              style={[styles.birthInput, { fontSize: scaleFont(13.5), height: scaleHeight(42) }]}
-            />
-            <TextInput
-              value={birthDob}
-              onChangeText={(t) => setBirthDob(formatDateInput(t))}
-              placeholder="DD / MM / YYYY"
-              placeholderTextColor="#9CA3AF"
-              keyboardType="number-pad"
-              maxLength={10}
-              style={[styles.birthInput, { fontSize: scaleFont(13.5), height: scaleHeight(42) }]}
-            />
-            <View style={{ flexDirection: 'row', gap: scaleWidth(8) }}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              bounces={false}
+            >
               <TextInput
-                value={birthTime}
-                onChangeText={setBirthTime}
-                placeholder="HH:MM"
+                value={birthName}
+                onChangeText={setBirthName}
+                placeholder="Full Name"
                 placeholderTextColor="#9CA3AF"
-                style={[styles.birthInput, { flex: 1, fontSize: scaleFont(13.5), height: scaleHeight(42) }]}
+                style={[styles.birthInput, { fontSize: scaleFont(13.5), height: scaleHeight(42) }]}
               />
+              <TextInput
+                value={birthDob}
+                onChangeText={(t) => setBirthDob(formatDateInput(t))}
+                placeholder="DD / MM / YYYY"
+                placeholderTextColor="#9CA3AF"
+                keyboardType="number-pad"
+                maxLength={10}
+                style={[styles.birthInput, { fontSize: scaleFont(13.5), height: scaleHeight(42) }]}
+              />
+              <View style={{ flexDirection: 'row', gap: scaleWidth(8) }}>
+                <TextInput
+                  value={birthTime}
+                  onChangeText={setBirthTime}
+                  placeholder="HH:MM"
+                  placeholderTextColor="#9CA3AF"
+                  style={[styles.birthInput, { flex: 1, fontSize: scaleFont(13.5), height: scaleHeight(42) }]}
+                />
+                <TouchableOpacity
+                  onPress={() => setBirthPeriod((p) => (p === 'AM' ? 'PM' : 'AM'))}
+                  style={[styles.periodBtn, { height: scaleHeight(42), paddingHorizontal: scaleWidth(16) }]}
+                >
+                  <Text style={[styles.periodBtnText, { fontSize: scaleFont(13) }]}>
+                    {birthPeriod}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <TextInput
+                value={birthCity}
+                onChangeText={setBirthCity}
+                placeholder="Birth City (e.g. Varanasi, Mumbai)"
+                placeholderTextColor="#9CA3AF"
+                style={[styles.birthInput, { fontSize: scaleFont(13.5), height: scaleHeight(42) }]}
+              />
+
               <TouchableOpacity
-                onPress={() => setBirthPeriod((p) => (p === 'AM' ? 'PM' : 'AM'))}
-                style={[styles.periodBtn, { height: scaleHeight(42), paddingHorizontal: scaleWidth(16) }]}
+                activeOpacity={0.88}
+                onPress={handleSaveBirthContext}
+                style={[styles.saveBirthBtn, { height: scaleHeight(44), borderRadius: scaleWidth(22) }]}
               >
-                <Text style={[styles.periodBtnText, { fontSize: scaleFont(13) }]}>
-                  {birthPeriod}
+                <Text style={[styles.saveBirthBtnText, { fontSize: scaleFont(14) }]}>
+                  {aiStrings.applyBirthDetails}
                 </Text>
               </TouchableOpacity>
-            </View>
-            <TextInput
-              value={birthCity}
-              onChangeText={setBirthCity}
-              placeholder="Birth City (e.g. Varanasi, Mumbai)"
-              placeholderTextColor="#9CA3AF"
-              style={[styles.birthInput, { fontSize: scaleFont(13.5), height: scaleHeight(42) }]}
-            />
-
-            <TouchableOpacity
-              activeOpacity={0.88}
-              onPress={handleSaveBirthContext}
-              style={[styles.saveBirthBtn, { height: scaleHeight(44), borderRadius: scaleWidth(22) }]}
-            >
-              <Text style={[styles.saveBirthBtnText, { fontSize: scaleFont(14) }]}>
-                {aiStrings.applyBirthDetails}
-              </Text>
-            </TouchableOpacity>
+            </ScrollView>
           </View>
-        </View>
-      </Modal>
+        )}
+      </KeyboardAwareModal>
 
       {/* Low Wallet Balance Modal */}
       <DivineConfirmModal

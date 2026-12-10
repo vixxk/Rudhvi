@@ -1,4 +1,5 @@
 import { ImageSourcePropType } from 'react-native';
+import { resolveServerMediaUrl } from './productImageUtils';
 
 const localAstrologerImages: Record<string, any> = {
   verified_acharya: require('../../assets/astrologers/verified_acharya.jpg'),
@@ -64,9 +65,10 @@ export function resolveAstrologerAvatar(
   if (typeof avatarUrl === 'string') {
     const trimmed = avatarUrl.trim();
     if (trimmed.length > 0) {
-      // 1. Genuine remote or data-URI uploaded images
-      if (isPortableImageUri(trimmed)) {
-        return { uri: trimmed };
+      // 1. Genuine remote, backend-hosted, or data-URI uploaded images
+      const resolvedUrl = resolveServerMediaUrl(trimmed);
+      if (isPortableImageUri(resolvedUrl)) {
+        return { uri: resolvedUrl };
       }
 
       // Skip device-local file:// or content:// URIs from remote users/Expo Go caches

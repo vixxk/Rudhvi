@@ -1,6 +1,45 @@
-import React, { useEffect, useRef } from 'react';
-import { View, StyleSheet, Animated, ViewStyle } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  View,
+  StyleSheet,
+  Animated,
+  Easing,
+  ViewStyle,
+  LayoutChangeEvent,
+  Dimensions,
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../../../theme/useResponsive';
+
+const FALLBACK_WINDOW_WIDTH = Dimensions.get('window').width || 375;
+
+// Single synchronized shimmer clock so every skeleton bone on screen sweeps in unison at 60fps.
+const sharedShimmerProgress = new Animated.Value(0);
+let activeShimmerCount = 0;
+let activeShimmerLoop: Animated.CompositeAnimation | null = null;
+
+function retainShimmerClock(): () => void {
+  activeShimmerCount += 1;
+  if (activeShimmerCount === 1) {
+    sharedShimmerProgress.setValue(0);
+    activeShimmerLoop = Animated.loop(
+      Animated.timing(sharedShimmerProgress, {
+        toValue: 1,
+        duration: 1350,
+        easing: Easing.bezier(0.37, 0, 0.63, 1),
+        useNativeDriver: true,
+      })
+    );
+    activeShimmerLoop.start();
+  }
+  return () => {
+    activeShimmerCount = Math.max(0, activeShimmerCount - 1);
+    if (activeShimmerCount === 0 && activeShimmerLoop) {
+      activeShimmerLoop.stop();
+      activeShimmerLoop = null;
+    }
+  };
+}
 
 interface SkeletonProps {
   width?: number | string;
@@ -8,6 +47,8 @@ interface SkeletonProps {
   borderRadius?: number;
   style?: ViewStyle | ViewStyle[];
   circle?: boolean;
+  baseColor?: string;
+  highlightColor?: string;
 }
 
 export function Skeleton({
@@ -16,44 +57,84 @@ export function Skeleton({
   borderRadius = 6,
   style,
   circle = false,
+  baseColor,
+  highlightColor,
 }: SkeletonProps): React.JSX.Element {
-  const opacityAnim = useRef(new Animated.Value(0.35)).current;
+  const computedWidth = circle ? height : width;
+  const computedRadius = circle
+    ? typeof height === 'number'
+      ? height / 2
+      : typeof width === 'number'
+      ? width / 2
+      : 999
+    : borderRadius;
+
+  const initialWidth =
+    typeof computedWidth === 'number' && computedWidth > 0
+      ? computedWidth
+      : Math.round(FALLBACK_WINDOW_WIDTH * 0.88);
+  const [measuredWidth, setMeasuredWidth] = useState<number>(initialWidth);
 
   useEffect(() => {
-    const pulse = Animated.loop(
-      Animated.sequence([
-        Animated.timing(opacityAnim, {
-          toValue: 0.85,
-          duration: 750,
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacityAnim, {
-          toValue: 0.35,
-          duration: 750,
-          useNativeDriver: true,
-        }),
-      ])
-    );
-    pulse.start();
-    return () => pulse.stop();
-  }, [opacityAnim]);
+    const release = retainShimmerClock();
+    return release;
+  }, []);
 
-  const computedWidth = circle ? height : width;
-  const computedRadius = circle ? (typeof height === 'number' ? height / 2 : 20) : borderRadius;
+  const handleLayout = (event: LayoutChangeEvent) => {
+    const w = event.nativeEvent.layout.width;
+    if (w > 0 && Math.abs(w - measuredWidth) > 1) {
+      setMeasuredWidth(w);
+    }
+  };
+
+  const bandWidth = Math.max(64, Math.min(220, Math.round(measuredWidth * 0.65)));
+  const translateX = useMemo(
+    () =>
+      sharedShimmerProgress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [-bandWidth - 24, measuredWidth + bandWidth + 24],
+      }),
+    [bandWidth, measuredWidth]
+  );
+
+  const resolvedBase = baseColor || '#EBE3D7';
+  const resolvedHighlight = highlightColor || 'rgba(255, 252, 247, 0.82)';
 
   return (
-    <Animated.View
+    <View
+      onLayout={handleLayout}
       style={[
         styles.skeletonBase,
         {
           width: computedWidth as any,
           height: height as any,
           borderRadius: computedRadius,
-          opacity: opacityAnim,
+          backgroundColor: resolvedBase,
+          overflow: 'hidden',
         },
         style,
       ]}
-    />
+    >
+      <Animated.View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: 0,
+          bottom: 0,
+          left: 0,
+          width: bandWidth,
+          transform: [{ translateX }],
+        }}
+      >
+        <LinearGradient
+          colors={['rgba(255,255,255,0)', resolvedHighlight, 'rgba(255,255,255,0)']}
+          locations={[0, 0.5, 1]}
+          start={{ x: 0, y: 0.25 }}
+          end={{ x: 1, y: 0.75 }}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
+    </View>
   );
 }
 
@@ -1026,9 +1107,818 @@ export function DevoteeVedicDetailsSkeleton(): React.JSX.Element {
   );
 }
 
+/**
+ * 2-Column Store Grid Product Card Skeleton (matches ProductCard width: 48.5%)
+ */
+export function ProductGridCardSkeleton(): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View
+      style={[
+        styles.productCardSkeleton,
+        {
+          width: '48.5%',
+          borderRadius: scaleWidth(14),
+          marginBottom: scaleHeight(12),
+        },
+      ]}
+    >
+      <Skeleton width="100%" height={scaleHeight(116)} borderRadius={0} />
+      <View style={{ padding: scaleWidth(9), gap: scaleHeight(6) }}>
+        <Skeleton width="82%" height={scaleHeight(13)} borderRadius={4} />
+        <Skeleton width="64%" height={scaleHeight(10)} borderRadius={4} />
+        <Skeleton width="40%" height={scaleHeight(10)} borderRadius={4} />
+        <View
+          style={{
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginTop: scaleHeight(2),
+          }}
+        >
+          <Skeleton width="36%" height={scaleHeight(15)} borderRadius={4} />
+          <Skeleton width="42%" height={scaleHeight(26)} borderRadius={scaleWidth(9)} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Horizontal Circular Categories Skeleton for Store Screen
+ */
+export function ShopCategoriesSkeleton(): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View style={{ marginVertical: 6 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 10,
+          paddingHorizontal: 2,
+        }}
+      >
+        <Skeleton width="42%" height={scaleHeight(18)} borderRadius={4} />
+        <Skeleton width="18%" height={scaleHeight(13)} borderRadius={4} />
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        {[0, 1, 2, 3, 4].map((idx) => (
+          <View key={idx} style={{ alignItems: 'center', marginRight: 14, width: 66 }}>
+            <Skeleton width={scaleWidth(58)} height={scaleWidth(58)} circle />
+            <Skeleton
+              width={scaleWidth(46)}
+              height={scaleHeight(10)}
+              borderRadius={4}
+              style={{ marginTop: 6 }}
+            />
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Skeleton for async Product Details Sections (Trust, Rich Details, Reviews)
+ */
+export function ProductDetailsSectionsSkeleton(): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View style={{ gap: scaleHeight(12), marginBottom: scaleHeight(14) }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: scaleWidth(10) }}>
+        <View
+          style={[
+            styles.cardSkeleton,
+            { flex: 1, padding: scaleWidth(12), borderRadius: scaleWidth(12), gap: scaleHeight(6) },
+          ]}
+        >
+          <Skeleton width={scaleWidth(28)} height={scaleWidth(28)} circle />
+          <Skeleton width="75%" height={scaleHeight(13)} borderRadius={4} />
+          <Skeleton width="90%" height={scaleHeight(10)} borderRadius={4} />
+        </View>
+        <View
+          style={[
+            styles.cardSkeleton,
+            { flex: 1, padding: scaleWidth(12), borderRadius: scaleWidth(12), gap: scaleHeight(6) },
+          ]}
+        >
+          <Skeleton width={scaleWidth(28)} height={scaleWidth(28)} circle />
+          <Skeleton width="75%" height={scaleHeight(13)} borderRadius={4} />
+          <Skeleton width="90%" height={scaleHeight(10)} borderRadius={4} />
+        </View>
+      </View>
+
+      <View
+        style={[
+          styles.cardSkeleton,
+          { padding: scaleWidth(14), borderRadius: scaleWidth(14), gap: scaleHeight(8) },
+        ]}
+      >
+        <Skeleton width="45%" height={scaleHeight(16)} borderRadius={4} />
+        <Skeleton width="100%" height={scaleHeight(12)} borderRadius={4} />
+        <Skeleton width="92%" height={scaleHeight(12)} borderRadius={4} />
+        <Skeleton width="78%" height={scaleHeight(12)} borderRadius={4} />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Full Product Details Page Skeleton
+ */
+export function ProductDetailsSkeleton(): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View style={{ paddingHorizontal: scaleWidth(16), gap: scaleHeight(12), paddingTop: scaleHeight(10) }}>
+      <Skeleton width="58%" height={scaleHeight(12)} borderRadius={4} />
+      <Skeleton width="88%" height={scaleHeight(24)} borderRadius={6} />
+      <Skeleton width="72%" height={scaleHeight(14)} borderRadius={4} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: scaleWidth(10) }}>
+        <Skeleton width="26%" height={scaleHeight(26)} borderRadius={6} />
+        <Skeleton width="20%" height={scaleHeight(16)} borderRadius={4} />
+        <Skeleton width="22%" height={scaleHeight(20)} borderRadius={8} />
+      </View>
+      <View
+        style={[
+          styles.cardSkeleton,
+          { padding: scaleWidth(12), borderRadius: scaleWidth(14), gap: scaleHeight(8) },
+        ]}
+      >
+        <Skeleton width="48%" height={scaleHeight(13)} borderRadius={4} />
+        <View style={{ flexDirection: 'row', gap: scaleWidth(8), alignItems: 'center' }}>
+          <Skeleton width="72%" height={scaleHeight(40)} borderRadius={scaleWidth(10)} />
+          <Skeleton width="25%" height={scaleHeight(40)} borderRadius={scaleWidth(10)} />
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: scaleWidth(10), alignItems: 'center' }}>
+        <Skeleton width="32%" height={scaleHeight(42)} borderRadius={scaleWidth(10)} />
+        <Skeleton width="65%" height={scaleHeight(42)} borderRadius={scaleWidth(10)} />
+      </View>
+      <Skeleton width="100%" height={scaleHeight(46)} borderRadius={scaleWidth(12)} />
+      <Skeleton width="100%" height={scaleHeight(220)} borderRadius={scaleWidth(16)} />
+      <ProductDetailsSectionsSkeleton />
+    </View>
+  );
+}
+
+/**
+ * Skeleton for Cart View while initial cart items load
+ */
+export function CartListSkeleton(): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View style={{ gap: scaleHeight(12), paddingTop: scaleHeight(8) }}>
+      <Skeleton width="100%" height={scaleHeight(44)} borderRadius={scaleWidth(12)} />
+      <View
+        style={[
+          styles.cardSkeleton,
+          { padding: scaleWidth(12), borderRadius: scaleWidth(14), gap: scaleHeight(12) },
+        ]}
+      >
+        {[0, 1].map((idx) => (
+          <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', gap: scaleWidth(12) }}>
+            <Skeleton width={scaleWidth(74)} height={scaleWidth(74)} borderRadius={scaleWidth(10)} />
+            <View style={{ flex: 1, gap: scaleHeight(6) }}>
+              <Skeleton width="78%" height={scaleHeight(14)} borderRadius={4} />
+              <Skeleton width="56%" height={scaleHeight(11)} borderRadius={4} />
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
+                <Skeleton width="24%" height={scaleHeight(16)} borderRadius={4} />
+                <Skeleton width="28%" height={scaleHeight(26)} borderRadius={scaleWidth(12)} />
+              </View>
+            </View>
+          </View>
+        ))}
+      </View>
+      <View
+        style={[
+          styles.cardSkeleton,
+          { padding: scaleWidth(14), borderRadius: scaleWidth(14), gap: scaleHeight(8) },
+        ]}
+      >
+        <Skeleton width="40%" height={scaleHeight(15)} borderRadius={4} />
+        <Skeleton width="100%" height={scaleHeight(12)} borderRadius={4} />
+        <Skeleton width="100%" height={scaleHeight(12)} borderRadius={4} />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Shape-matched List Skeleton for Verified Astrologers (Avatar + Online pill, Meta rows, Chat & Call buttons)
+ */
+export function VerifiedAstrologerListSkeleton({ count = 4 }: { count?: number }): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View style={{ paddingTop: scaleHeight(6) }}>
+      {Array.from({ length: count }).map((_, idx) => (
+        <View
+          key={idx}
+          style={[
+            styles.astrologerCardSkeleton,
+            {
+              flexDirection: 'row',
+              padding: scaleWidth(14),
+              borderRadius: scaleWidth(16),
+              marginBottom: scaleHeight(12),
+            },
+          ]}
+        >
+          <View style={{ alignItems: 'center', marginRight: scaleWidth(12) }}>
+            <Skeleton width={scaleWidth(76)} height={scaleWidth(76)} circle />
+            <Skeleton
+              width={scaleWidth(56)}
+              height={scaleHeight(18)}
+              borderRadius={scaleWidth(10)}
+              style={{ marginTop: scaleHeight(8) }}
+            />
+          </View>
+
+          <View style={{ flex: 1, justifyContent: 'space-between', gap: scaleHeight(6) }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: scaleWidth(6) }}>
+              <Skeleton width="58%" height={scaleHeight(16)} borderRadius={4} />
+              <Skeleton width={scaleWidth(54)} height={scaleHeight(16)} borderRadius={8} />
+            </View>
+            <Skeleton width="76%" height={scaleHeight(12)} borderRadius={4} />
+            <View style={{ flexDirection: 'row', gap: scaleWidth(12) }}>
+              <Skeleton width="44%" height={scaleHeight(11)} borderRadius={4} />
+              <Skeleton width="28%" height={scaleHeight(11)} borderRadius={4} />
+            </View>
+            <Skeleton width="32%" height={scaleHeight(12)} borderRadius={4} />
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginTop: scaleHeight(4),
+              }}
+            >
+              <Skeleton width="28%" height={scaleHeight(16)} borderRadius={4} />
+              <View style={{ flexDirection: 'row', gap: scaleWidth(8) }}>
+                <Skeleton width={scaleWidth(62)} height={scaleHeight(30)} borderRadius={scaleWidth(15)} />
+                <Skeleton width={scaleWidth(62)} height={scaleHeight(30)} borderRadius={scaleWidth(15)} />
+              </View>
+            </View>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Shape-matched List Skeleton for AI Astrologers (Rounded-square avatar, rating, 1 Chat pill button)
+ */
+export function AiAstrologerListSkeleton({ count = 4 }: { count?: number }): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View style={{ paddingTop: scaleHeight(6) }}>
+      {Array.from({ length: count }).map((_, idx) => (
+        <View
+          key={idx}
+          style={[
+            styles.astrologerCardSkeleton,
+            {
+              flexDirection: 'row',
+              padding: scaleWidth(14),
+              borderRadius: scaleWidth(16),
+              marginBottom: scaleHeight(12),
+            },
+          ]}
+        >
+          <Skeleton
+            width={scaleWidth(78)}
+            height={scaleWidth(78)}
+            borderRadius={scaleWidth(14)}
+            style={{ marginRight: scaleWidth(12) }}
+          />
+
+          <View style={{ flex: 1, justifyContent: 'space-between', gap: scaleHeight(5) }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Skeleton width="56%" height={scaleHeight(16)} borderRadius={4} />
+              <Skeleton width={scaleWidth(64)} height={scaleHeight(16)} borderRadius={8} />
+            </View>
+            <Skeleton width="34%" height={scaleHeight(12)} borderRadius={4} />
+            <Skeleton width="82%" height={scaleHeight(12)} borderRadius={4} />
+            <Skeleton width="54%" height={scaleHeight(11)} borderRadius={4} />
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginTop: scaleHeight(4),
+              }}
+            >
+              <Skeleton width="30%" height={scaleHeight(16)} borderRadius={4} />
+              <Skeleton width={scaleWidth(76)} height={scaleHeight(30)} borderRadius={scaleWidth(15)} />
+            </View>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Horizontal Category Pills Shimmer Skeleton (used on Online Puja & Chadhava explore screens)
+ */
+export function HorizontalPillsSkeleton({
+  count = 4,
+  pillHeight = 34,
+}: {
+  count?: number;
+  pillHeight?: number;
+}): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+  const widths = [64, 98, 114, 86, 94];
+
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: scaleWidth(8) }}>
+      {Array.from({ length: count }).map((_, idx) => (
+        <Skeleton
+          key={idx}
+          width={scaleWidth(widths[idx % widths.length])}
+          height={scaleHeight(pillHeight)}
+          borderRadius={scaleWidth(18)}
+        />
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Full-width Horizontal Row Puja Card Skeleton (matches OnlinePujaExploreView & SavedPujasView)
+ */
+export function OnlinePujaRowSkeleton({ count = 3 }: { count?: number }): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View>
+      {Array.from({ length: count }).map((_, idx) => (
+        <View
+          key={idx}
+          style={[
+            styles.pujaCardSkeleton,
+            {
+              flexDirection: 'row',
+              borderRadius: scaleWidth(14),
+              marginBottom: scaleHeight(14),
+            },
+          ]}
+        >
+          <Skeleton width={scaleWidth(110)} height={scaleHeight(112)} borderRadius={0} />
+          <View
+            style={{
+              flex: 1,
+              padding: scaleWidth(10),
+              justifyContent: 'space-between',
+              gap: scaleHeight(6),
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+              <Skeleton width="66%" height={scaleHeight(15)} borderRadius={4} />
+              <Skeleton width={scaleWidth(48)} height={scaleHeight(16)} borderRadius={8} />
+            </View>
+            <View style={{ gap: scaleHeight(4) }}>
+              <Skeleton width="92%" height={scaleHeight(11)} borderRadius={4} />
+              <Skeleton width="68%" height={scaleHeight(11)} borderRadius={4} />
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>
+              <Skeleton width="32%" height={scaleHeight(14)} borderRadius={4} />
+              <Skeleton width={scaleWidth(88)} height={scaleHeight(28)} borderRadius={scaleWidth(8)} />
+            </View>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Full-width Tall Catalog Card Skeleton (matches AllPujasView)
+ */
+export function CatalogPujaCardSkeleton({ count = 3 }: { count?: number }): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View>
+      {Array.from({ length: count }).map((_, idx) => (
+        <View
+          key={idx}
+          style={[
+            styles.pujaCardSkeleton,
+            {
+              borderRadius: scaleWidth(16),
+              marginBottom: scaleHeight(16),
+            },
+          ]}
+        >
+          <Skeleton width="100%" height={140} borderRadius={0} />
+          <View style={{ padding: scaleWidth(14), gap: scaleHeight(8) }}>
+            <Skeleton width="76%" height={scaleHeight(18)} borderRadius={5} />
+            <Skeleton width="96%" height={scaleHeight(12)} borderRadius={4} />
+            <Skeleton width="68%" height={scaleHeight(12)} borderRadius={4} />
+            <View style={{ flexDirection: 'row', gap: scaleWidth(12), marginTop: scaleHeight(2) }}>
+              <Skeleton width="42%" height={scaleHeight(12)} borderRadius={4} />
+              <Skeleton width="34%" height={scaleHeight(12)} borderRadius={4} />
+            </View>
+            <Skeleton width="58%" height={scaleHeight(22)} borderRadius={6} />
+            <View style={{ height: 1, backgroundColor: '#F3EFE6', marginVertical: scaleHeight(4) }} />
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View style={{ gap: scaleHeight(4) }}>
+                <Skeleton width={scaleWidth(44)} height={scaleHeight(10)} borderRadius={3} />
+                <Skeleton width={scaleWidth(72)} height={scaleHeight(18)} borderRadius={4} />
+              </View>
+              <Skeleton width={scaleWidth(112)} height={scaleHeight(36)} borderRadius={scaleWidth(18)} />
+            </View>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Editorial Full-width Chadhava Card Skeleton (matches ChadhavaExploreView)
+ */
+export function ChadhavaEditorialCardSkeleton({ count = 2 }: { count?: number }): React.JSX.Element {
+  const { scaleWidth, scaleHeight, contentWidth } = useResponsive();
+  const coverHeight = Math.round(Math.min(scaleHeight(196), contentWidth * 0.52));
+
+  return (
+    <View>
+      {Array.from({ length: count }).map((_, idx) => (
+        <View
+          key={idx}
+          style={[
+            styles.pujaCardSkeleton,
+            {
+              borderRadius: scaleWidth(16),
+              marginBottom: scaleHeight(16),
+            },
+          ]}
+        >
+          <Skeleton width="100%" height={coverHeight} borderRadius={0} />
+          <View style={{ padding: scaleWidth(14), gap: scaleHeight(8) }}>
+            <Skeleton width="58%" height={scaleHeight(12)} borderRadius={4} />
+            <Skeleton width="82%" height={scaleHeight(18)} borderRadius={5} />
+            <Skeleton width="94%" height={scaleHeight(12)} borderRadius={4} />
+            <Skeleton width="100%" height={scaleHeight(40)} borderRadius={scaleWidth(10)} />
+            <Skeleton width="100%" height={scaleHeight(40)} borderRadius={scaleWidth(10)} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Full-width Horizontal Row Chadhava Catalog Card Skeleton (matches ChadhavaCatalogView)
+ */
+export function ChadhavaCatalogRowSkeleton({ count = 3 }: { count?: number }): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View>
+      {Array.from({ length: count }).map((_, idx) => (
+        <View
+          key={idx}
+          style={[
+            styles.cardSkeleton,
+            {
+              flexDirection: 'row',
+              borderRadius: scaleWidth(14),
+              padding: scaleWidth(10),
+              marginBottom: scaleHeight(12),
+            },
+          ]}
+        >
+          <Skeleton
+            width={scaleWidth(94)}
+            height={scaleHeight(98)}
+            borderRadius={scaleWidth(10)}
+          />
+          <View style={{ flex: 1, marginLeft: scaleWidth(12), justifyContent: 'space-between', gap: scaleHeight(5) }}>
+            <Skeleton width={scaleWidth(72)} height={scaleHeight(16)} borderRadius={6} />
+            <Skeleton width="88%" height={scaleHeight(15)} borderRadius={4} />
+            <Skeleton width="66%" height={scaleHeight(11)} borderRadius={4} />
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 }}>
+              <Skeleton width="34%" height={scaleHeight(14)} borderRadius={4} />
+              <Skeleton width={scaleWidth(104)} height={scaleHeight(28)} borderRadius={scaleWidth(14)} />
+            </View>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Full Chadhava Details Page Skeleton (matches ChadhavaDetailsView carousel, badges, schedule & highlights)
+ */
+export function ChadhavaDetailsSkeleton(): React.JSX.Element {
+  const { scaleWidth, scaleHeight, horizontalPadding, contentWidth } = useResponsive();
+  const slideHeight = Math.round(Math.min(scaleHeight(240), contentWidth * 0.62));
+
+  return (
+    <View style={{ flex: 1, backgroundColor: '#FAF7F2', paddingHorizontal: horizontalPadding, paddingTop: scaleHeight(10), gap: scaleHeight(12) }}>
+      <Skeleton width="100%" height={slideHeight} borderRadius={scaleWidth(18)} />
+      <Skeleton width="84%" height={scaleHeight(24)} borderRadius={6} />
+      <Skeleton width="92%" height={scaleHeight(14)} borderRadius={4} />
+      <Skeleton width="54%" height={scaleHeight(26)} borderRadius={scaleWidth(13)} />
+      <View
+        style={[
+          styles.cardSkeleton,
+          { padding: scaleWidth(12), borderRadius: scaleWidth(14), gap: scaleHeight(8) },
+        ]}
+      >
+        <Skeleton width="76%" height={scaleHeight(13)} borderRadius={4} />
+        <Skeleton width="68%" height={scaleHeight(13)} borderRadius={4} />
+      </View>
+      <Skeleton width="100%" height={scaleHeight(84)} borderRadius={scaleWidth(14)} />
+      <View
+        style={[
+          styles.cardSkeleton,
+          { padding: scaleWidth(14), borderRadius: scaleWidth(14), gap: scaleHeight(8) },
+        ]}
+      >
+        <Skeleton width="42%" height={scaleHeight(16)} borderRadius={4} />
+        <Skeleton width="100%" height={scaleHeight(12)} borderRadius={4} />
+        <Skeleton width="90%" height={scaleHeight(12)} borderRadius={4} />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Shape-matched List Skeleton for My Puja Bookings & My Chadhava Offerings
+ */
+export function BookingListSkeleton({ count = 3 }: { count?: number }): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View style={{ gap: scaleHeight(14) }}>
+      {Array.from({ length: count }).map((_, idx) => (
+        <View
+          key={idx}
+          style={[
+            styles.cardSkeleton,
+            { padding: scaleWidth(16), borderRadius: scaleWidth(16), gap: scaleHeight(8) },
+          ]}
+        >
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <View style={{ flex: 1, marginRight: scaleWidth(10), gap: scaleHeight(5) }}>
+              <Skeleton width="46%" height={scaleHeight(11)} borderRadius={4} />
+              <Skeleton width="78%" height={scaleHeight(16)} borderRadius={4} />
+              <Skeleton width="58%" height={scaleHeight(12)} borderRadius={4} />
+            </View>
+            <Skeleton width={scaleWidth(78)} height={scaleHeight(24)} borderRadius={scaleWidth(12)} />
+          </View>
+          <View style={{ height: 1, backgroundColor: '#F3EFE6', marginVertical: scaleHeight(4) }} />
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Skeleton width="52%" height={scaleHeight(13)} borderRadius={4} />
+            <Skeleton width="22%" height={scaleHeight(16)} borderRadius={4} />
+          </View>
+          <Skeleton width="66%" height={scaleHeight(12)} borderRadius={4} />
+          <Skeleton width="100%" height={scaleHeight(44)} borderRadius={scaleWidth(10)} style={{ marginTop: scaleHeight(4) }} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Shape-matched List Skeleton for My Store Orders (matches MyOrdersView cards with item thumbs & total footer)
+ */
+export function OrderListSkeleton({ count = 3 }: { count?: number }): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View style={{ gap: scaleHeight(14) }}>
+      {Array.from({ length: count }).map((_, idx) => (
+        <View
+          key={idx}
+          style={[
+            styles.cardSkeleton,
+            { padding: scaleWidth(16), borderRadius: scaleWidth(16), gap: scaleHeight(10) },
+          ]}
+        >
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View style={{ flex: 1, gap: scaleHeight(4) }}>
+              <Skeleton width="56%" height={scaleHeight(12)} borderRadius={4} />
+              <Skeleton width="28%" height={scaleHeight(14)} borderRadius={4} />
+            </View>
+            <Skeleton width={scaleWidth(80)} height={scaleHeight(24)} borderRadius={scaleWidth(12)} />
+          </View>
+          <View style={{ height: 1, backgroundColor: '#F3EFE6' }} />
+          {[0, 1].map((itemIdx) => (
+            <View key={itemIdx} style={{ flexDirection: 'row', alignItems: 'center', gap: scaleWidth(10) }}>
+              <Skeleton width={scaleWidth(42)} height={scaleWidth(42)} borderRadius={scaleWidth(8)} />
+              <Skeleton width="54%" height={scaleHeight(13)} borderRadius={4} />
+              <Skeleton width="18%" height={scaleHeight(14)} borderRadius={4} style={{ marginLeft: 'auto' }} />
+            </View>
+          ))}
+          <View style={{ height: 1, backgroundColor: '#F3EFE6' }} />
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Skeleton width="30%" height={scaleHeight(12)} borderRadius={4} />
+            <Skeleton width="24%" height={scaleHeight(16)} borderRadius={4} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Shape-matched List Skeleton for My Chadhava Subscriptions (matches SubscriptionsScreen cards)
+ */
+export function SubscriptionListSkeleton({ count = 3 }: { count?: number }): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View style={{ gap: scaleHeight(12) }}>
+      {Array.from({ length: count }).map((_, idx) => (
+        <View
+          key={idx}
+          style={[
+            styles.cardSkeleton,
+            { padding: scaleWidth(14), borderRadius: scaleWidth(14), gap: scaleHeight(12) },
+          ]}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+            <Skeleton width={scaleWidth(56)} height={scaleWidth(56)} borderRadius={scaleWidth(10)} />
+            <View style={{ flex: 1, marginLeft: scaleWidth(12), gap: scaleHeight(6) }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Skeleton width="62%" height={scaleHeight(15)} borderRadius={4} />
+                <Skeleton width={scaleWidth(54)} height={scaleHeight(18)} borderRadius={scaleWidth(8)} />
+              </View>
+              <Skeleton width="50%" height={scaleHeight(13)} borderRadius={4} />
+              <Skeleton width="44%" height={scaleHeight(14)} borderRadius={4} />
+              <Skeleton width="56%" height={scaleHeight(11)} borderRadius={4} />
+            </View>
+          </View>
+          <Skeleton width="100%" height={scaleHeight(38)} borderRadius={scaleWidth(10)} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Shape-matched List Skeleton for Saved Kundlis (matches SavedKundlisScreen cards with 3 pill tiles)
+ */
+export function SavedKundlisSkeleton({ count = 3 }: { count?: number }): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View style={{ gap: scaleHeight(14) }}>
+      {Array.from({ length: count }).map((_, idx) => (
+        <View
+          key={idx}
+          style={[
+            styles.cardSkeleton,
+            { padding: scaleWidth(16), borderRadius: scaleWidth(16), gap: scaleHeight(10) },
+          ]}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Skeleton width={scaleWidth(42)} height={scaleWidth(42)} borderRadius={scaleWidth(12)} />
+            <View style={{ flex: 1, marginLeft: scaleWidth(12), gap: scaleHeight(5) }}>
+              <Skeleton width="52%" height={scaleHeight(16)} borderRadius={4} />
+              <Skeleton width="66%" height={scaleHeight(12)} borderRadius={4} />
+              <Skeleton width="44%" height={scaleHeight(12)} borderRadius={4} />
+            </View>
+            <Skeleton width={scaleWidth(24)} height={scaleWidth(24)} circle />
+          </View>
+          <View style={{ height: 1, backgroundColor: '#F3EFE6' }} />
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: scaleWidth(8) }}>
+            {[0, 1, 2].map((col) => (
+              <View
+                key={col}
+                style={{
+                  flex: 1,
+                  backgroundColor: '#FAF7F2',
+                  borderRadius: scaleWidth(10),
+                  padding: scaleWidth(8),
+                  gap: scaleHeight(4),
+                }}
+              >
+                <Skeleton width="55%" height={scaleHeight(10)} borderRadius={3} />
+                <Skeleton width="82%" height={scaleHeight(13)} borderRadius={4} />
+              </View>
+            ))}
+          </View>
+          <Skeleton width="38%" height={scaleHeight(13)} borderRadius={4} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Shape-matched Coupon Cards Skeleton (matches CouponCodeBox Available Coupons Modal)
+ */
+export function CouponListSkeleton({ count = 3 }: { count?: number }): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View style={{ paddingHorizontal: scaleWidth(16), paddingBottom: scaleHeight(22), gap: scaleHeight(10) }}>
+      {Array.from({ length: count }).map((_, idx) => (
+        <View
+          key={idx}
+          style={[
+            styles.cardSkeleton,
+            { padding: scaleWidth(12), borderRadius: scaleWidth(12), gap: scaleHeight(8) },
+          ]}
+        >
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Skeleton width={scaleWidth(92)} height={scaleHeight(26)} borderRadius={scaleWidth(8)} />
+            <Skeleton width={scaleWidth(72)} height={scaleHeight(28)} borderRadius={scaleWidth(14)} />
+          </View>
+          <Skeleton width="64%" height={scaleHeight(15)} borderRadius={4} />
+          <Skeleton width="80%" height={scaleHeight(12)} borderRadius={4} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Shape-matched History Skeleton for Past Palm Readings (matches PalmReadingScreen historyCard)
+ */
+export function PalmHistorySkeleton({ count = 2 }: { count?: number }): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View style={{ marginTop: scaleHeight(22) }}>
+      <Skeleton width="54%" height={scaleHeight(16)} borderRadius={4} style={{ marginBottom: scaleHeight(10) }} />
+      <View style={{ gap: scaleHeight(8) }}>
+        {Array.from({ length: count }).map((_, idx) => (
+          <View
+            key={idx}
+            style={[
+              styles.cardSkeleton,
+              {
+                flexDirection: 'row',
+                alignItems: 'center',
+                padding: scaleWidth(12),
+                borderRadius: scaleWidth(12),
+              },
+            ]}
+          >
+            <Skeleton width={scaleWidth(44)} height={scaleWidth(44)} borderRadius={scaleWidth(10)} />
+            <View style={{ flex: 1, marginLeft: scaleWidth(10), gap: scaleHeight(5) }}>
+              <Skeleton width="62%" height={scaleHeight(14)} borderRadius={4} />
+              <Skeleton width="44%" height={scaleHeight(11)} borderRadius={4} />
+            </View>
+            <Skeleton width={scaleWidth(16)} height={scaleWidth(16)} circle />
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Shape-matched Wallet Transaction History Skeleton (matches SettingsScreen txCard)
+ */
+export function TransactionListSkeleton({ count = 4 }: { count?: number }): React.JSX.Element {
+  const { scaleWidth, scaleHeight } = useResponsive();
+
+  return (
+    <View style={{ gap: scaleHeight(10) }}>
+      {Array.from({ length: count }).map((_, idx) => (
+        <View
+          key={idx}
+          style={[
+            styles.cardSkeleton,
+            { padding: scaleWidth(12), borderRadius: scaleWidth(12), gap: scaleHeight(8) },
+          ]}
+        >
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Skeleton width="58%" height={scaleHeight(14)} borderRadius={4} />
+            <Skeleton width="22%" height={scaleHeight(15)} borderRadius={4} />
+          </View>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Skeleton width="40%" height={scaleHeight(11)} borderRadius={4} />
+            <Skeleton width={scaleWidth(62)} height={scaleHeight(18)} borderRadius={scaleWidth(6)} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   skeletonBase: {
-    backgroundColor: '#E8E2D9',
+    backgroundColor: '#EBE3D7',
   },
   astrologerCardSkeleton: {
     backgroundColor: '#FFFFFF',

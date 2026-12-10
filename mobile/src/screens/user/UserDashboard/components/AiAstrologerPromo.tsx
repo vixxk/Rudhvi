@@ -1,16 +1,24 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
+import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 
 interface AiAstrologerPromoProps {
+  currentLanguage?: string;
+  startingPrice?: number;
   onChatPress?: () => void;
 }
 
-export default function AiAstrologerPromo({ onChatPress }: AiAstrologerPromoProps): React.JSX.Element {
+export default function AiAstrologerPromo({
+  currentLanguage = 'English',
+  startingPrice,
+  onChatPress,
+}: AiAstrologerPromoProps): React.JSX.Element {
   const { scaleFont, scaleWidth } = useResponsive();
+  const rev = useMemo(() => getRevisionTranslation(currentLanguage), [currentLanguage]);
   const avatarSize = scaleWidth(58);
 
   return (
@@ -39,7 +47,7 @@ export default function AiAstrologerPromo({ onChatPress }: AiAstrologerPromoProp
             { fontSize: scaleFont(14), lineHeight: scaleFont(18) },
           ]}
         >
-          Talk to AI Astrologer
+          {rev.aiPromoTitle}
         </Text>
 
         <Text
@@ -52,7 +60,7 @@ export default function AiAstrologerPromo({ onChatPress }: AiAstrologerPromoProp
             },
           ]}
         >
-          First 2 Minutes FREE
+          {rev.aiPromoSubtitle}
         </Text>
 
         <Text
@@ -65,7 +73,9 @@ export default function AiAstrologerPromo({ onChatPress }: AiAstrologerPromoProp
             },
           ]}
         >
-          Continue for just ₹19
+          {startingPrice && startingPrice > 0
+            ? `${rev.aiPromoDetailPrefix} • ₹${startingPrice}/min`
+            : rev.aiPromoDetailPrefix}
         </Text>
       </View>
 
@@ -89,7 +99,7 @@ export default function AiAstrologerPromo({ onChatPress }: AiAstrologerPromoProp
             },
           ]}
         >
-          Chat Now
+          {rev.aiPromoChatNow}
         </Text>
         <Ionicons
           name="arrow-forward"

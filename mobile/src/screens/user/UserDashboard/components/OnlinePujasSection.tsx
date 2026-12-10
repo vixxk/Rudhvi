@@ -1,11 +1,13 @@
-import React from 'react';
-import { View, Text, Image, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
+import React, { useMemo } from 'react';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { PujaCardSkeleton } from '../../common/Skeleton';
 import { getPujaTranslation } from '../../../../i18n/pujaTranslations';
+import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
+import { RitualImage } from '../../PujaBooking/components/PujaDetailsView';
 
 export interface PujaItem {
   id: string;
@@ -18,6 +20,9 @@ export interface PujaItem {
 }
 
 interface OnlinePujasSectionProps {
+  sectionTitle?: string;
+  ctaLabel?: string;
+  hideWhenEmpty?: boolean;
   pujas?: PujaItem[];
   isLoading?: boolean;
   onViewAllPress?: () => void;
@@ -26,19 +31,30 @@ interface OnlinePujasSectionProps {
 }
 
 export default function OnlinePujasSection({
+  sectionTitle,
+  ctaLabel,
+  hideWhenEmpty = false,
   pujas = [],
   isLoading = false,
   onViewAllPress,
   onBookPuja,
   currentLanguage = 'English',
-}: OnlinePujasSectionProps): React.JSX.Element {
+}: OnlinePujasSectionProps): React.JSX.Element | null {
   const { scaleFont, scaleWidth, pujaCardWidth, pujaImageHeight } = useResponsive();
+  const pujaStrings = useMemo(() => getPujaTranslation(currentLanguage), [currentLanguage]);
+  const revStrings = useMemo(() => getRevisionTranslation(currentLanguage), [currentLanguage]);
+  const resolvedSectionTitle = sectionTitle || pujaStrings.popularPujas;
+  const resolvedCtaLabel = ctaLabel || revStrings.participateLabel;
+
+  if (hideWhenEmpty && !isLoading && (!pujas || pujas.length === 0)) {
+    return null;
+  }
 
   return (
     <View style={styles.sectionContainer}>
       <View style={styles.headerRow}>
         <Text style={[styles.sectionTitle, { fontSize: scaleFont(19) }]}>
-          Popular Online Pujas
+          {resolvedSectionTitle}
         </Text>
 
         <TouchableOpacity
@@ -47,7 +63,7 @@ export default function OnlinePujasSection({
           style={styles.viewAllBtn}
         >
           <Text style={[styles.viewAllText, { fontSize: scaleFont(12.5) }]}>
-            View All
+            {revStrings.viewAllLabel}
           </Text>
           <Ionicons name="chevron-forward" size={scaleFont(13)} color={colors.primary} />
         </TouchableOpacity>
@@ -80,7 +96,7 @@ export default function OnlinePujasSection({
             >
               {/* Puja Image */}
               <View style={[styles.imageWrapper, { height: pujaImageHeight }]}>
-                <Image
+                <RitualImage
                   source={puja.image}
                   style={styles.pujaImage}
                   resizeMode="cover"
@@ -126,7 +142,7 @@ export default function OnlinePujasSection({
                         { fontSize: scaleFont(11.5) },
                       ]}
                     >
-                      Participate
+                      {resolvedCtaLabel}
                     </Text>
                   </TouchableOpacity>
                 </View>

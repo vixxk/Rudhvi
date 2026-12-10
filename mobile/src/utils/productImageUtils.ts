@@ -1,4 +1,30 @@
 import { ImageSourcePropType } from 'react-native';
+import { API_BASE_URL } from '../config/env';
+
+const SERVER_ORIGIN = API_BASE_URL.replace(/\/api\/v\d+\/?$/i, '').replace(/\/+$/, '');
+
+/**
+ * Resolves a remote, S3, data-URI, or backend-hosted (/uploads/...) media URL.
+ */
+export function resolveServerMediaUrl(raw?: string): string {
+  if (!raw || typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('file://') ||
+    trimmed.startsWith('blob:')
+  ) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/uploads/') || trimmed.startsWith('uploads/') || trimmed.startsWith('/media/')) {
+    const clean = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+    return `${SERVER_ORIGIN}${clean}`;
+  }
+  return trimmed;
+}
 
 const localShopImages: Record<string, any> = {
   thali: require('../../assets/shop/brass_thali.jpg'),
@@ -35,13 +61,15 @@ export function resolveStoreImage(
   // If string URL / path
   if (typeof imageUrl === 'string') {
     const trimmed = imageUrl.trim();
+    const resolvedRemote = resolveServerMediaUrl(trimmed);
     if (
-      trimmed.startsWith('http://') ||
-      trimmed.startsWith('https://') ||
-      trimmed.startsWith('data:') ||
-      trimmed.startsWith('file:')
+      resolvedRemote.startsWith('http://') ||
+      resolvedRemote.startsWith('https://') ||
+      resolvedRemote.startsWith('data:') ||
+      resolvedRemote.startsWith('file:') ||
+      resolvedRemote.startsWith('blob:')
     ) {
-      return { uri: trimmed };
+      return { uri: resolvedRemote };
     }
 
     const lower = trimmed.toLowerCase();

@@ -13,6 +13,7 @@ import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { getTranslation } from '../../../../i18n/translations';
+import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 import SunLogo from '../../UserDashboard/components/SunLogo';
 
 export interface CheckoutConfirmationModalProps {
@@ -22,6 +23,9 @@ export interface CheckoutConfirmationModalProps {
   itemsCount: number;
   subtotal: number;
   deliveryFee: number;
+  couponCode?: string;
+  couponDiscount?: number;
+  freeGiftLabel?: string;
   totalAmount: number;
   deliveryAddress: any;
   currentLanguage?: string;
@@ -35,6 +39,9 @@ export default function CheckoutConfirmationModal({
   itemsCount,
   subtotal,
   deliveryFee,
+  couponCode,
+  couponDiscount = 0,
+  freeGiftLabel,
   totalAmount,
   deliveryAddress,
   currentLanguage = 'English',
@@ -42,6 +49,7 @@ export default function CheckoutConfirmationModal({
 }: CheckoutConfirmationModalProps): React.JSX.Element | null {
   const { scaleFont, scaleWidth, scaleHeight, width, height } = useResponsive();
   const strings = getTranslation(currentLanguage);
+  const rev = getRevisionTranslation(currentLanguage);
 
   if (!visible) return null;
 
@@ -163,6 +171,28 @@ export default function CheckoutConfirmationModal({
                   ₹{subtotal.toLocaleString('en-IN')}
                 </Text>
               </View>
+
+              {couponDiscount > 0 && (
+                <View style={[styles.billRow, { marginTop: scaleHeight(6) }]}>
+                  <Text style={[styles.billLabel, { fontSize: scaleFont(12), color: '#15803D' }]}>
+                    {rev.couponDiscountLabel} {couponCode ? `(${couponCode})` : ''}
+                  </Text>
+                  <Text style={[styles.billValue, { fontSize: scaleFont(13), color: '#15803D' }]}>
+                    -₹{Math.round(couponDiscount).toLocaleString('en-IN')}
+                  </Text>
+                </View>
+              )}
+
+              {freeGiftLabel ? (
+                <View style={[styles.billRow, { marginTop: scaleHeight(6) }]}>
+                  <Text style={[styles.billLabel, { fontSize: scaleFont(12), color: '#15803D' }]}>
+                    {rev.freeGiftLabel} {couponCode ? `(${couponCode})` : ''}
+                  </Text>
+                  <Text style={[styles.billValue, { fontSize: scaleFont(12.5), color: '#15803D' }]}>
+                    {freeGiftLabel}
+                  </Text>
+                </View>
+              ) : null}
 
               <View style={[styles.billRow, { marginTop: scaleHeight(6) }]}>
                 <Text style={[styles.billLabel, { fontSize: scaleFont(12) }]}>

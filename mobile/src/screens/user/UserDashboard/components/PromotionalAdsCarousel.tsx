@@ -47,6 +47,8 @@ export default function PromotionalAdsCarousel({
 
   const scrollRef = useRef<any>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [measuredSlideWidth, setMeasuredSlideWidth] = useState(0);
+  const slideWidth = measuredSlideWidth > 0 ? measuredSlideWidth : contentWidth;
 
   // Consolidate banner items (from banners array, strictly no dummy fallbacks)
   const items: AdBannerItem[] = React.useMemo(() => {
@@ -59,13 +61,13 @@ export default function PromotionalAdsCarousel({
 
   // Automatic carousel slide timer (every 5 seconds)
   useEffect(() => {
-    if (items.length <= 1) return;
+    if (items.length <= 1 || slideWidth <= 0) return;
 
     const timer = setInterval(() => {
       setActiveIndex((prevIndex) => {
         const nextIndex = (prevIndex + 1) % items.length;
         scrollRef.current?.scrollTo({
-          x: nextIndex * contentWidth,
+          x: nextIndex * slideWidth,
           animated: true,
         });
         return nextIndex;
@@ -73,11 +75,11 @@ export default function PromotionalAdsCarousel({
     }, 5000);
 
     return () => clearInterval(timer);
-  }, [items.length, contentWidth]);
+  }, [items.length, slideWidth]);
 
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const scrollOffset = event.nativeEvent.contentOffset.x;
-    const index = Math.round(scrollOffset / (contentWidth || 1));
+    const index = Math.round(scrollOffset / (slideWidth || 1));
     if (index !== activeIndex && index >= 0 && index < items.length) {
       setActiveIndex(index);
     }
@@ -120,36 +122,49 @@ export default function PromotionalAdsCarousel({
 
   return (
     <View style={[styles.outerContainer, { width: contentWidth, height: promoHeight, marginBottom: scaleWidth(10) }]}>
-      <ScrollView
-        ref={scrollRef}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        onMomentumScrollEnd={handleScroll}
-        decelerationRate="fast"
-        style={styles.scrollView}
+      <View
+        style={{ width: '100%', height: '100%' }}
+        onLayout={(e) => {
+          const w = e.nativeEvent.layout.width;
+          if (w > 0 && Math.abs(w - measuredSlideWidth) > 0.5) {
+            setMeasuredSlideWidth(w);
+          }
+        }}
       >
-        {items.map((item, index) => {
-          const resolvedImg = resolveBannerImage(item.image);
-          if (!resolvedImg) return null;
+        <ScrollView
+          ref={scrollRef}
+          horizontal
+          pagingEnabled
+          snapToInterval={slideWidth}
+          snapToAlignment="start"
+          disableIntervalMomentum
+          showsHorizontalScrollIndicator={false}
+          onMomentumScrollEnd={handleScroll}
+          decelerationRate="fast"
+          style={[styles.scrollView, { width: slideWidth, height: promoHeight }]}
+        >
+          {items.map((item, index) => {
+            const resolvedImg = resolveBannerImage(item.image);
+            if (!resolvedImg) return null;
 
-          return (
-            <TouchableOpacity
-              key={item.id || `promo-${index}`}
-              activeOpacity={0.92}
-              onPress={() => handlePressItem(item)}
-              style={[styles.slideCard, { width: contentWidth, height: promoHeight }]}
-            >
-              {/* Only Image - No text, gradient, or overlays */}
-              <Image
-                source={resolvedImg}
-                style={styles.bgImage}
-                resizeMode="cover"
-              />
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
+            return (
+              <TouchableOpacity
+                key={item.id || `promo-${index}`}
+                activeOpacity={0.92}
+                onPress={() => handlePressItem(item)}
+                style={[styles.slideCard, { width: slideWidth, height: promoHeight }]}
+              >
+                {/* Only Image - No text, gradient, or overlays */}
+                <Image
+                  source={resolvedImg}
+                  style={styles.bgImage}
+                  resizeMode="cover"
+                />
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
 
       {/* Pagination Dots (bottom center) */}
       {items.length > 1 && (

@@ -13,6 +13,7 @@ import { useResponsive } from '../../../theme/useResponsive';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { getTranslation } from '../../../i18n/translations';
+import { getRevisionTranslation } from '../../../i18n/revisionTranslations';
 import { useNotifications, AppNotification } from '../../../context/NotificationContext';
 import SunLogo from '../UserDashboard/components/SunLogo';
 import DivineConfirmModal from '../common/DivineConfirmModal';
@@ -22,12 +23,16 @@ interface NotificationsScreenProps {
   onBackPress: () => void;
   currentLanguage?: string;
   onNavigateRecharge?: () => void;
-  onNavigatePuja?: () => void;
-  onNavigateShop?: () => void;
+  onNavigatePuja?: (params?: Record<string, any>) => void;
+  onNavigateChadhava?: (params?: Record<string, any>) => void;
+  onNavigateShop?: (params?: Record<string, any>) => void;
   onNavigateCart?: () => void;
-  onNavigateOrders?: () => void;
-  onNavigateAstrologers?: () => void;
+  onNavigateOrders?: (params?: Record<string, any>) => void;
+  onNavigateSubscriptions?: (params?: Record<string, any>) => void;
+  onNavigateAstrologers?: (params?: Record<string, any>) => void;
+  onNavigateConsultationChat?: (params?: Record<string, any>) => void;
   onNavigateRashifal?: () => void;
+  onNavigateProfile?: () => void;
 }
 
 export default function NotificationsScreen({
@@ -35,15 +40,20 @@ export default function NotificationsScreen({
   currentLanguage = 'English',
   onNavigateRecharge,
   onNavigatePuja,
+  onNavigateChadhava,
   onNavigateShop,
   onNavigateCart,
   onNavigateOrders,
+  onNavigateSubscriptions,
   onNavigateAstrologers,
+  onNavigateConsultationChat,
   onNavigateRashifal,
+  onNavigateProfile,
 }: NotificationsScreenProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth, scaleHeight, width } = useResponsive();
   const strings = useMemo(() => getTranslation(currentLanguage), [currentLanguage]);
+  const revStrings = useMemo(() => getRevisionTranslation(currentLanguage), [currentLanguage]);
 
   const {
     notifications,
@@ -77,21 +87,40 @@ export default function NotificationsScreen({
       await markAsRead(item.notificationId);
     }
 
-    if (item.actionRoute === 'recharge' && onNavigateRecharge) {
+    const params = item.actionParams || {};
+    const route = item.actionRoute || '';
+
+    if (route === 'recharge' && onNavigateRecharge) {
       onNavigateRecharge();
-    } else if ((item.actionRoute === 'cart' || item.actionRoute === 'shop_cart') && (onNavigateCart || onNavigateShop)) {
+    } else if ((route === 'cart' || route === 'shop_cart') && (onNavigateCart || onNavigateShop)) {
       if (onNavigateCart) onNavigateCart();
-      else if (onNavigateShop) onNavigateShop();
-    } else if ((item.actionRoute === 'puja_booking' || item.actionRoute === 'my_puja_bookings') && onNavigatePuja) {
-      onNavigatePuja();
-    } else if (item.actionRoute === 'shop' && onNavigateShop) {
-      onNavigateShop();
-    } else if ((item.actionRoute === 'orders' || item.actionRoute === 'my_orders' || item.type === 'order') && onNavigateOrders) {
-      onNavigateOrders();
-    } else if (item.actionRoute === 'verified_astrologers' && onNavigateAstrologers) {
-      onNavigateAstrologers();
-    } else if (item.actionRoute === 'rashifal' && onNavigateRashifal) {
+      else if (onNavigateShop) onNavigateShop(params);
+    } else if (route === 'subscriptions' && (onNavigateSubscriptions || onNavigateChadhava)) {
+      if (onNavigateSubscriptions) onNavigateSubscriptions(params);
+      else onNavigateChadhava?.(params);
+    } else if (
+      (route === 'my_offerings' ||
+        route === 'chadhava' ||
+        params?.moduleType === 'chadhava') &&
+      (onNavigateChadhava || onNavigatePuja)
+    ) {
+      if (onNavigateChadhava) onNavigateChadhava(params);
+      else onNavigatePuja?.(params);
+    } else if ((route === 'puja_booking' || route === 'my_puja_bookings') && onNavigatePuja) {
+      onNavigatePuja(params);
+    } else if (route === 'shop' && onNavigateShop) {
+      onNavigateShop(params);
+    } else if ((route === 'orders' || route === 'my_orders' || item.type === 'order') && onNavigateOrders) {
+      onNavigateOrders(params);
+    } else if (route === 'consultation_chat' && (onNavigateConsultationChat || onNavigateAstrologers)) {
+      if (onNavigateConsultationChat) onNavigateConsultationChat(params);
+      else onNavigateAstrologers?.(params);
+    } else if (route === 'verified_astrologers' && onNavigateAstrologers) {
+      onNavigateAstrologers(params);
+    } else if (route === 'rashifal' && onNavigateRashifal) {
       onNavigateRashifal();
+    } else if (route === 'profile' && onNavigateProfile) {
+      onNavigateProfile();
     }
   };
 
@@ -122,7 +151,7 @@ export default function NotificationsScreen({
       case 'recharge':
         return { name: 'wallet', color: '#2E7D32', bg: '#E8F5E9' };
       case 'puja':
-        return { name: 'flame', color: '#9E1B22', bg: '#FFF1F2' };
+        return { name: 'flower', color: '#9E1B22', bg: '#FFF1F2' };
       case 'order':
         return { name: 'cube', color: '#1976D2', bg: '#E3F2FD' };
       case 'consultation':
@@ -437,26 +466,44 @@ export default function NotificationsScreen({
                   {notif.message}
                 </Text>
 
-                {/* Action Footer if action exists */}
+                {/* Action Button if action exists */}
                 {notif.actionRoute || notif.type === 'order' ? (
                   <View style={[styles.actionRow, { marginTop: scaleHeight(10) }]}>
-                    <View style={styles.actionPill}>
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={() => handleNotificationPress(notif)}
+                      style={styles.actionPill}
+                    >
                       <Text style={[styles.actionPillText, { fontSize: scaleFont(11) }]}>
                         {notif.actionRoute === 'recharge'
                           ? 'Recharge Wallet →'
-                          : (notif.actionRoute === 'cart' || notif.actionRoute === 'shop_cart')
+                          : notif.actionRoute === 'cart' || notif.actionRoute === 'shop_cart'
                           ? 'Complete Order →'
-                          : notif.actionRoute === 'puja_booking'
+                          : notif.actionRoute === 'subscriptions'
+                          ? 'View Subscriptions →'
+                          : notif.actionRoute === 'my_offerings' ||
+                            notif.actionRoute === 'chadhava' ||
+                            notif.actionParams?.moduleType === 'chadhava'
+                          ? revStrings.notifActionViewOffering
+                          : notif.actionRoute === 'puja_booking' || notif.actionRoute === 'my_puja_bookings'
                           ? 'View Puja Details →'
                           : notif.actionRoute === 'shop'
-                          ? 'Explore Store →'
-                          : (notif.actionRoute === 'orders' || notif.actionRoute === 'my_orders' || notif.type === 'order')
-                          ? 'View Order →'
+                          ? notif.actionParams?.productId
+                            ? 'View Store Item →'
+                            : 'Explore Store →'
+                          : notif.actionRoute === 'orders' || notif.actionRoute === 'my_orders' || notif.type === 'order'
+                          ? 'Track Order →'
+                          : notif.actionRoute === 'consultation_chat'
+                          ? 'Open Consultation →'
+                          : notif.actionRoute === 'verified_astrologers'
+                          ? 'View Astrologers →'
                           : notif.actionRoute === 'rashifal'
                           ? 'View Rashifal →'
-                          : 'Explore →'}
+                          : notif.actionRoute === 'profile'
+                          ? 'View Profile →'
+                          : 'Open →'}
                       </Text>
-                    </View>
+                    </TouchableOpacity>
                   </View>
                 ) : null}
               </TouchableOpacity>
