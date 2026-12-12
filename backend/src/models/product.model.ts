@@ -52,6 +52,7 @@ export interface IProduct extends Document {
   subtitle: string;
   brand?: string;
   category: string;
+  storeType?: 'puja_samagri' | 'spiritual_store';
   sku?: string;
   price: number;
   originalPrice?: number;
@@ -146,6 +147,11 @@ const productSchema = new Schema<IProduct>(
     subtitle: { type: String, default: '', trim: true },
     brand: { type: String, default: 'Rudhvi Originals', trim: true },
     category: { type: String, required: true, index: true },
+    storeType: {
+      type: String,
+      enum: ['puja_samagri', 'spiritual_store'],
+      default: 'spiritual_store',
+    },
     sku: { type: String, trim: true, index: true },
     price: { type: Number, required: true },
     originalPrice: { type: Number, default: 0 },

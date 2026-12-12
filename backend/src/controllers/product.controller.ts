@@ -1,8 +1,73 @@
 import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { Product, IProduct } from '../models/product.model';
+import { Order } from '../models/order.model';
+import { inMemoryOrders } from './order.controller';
 import { getOrSeedStoreSettings } from './storeAndCoupon.controller';
 import { sendSuccess, sendError } from '../utils/apiResponse';
+
+async function hasUserPurchasedProduct(
+  product: any,
+  userId?: string,
+  userPhone?: string
+): Promise<boolean> {
+  const cleanUserId = String(userId || '').trim();
+  const rawPhone = String(userPhone || '').replace(/\D/g, '');
+  const last10Phone = rawPhone.length >= 10 ? rawPhone.slice(-10) : rawPhone;
+
+  const userMatchOr: any[] = [];
+  if (cleanUserId && cleanUserId !== 'default_user') {
+    userMatchOr.push({ userId: cleanUserId });
+  }
+  if (last10Phone) {
+    userMatchOr.push({ customerPhone: new RegExp(`${last10Phone}$`) });
+  }
+  if (userMatchOr.length === 0) return false;
+
+  const productCandidates = [
+    product?._id ? String(product._id) : '',
+    product?.id ? String(product.id) : '',
+    product?.sku ? String(product.sku) : '',
+  ].filter(Boolean);
+  const productTitle = String(product?.title || '').trim();
+
+  const itemOr: any[] = [];
+  if (productCandidates.length > 0) {
+    itemOr.push({ 'items.productId': { $in: productCandidates } });
+  }
+  if (productTitle) {
+    itemOr.push({ 'items.title': productTitle });
+  }
+  if (itemOr.length === 0) return false;
+
+  try {
+    if (mongoose.connection.readyState === 1) {
+      const found = await Order.exists({
+        $and: [{ $or: userMatchOr }, { $or: itemOr }],
+      });
+      if (found) return true;
+    }
+  } catch {
+    // Fallback to in-memory orders below
+  }
+
+  for (const order of inMemoryOrders.values()) {
+    const orderPhone = String(order?.customerPhone || '').replace(/\D/g, '');
+    const matchesUser =
+      (cleanUserId && cleanUserId !== 'default_user' && order?.userId === cleanUserId) ||
+      (last10Phone && orderPhone.endsWith(last10Phone));
+    if (!matchesUser) continue;
+    const orderItems = Array.isArray(order?.items) ? order.items : [];
+    const matchesItem = orderItems.some(
+      (it: any) =>
+        productCandidates.includes(String(it?.productId || '')) ||
+        (productTitle && String(it?.title || '').trim() === productTitle)
+    );
+    if (matchesItem) return true;
+  }
+
+  return false;
+}
 
 export const SEED_PRODUCTS: Partial<IProduct>[] = [
   {
@@ -220,6 +285,10 @@ export async function getProductById(req: Request, res: Response): Promise<void>
       recommendedProducts = [];
     }
 
+    const reqUserId = typeof req.query.userId === 'string' ? req.query.userId : '';
+    const reqUserPhone = typeof req.query.userPhone === 'string' ? req.query.userPhone : '';
+    const hasPurchased = await hasUserPurchasedProduct(product, reqUserId, reqUserPhone);
+
     const images =
       Array.isArray(product.images) && product.images.length > 0
         ? product.images.filter(Boolean)
@@ -232,6 +301,8 @@ export async function getProductById(req: Request, res: Response): Promise<void>
       images,
       recommendedProducts,
       storeSettings,
+      hasPurchased,
+      canReview: hasPurchased,
     });
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to fetch product');
@@ -254,6 +325,12 @@ function normalizeProductWritePayload(body: any) {
     subtitle: body.subtitle ?? body.description ?? '',
     brand: body.brand || 'Rudhvi Originals',
     category: body.category || 'spiritual_items',
+    storeType:
+      body.storeType === 'puja_samagri' || body.storeType === 'spiritual_store'
+        ? body.storeType
+        : /samagri|havan|gangajal|thali|diya|dhoop|incense|kit/i.test(String(body.category || ''))
+        ? 'puja_samagri'
+        : 'spiritual_store',
     sku: body.sku || '',
     price: Number(body.price) || 0,
     originalPrice:
@@ -341,9 +418,16 @@ export async function updateProduct(req: Request, res: Response): Promise<void> 
     }
 
     let updated: any = null;
-    try {
+    if (mongoose.isValidObjectId(id)) {
       updated = await Product.findByIdAndUpdate(id, { $set: updateSet }, { new: true }).lean();
-    } catch {}
+    } else {
+      updated = await Product.findOneAndUpdate({ sku: id }, { $set: updateSet }, { new: true }).lean();
+    }
+
+    if (!updated && mongoose.connection.readyState === 1) {
+      sendError(res, 404, 'Product not found');
+      return;
+    }
 
     sendSuccess(res, 200, 'Product updated successfully', updated || { _id: id, ...updateSet });
   } catch (error: any) {
@@ -356,25 +440,61 @@ export async function updateProduct(req: Request, res: Response): Promise<void> 
  */
 export async function addProductReview(req: Request, res: Response): Promise<void> {
   try {
-    const { id } = req.params;
+    const rawId = req.params.id;
+    const id = Array.isArray(rawId) ? rawId[0] : String(rawId || '');
     const body = req.body || {};
+
+    let targetProduct: any = null;
+    if (mongoose.isValidObjectId(id)) {
+      targetProduct = await Product.findById(id).lean();
+    }
+    if (!targetProduct) {
+      targetProduct = await Product.findOne({ sku: id }).lean();
+    }
+    if (!targetProduct) {
+      sendError(res, 404, 'Product not found');
+      return;
+    }
+
+    const purchased = await hasUserPurchasedProduct(targetProduct, body.userId, body.userPhone);
+    if (!purchased) {
+      sendError(res, 403, 'Only verified buyers who have purchased this product can write a review.');
+      return;
+    }
+
     if (!body.userName && !body.text && !body.mediaUrl) {
       sendError(res, 400, 'Review content is required');
       return;
+    }
+    const reviewType = body.type === 'video' ? 'video' : 'text';
+    const cleanMediaUrl = String(body.mediaUrl || '').trim();
+    if (reviewType === 'video') {
+      if (!cleanMediaUrl) {
+        sendError(res, 400, 'Please upload a review video.');
+        return;
+      }
+      if (
+        cleanMediaUrl.startsWith('file:') ||
+        cleanMediaUrl.startsWith('content:') ||
+        cleanMediaUrl.startsWith('data:video/')
+      ) {
+        sendError(res, 400, 'Review video must be uploaded to AWS S3 before submitting.');
+        return;
+      }
     }
     const review = {
       id: `rev-${Date.now()}`,
       userId: String(body.userId || ''),
       userName: String(body.userName || 'Verified Devotee').trim(),
       rating: Math.max(1, Math.min(5, Number(body.rating) || 5)),
-      type: body.type === 'video' ? 'video' : 'text',
+      type: reviewType,
       text: String(body.text || '').trim(),
-      mediaUrl: String(body.mediaUrl || '').trim(),
+      mediaUrl: reviewType === 'video' ? cleanMediaUrl : '',
       createdAt: new Date(),
     };
 
     const updated = await Product.findByIdAndUpdate(
-      id,
+      targetProduct._id,
       {
         $push: { reviews: { $each: [review], $position: 0 } },
         $inc: { reviewCount: 1 },

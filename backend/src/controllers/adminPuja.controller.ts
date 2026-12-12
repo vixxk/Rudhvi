@@ -817,9 +817,21 @@ export async function getProductInventory(req: Request, res: Response): Promise<
     try {
       const query: any = {};
       if (type === 'puja_samagri' || type === 'samagri') {
-        query.category = { $regex: SAMAGRI_REGEX };
+        query.$or = [
+          { storeType: 'puja_samagri' },
+          {
+            storeType: { $nin: ['spiritual_store'] },
+            category: { $regex: SAMAGRI_REGEX },
+          },
+        ];
       } else if (type === 'spiritual_store' || type === 'spiritual') {
-        query.category = { $regex: SPIRITUAL_REGEX };
+        query.$or = [
+          { storeType: 'spiritual_store' },
+          {
+            storeType: { $nin: ['puja_samagri'] },
+            category: { $regex: SPIRITUAL_REGEX },
+          },
+        ];
       }
       dbProducts = await Product.find(query).sort({ createdAt: -1 }).lean();
     } catch {
@@ -840,6 +852,7 @@ export async function getProductInventory(req: Request, res: Response): Promise<
         name: p.title,
         subtitle: p.subtitle || 'Storefront listing',
         category: p.category,
+        storeType: p.storeType || (SAMAGRI_REGEX.test(String(p.category || '')) ? 'puja_samagri' : 'spiritual_store'),
         sku: p.sku || `RD-SKU-${100 + idx}`,
         image: primaryImg,
         imageUrl: primaryImg,
@@ -1324,6 +1337,23 @@ export async function getProductOrderShipping(req: Request, res: Response): Prom
         inventoryStatus: 'Database verified',
         price: `₹${firstItem?.price ?? orderDoc.totalAmount ?? 0}`,
       },
+      items: Array.isArray(orderDoc.items)
+        ? orderDoc.items.map((item: any) => ({
+            productId: item.productId || '',
+            title: item.title || 'Store Item',
+            variantLabel: item.variantLabel || '',
+            quantity: item.quantity || 1,
+            price: item.price ?? 0,
+            isAddOn: Boolean(item.isAddOn),
+            isFreeGift: Boolean(item.isFreeGift),
+          }))
+        : [],
+      createdAt: orderDoc.createdAt || null,
+      customerEmail: orderDoc.customerEmail || '',
+      paymentStatus: orderDoc.paymentStatus || 'Paid',
+      paymentMethod: orderDoc.paymentMethod || 'UPI',
+      couponCode: orderDoc.couponCode || '',
+      notes: orderDoc.notes || '',
       customer: customerName,
       contact: customerContact,
       address: customerAddress,

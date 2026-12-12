@@ -76,6 +76,14 @@ import {
   getRevisionSeedStatusEndpoint,
   runRevisionSeedOnceEndpoint,
 } from '../controllers/storeAndCoupon.controller';
+import {
+  listAdminStoreCategories,
+  createStoreCategory,
+  updateStoreCategory,
+  updateStoreCategoryProducts,
+  deleteStoreCategory,
+} from '../controllers/storeCategory.controller';
+import { globalSearchAdmin } from '../controllers/adminSearch.controller';
 
 const router = Router();
 
@@ -89,6 +97,9 @@ router.use(requireAdminAuth);
 // Session verification
 router.get('/me', getAdminSession);
 router.get('/auth/me', getAdminSession);
+
+// Global Admin Search (Unified ID, #ID, phone, email, SKU, name search across DB)
+router.get('/global-search', globalSearchAdmin);
 
 // Screen 03: Online Puja Catalogue
 router.get('/puja-catalogue', getAdminPujaCatalogue);
@@ -178,6 +189,13 @@ router.get('/chadhava-subscriptions', listAdminSubscriptions);
 // Store Global Settings (Trust Cards, Partner Logos, Pincode Rules)
 router.get('/store-settings', getStoreSettingsEndpoint);
 router.put('/store-settings', updateStoreSettingsEndpoint);
+
+// Store Categories Management (Create, Edit, Image, Visibility in App, Edit Category Products)
+router.get('/store-categories', listAdminStoreCategories);
+router.post('/store-categories', createStoreCategory);
+router.put('/store-categories/:id', updateStoreCategory);
+router.put('/store-categories/:id/products', updateStoreCategoryProducts);
+router.delete('/store-categories/:id', deleteStoreCategory);
 
 // Coupons Management (Spec 3.2)
 router.get('/coupons', listAdminCoupons);

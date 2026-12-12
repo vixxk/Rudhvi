@@ -1,6 +1,7 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import {
+  getS3Config,
   uploadBufferToS3,
   createPresignedUploadUrl,
   createPresignedReadUrl,
@@ -12,12 +13,13 @@ import {
 } from '../utils/videoNormalizer';
 
 const router = Router();
+export const MAX_MEDIA_UPLOAD_BYTES = 60 * 1024 * 1024; // 60 MB max for images/videos
 
 // In-memory multer storage so media never touches local disk and streams directly to AWS S3
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 50 * 1024 * 1024, // 50 MB max for images/videos
+    fileSize: MAX_MEDIA_UPLOAD_BYTES,
   },
   fileFilter: (_req, file, cb) => {
     const allowedPrefixes = ['image/', 'video/', 'application/pdf'];
@@ -31,6 +33,26 @@ const upload = multer({
     cb(null, true);
   },
 });
+
+const handleSingleMediaUpload = (req: Request, res: Response, next: NextFunction): void => {
+  upload.single('file')(req, res, (err: any) => {
+    if (!err) {
+      next();
+      return;
+    }
+    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+      res.status(413).json({
+        success: false,
+        message: 'Video or file size exceeds the 60 MB limit.',
+      });
+      return;
+    }
+    res.status(400).json({
+      success: false,
+      message: err?.message || 'Invalid media upload request.',
+    });
+  });
+};
 
 /**
  * GET /api/v1/media/health
@@ -52,7 +74,7 @@ router.get('/health', async (_req: Request, res: Response) => {
  * POST /api/v1/media/upload
  * Uploads an image, video, or PDF directly to AWS S3
  */
-router.post('/upload', upload.single('file'), async (req: Request, res: Response) => {
+router.post('/upload', handleSingleMediaUpload, async (req: Request, res: Response) => {
   try {
     const file = req.file;
     const folder =
@@ -66,7 +88,16 @@ router.post('/upload', upload.single('file'), async (req: Request, res: Response
       let uploadMime = file.mimetype;
       let durationSeconds = 0;
 
-      if ((file.mimetype || '').toLowerCase().startsWith('video/')) {
+      const isVideo = (file.mimetype || '').toLowerCase().startsWith('video/');
+      if (isVideo && folder.includes('review') && !getS3Config().isConfigured) {
+        res.status(503).json({
+          success: false,
+          message: 'AWS S3 storage is not configured for review videos.',
+        });
+        return;
+      }
+
+      if (isVideo) {
         const normalized = await normalizeVideoBufferForStreaming({
           buffer: file.buffer,
           originalName: file.originalname,
@@ -76,6 +107,14 @@ router.post('/upload', upload.single('file'), async (req: Request, res: Response
         uploadName = normalized.originalName;
         uploadMime = normalized.mimeType;
         durationSeconds = normalized.durationSeconds;
+      }
+
+      if (isVideo && uploadBuf.length > MAX_MEDIA_UPLOAD_BYTES) {
+        res.status(413).json({
+          success: false,
+          message: 'Video file size must not exceed 60 MB.',
+        });
+        return;
       }
 
       const result = await uploadBufferToS3({
@@ -110,9 +149,26 @@ router.post('/upload', upload.single('file'), async (req: Request, res: Response
       }
 
       let buffer: Buffer = Buffer.from(rawBase64, 'base64');
-      let originalName = req.body?.originalName || `media_${Date.now()}.${mimeType.split('/')[1] || 'jpg'}`;
+      if (buffer.length > MAX_MEDIA_UPLOAD_BYTES) {
+        res.status(413).json({
+          success: false,
+          message: 'Uploaded file exceeds the 60 MB size limit.',
+        });
+        return;
+      }
 
-      if ((mimeType || '').toLowerCase().startsWith('video/')) {
+      let originalName = req.body?.originalName || `media_${Date.now()}.${mimeType.split('/')[1] || 'jpg'}`;
+      const isVideo = (mimeType || '').toLowerCase().startsWith('video/');
+
+      if (isVideo && folder.includes('review') && !getS3Config().isConfigured) {
+        res.status(503).json({
+          success: false,
+          message: 'AWS S3 storage is not configured for review videos.',
+        });
+        return;
+      }
+
+      if (isVideo) {
         const normalized = await normalizeVideoBufferForStreaming({
           buffer,
           originalName,

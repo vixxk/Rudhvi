@@ -70,6 +70,53 @@ function resolveChadhavaDirectPricing(source: any, legacyPkg?: any) {
   };
 }
 
+function sanitizePackageOverrides(
+  rawOverrides: any,
+  allowedPackageIds?: string[]
+): Array<{ packageId: string; priceOverride: number }> {
+  if (!Array.isArray(rawOverrides)) return [];
+  const allowedSet = allowedPackageIds ? new Set(allowedPackageIds.map(String)) : null;
+  const seen = new Set<string>();
+  const cleaned: Array<{ packageId: string; priceOverride: number }> = [];
+  for (const entry of rawOverrides) {
+    if (!entry) continue;
+    const pkgId = String(entry.packageId || entry._id || entry.id || '').trim();
+    if (!pkgId || seen.has(pkgId)) continue;
+    if (allowedSet && !allowedSet.has(pkgId)) continue;
+    const rawVal = entry.priceOverride;
+    if (rawVal === undefined || rawVal === null || rawVal === '') continue;
+    const price = Number(rawVal);
+    if (!Number.isFinite(price) || price < 0) continue;
+    seen.add(pkgId);
+    cleaned.push({ packageId: pkgId, priceOverride: price });
+  }
+  return cleaned;
+}
+
+function applyPackageOverridesToDocs(
+  packages: any[],
+  rawOverrides?: any[]
+): any[] {
+  const overrideMap = new Map<string, number>();
+  sanitizePackageOverrides(rawOverrides).forEach((o) => {
+    overrideMap.set(o.packageId, o.priceOverride);
+  });
+  return packages.map((pkg: any) => {
+    const id = String(pkg._id || pkg.id);
+    const override = overrideMap.get(id);
+    if (override === undefined) {
+      return pkg;
+    }
+    return {
+      ...pkg,
+      basePrice: Number(pkg.price ?? pkg.oneTimePrice ?? 0),
+      price: override,
+      oneTimePrice: override,
+      priceOverride: override,
+    };
+  });
+}
+
 function computeMinPackagePrice(
   packages: any[],
   moduleType: PujaModuleType,
@@ -270,15 +317,13 @@ export async function hydratePujaDocuments(docs: any[], moduleType: PujaModuleTy
     const categoryName = resolvedCategory?.name || doc.category || '';
 
     const pkgIds = extractObjectIds(doc.packageIds);
-    const resolvedPackages = pkgIds
+    const orderedPackages = pkgIds
       .map((id) => pkgMap.get(id))
-      .filter((p: any) => p && p.active !== false)
-      .sort(
-        (a: any, b: any) =>
-          Number(a.sortOrder || 0) - Number(b.sortOrder || 0) ||
-          Number(a.devoteeCount || 1) - Number(b.devoteeCount || 1) ||
-          Number(a.price || 0) - Number(b.price || 0)
-      );
+      .filter((p: any) => p && p.active !== false);
+    const resolvedPackages = applyPackageOverridesToDocs(
+      orderedPackages,
+      doc.packageOverrides
+    );
 
     // Fallback to legacy priceTiers if no modular packages attached yet
     const displayPackages =
@@ -1015,7 +1060,11 @@ export async function createAdminItem(req: Request, res: Response): Promise<void
     const { categoryId, categoryName } = await resolveItemCategory(body, moduleType);
     const isChadhava = moduleType === 'chadhava';
     const packageIds = isChadhava ? [] : extractObjectIds(body.packageIds);
-    const attachedPkgs = isChadhava ? [] : await PujaPackage.find({ _id: { $in: packageIds } }).lean();
+    const packageOverrides = isChadhava
+      ? []
+      : sanitizePackageOverrides(body.packageOverrides, packageIds);
+    const attachedPkgsRaw = isChadhava ? [] : await PujaPackage.find({ _id: { $in: packageIds } }).lean();
+    const attachedPkgs = applyPackageOverridesToDocs(attachedPkgsRaw, packageOverrides);
     const chadhavaPricing = isChadhava ? resolveChadhavaDirectPricing(body) : null;
     const startsFrom = isChadhava
       ? Number(chadhavaPricing?.startsFrom || 0)
@@ -1053,6 +1102,7 @@ export async function createAdminItem(req: Request, res: Response): Promise<void
       inclusions: String(body.inclusions || ''),
       supportWhatsApp: String(body.supportWhatsApp).trim(),
       packageIds,
+      packageOverrides,
       startsFrom,
       devoteeTypes,
       ...(isChadhava && chadhavaPricing
@@ -1121,7 +1171,14 @@ export async function updateAdminItem(req: Request, res: Response): Promise<void
       : [merged.cover].filter(Boolean);
     const { categoryId, categoryName } = await resolveItemCategory(merged, moduleType);
     const packageIds = isChadhava ? [] : extractObjectIds(merged.packageIds);
-    const attachedPkgs = isChadhava ? [] : await PujaPackage.find({ _id: { $in: packageIds } }).lean();
+    const packageOverrides = isChadhava
+      ? []
+      : sanitizePackageOverrides(
+          body.packageOverrides !== undefined ? body.packageOverrides : existing.packageOverrides,
+          packageIds
+        );
+    const attachedPkgsRaw = isChadhava ? [] : await PujaPackage.find({ _id: { $in: packageIds } }).lean();
+    const attachedPkgs = applyPackageOverridesToDocs(attachedPkgsRaw, packageOverrides);
     const chadhavaPricing = isChadhava ? resolveChadhavaDirectPricing(merged) : null;
     const startsFrom = isChadhava
       ? Number(chadhavaPricing?.startsFrom || 0)
@@ -1169,6 +1226,7 @@ export async function updateAdminItem(req: Request, res: Response): Promise<void
           inclusions: String(merged.inclusions || ''),
           supportWhatsApp: String(merged.supportWhatsApp).trim(),
           packageIds,
+          packageOverrides,
           startsFrom,
           devoteeTypes: syncedDevoteeTypes,
           ...(isChadhava && chadhavaPricing

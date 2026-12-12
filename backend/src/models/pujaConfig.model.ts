@@ -30,6 +30,11 @@ export interface IPaidAddOn {
   active: boolean;
 }
 
+export interface IPujaPackageOverride {
+  packageId: string;
+  priceOverride?: number;
+}
+
 export interface IPujaConfig extends Document {
   moduleType: PujaModuleType;
   pujaId: string;
@@ -45,6 +50,7 @@ export interface IPujaConfig extends Document {
   supportWhatsApp?: string;
   associatedPandit?: string;
   packageIds: mongoose.Types.ObjectId[];
+  packageOverrides?: IPujaPackageOverride[];
   pujaDate?: string;
   templeDeity?: string;
   templeName?: string;
@@ -110,6 +116,14 @@ const paidAddOnSchema = new Schema<IPaidAddOn>({
   active: { type: Boolean, default: true },
 });
 
+const packageOverrideSchema = new Schema<IPujaPackageOverride>(
+  {
+    packageId: { type: String, required: true },
+    priceOverride: { type: Number, min: 0 },
+  },
+  { _id: false }
+);
+
 const pujaConfigSchema = new Schema<IPujaConfig>(
   {
     moduleType: {
@@ -131,6 +145,7 @@ const pujaConfigSchema = new Schema<IPujaConfig>(
     supportWhatsApp: { type: String, default: '' },
     associatedPandit: { type: String, default: '' },
     packageIds: [{ type: Schema.Types.ObjectId, ref: 'PujaPackage' }],
+    packageOverrides: { type: [packageOverrideSchema], default: [] },
     pujaDate: { type: String, default: '' },
     templeDeity: { type: String, default: '' },
     templeName: { type: String, default: '' },
