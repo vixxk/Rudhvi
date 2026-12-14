@@ -1,13 +1,19 @@
-import React, { useState, useEffect } from 'react';
-import { getProductInventory, deleteAdminProduct } from '../api/client';
+import React, { useState, useEffect, useMemo } from 'react';
+import { getProductInventory, deleteAdminProduct, getStoreCategoriesApi, IStoreCategoryRecord } from '../api/client';
 import { getS3ImageUrl } from '../utils/s3';
 import { Skeleton, MetricsCardsSkeleton, TableSkeleton } from './common/Skeleton';
+import {
+  useSearchFocusTarget,
+  matchesFocusId,
+  useAutoScrollToFocusedElement,
+} from '../utils/searchFocus';
 
 interface ProductInventoryProps {
   storeType?: 'puja_samagri' | 'spiritual_store' | 'all';
   onSelectProductForDiscount?: (product: any) => void;
   onEditProduct?: (product: any) => void;
   onAddProduct?: () => void;
+  onManageCategories?: () => void;
 }
 
 export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
@@ -15,6 +21,7 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
   onSelectProductForDiscount,
   onEditProduct,
   onAddProduct,
+  onManageCategories,
 }) => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [data, setData] = useState<any>({
@@ -32,6 +39,8 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
   const [selectedStockLevel, setSelectedStockLevel] = useState('All');
   const [selectedListingStatus, setSelectedListingStatus] = useState('All');
   const [selectedDiscounts, setSelectedDiscounts] = useState('All');
+  const [storeCategories, setStoreCategories] = useState<IStoreCategoryRecord[]>([]);
+  const { focusId, focusTs } = useSearchFocusTarget();
 
   const isSamagri = storeType === 'puja_samagri';
   const isSpiritual = storeType === 'spiritual_store';
@@ -54,18 +63,45 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
     ? '+ Add Spiritual Item'
     : '+ Add Product';
 
-  const categoryOptions = isSamagri
-    ? ['All', 'samagri', 'Puja Samagri', 'Havan Samagri', 'gangajal', 'Brass & Diyas', 'Incense & Dhoop']
-    : isSpiritual
-    ? ['All', 'rudraksha', 'bracelets', 'crystals', 'gemstones', 'yantra', 'spiritual_books']
-    : ['All', 'rudraksha', 'bracelets', 'yantra', 'crystals', 'samagri', 'gemstones'];
+  const categoryOptions = useMemo(() => {
+    const filteredCats = storeCategories.filter(
+      (c) =>
+        storeType === 'all' ||
+        c.storeType === storeType ||
+        c.storeType === 'both'
+    );
+    if (filteredCats.length > 0) {
+      const seen = new Set<string>();
+      const opts: Array<{ value: string; label: string }> = [{ value: 'All', label: 'Category' }];
+      filteredCats.forEach((c) => {
+        const key = String(c.slug || c.name || '').trim();
+        if (key && !seen.has(key.toLowerCase())) {
+          seen.add(key.toLowerCase());
+          opts.push({ value: key, label: c.name || key });
+        }
+      });
+      return opts;
+    }
+    const defaults = isSamagri
+      ? ['All', 'samagri', 'puja_kits', 'gangajal', 'brass_diyas', 'incense_dhoop', 'havan_samagri']
+      : isSpiritual
+      ? ['All', 'rudraksha', 'bracelets', 'crystals', 'gemstones', 'yantra', 'spiritual_books']
+      : ['All', 'rudraksha', 'bracelets', 'yantra', 'crystals', 'samagri', 'gemstones'];
+    return defaults.map((cat) => ({ value: cat, label: cat === 'All' ? 'Category' : cat }));
+  }, [storeCategories, storeType, isSamagri, isSpiritual]);
 
   useEffect(() => {
     async function load() {
       try {
         setIsLoading(true);
-        const res = await getProductInventory(storeType === 'all' ? undefined : storeType);
+        const [res, catRes] = await Promise.all([
+          getProductInventory(storeType === 'all' ? undefined : storeType),
+          getStoreCategoriesApi(true).catch(() => null),
+        ]);
         if (res?.data) setData(res.data);
+        if (Array.isArray(catRes?.data)) {
+          setStoreCategories(catRes.data);
+        }
       } catch (err) {
         console.warn('Inventory offline fallback:', err);
       } finally {
@@ -75,25 +111,49 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
     load();
   }, [storeType]);
 
+  const categoryStoreTypeMap = useMemo(() => {
+    const map = new Map<string, string>();
+    storeCategories.forEach((c) => {
+      if (c.slug) map.set(c.slug.toLowerCase(), c.storeType || 'both');
+      if (c.name) map.set(c.name.toLowerCase(), c.storeType || 'both');
+    });
+    return map;
+  }, [storeCategories]);
+
   const filteredItems = (data.items || []).filter((item: any) => {
-    const isSamagriMatch =
-      !isSamagri ||
-      /samagri|havan|gangajal|thali|diya|dhoop|incense|kit/i.test(item.category) ||
-      /samagri|havan|gangajal|thali|diya|dhoop|incense|kit/i.test(item.name);
-    const isSpiritualMatch =
-      !isSpiritual ||
-      /rudraksha|bracelet|crystal|gemstone|yantra|book|idol|mala/i.test(item.category) ||
-      /rudraksha|bracelet|crystal|gemstone|yantra|book|idol|mala/i.test(item.name);
+    const itemCatLower = String(item.category || '').trim().toLowerCase();
+    const mappedCatStore = categoryStoreTypeMap.get(itemCatLower);
+
+    const isSamagriMatch = !isSamagri || (() => {
+      if (item.storeType === 'puja_samagri') return true;
+      if (item.storeType === 'spiritual_store') return false;
+      if (mappedCatStore === 'puja_samagri' || mappedCatStore === 'both') return true;
+      return (
+        /samagri|havan|gangajal|thali|diya|dhoop|incense|kit/i.test(item.category) ||
+        /samagri|havan|gangajal|thali|diya|dhoop|incense|kit/i.test(item.name)
+      );
+    })();
+
+    const isSpiritualMatch = !isSpiritual || (() => {
+      if (item.storeType === 'spiritual_store') return true;
+      if (item.storeType === 'puja_samagri') return false;
+      if (mappedCatStore === 'spiritual_store' || mappedCatStore === 'both') return true;
+      return (
+        /rudraksha|bracelet|crystal|gemstone|yantra|book|idol|mala/i.test(item.category) ||
+        /rudraksha|bracelet|crystal|gemstone|yantra|book|idol|mala/i.test(item.name)
+      );
+    })();
 
     if (!isSamagriMatch || !isSpiritualMatch) return false;
 
     const matchesSearch =
-      item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.category.toLowerCase().includes(searchQuery.toLowerCase());
+      String(item.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      String(item.sku || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      itemCatLower.includes(searchQuery.toLowerCase());
     const matchesCat =
       selectedCategory === 'All' ||
-      item.category.toLowerCase().includes(selectedCategory.toLowerCase());
+      itemCatLower === selectedCategory.toLowerCase() ||
+      itemCatLower.includes(selectedCategory.toLowerCase());
     const matchesStock =
       selectedStockLevel === 'All' ||
       (selectedStockLevel === 'In Stock' && item.stock > 10) ||
@@ -112,6 +172,30 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
     const timeB = new Date(b.createdAt || 0).getTime();
     return timeB - timeA;
   });
+
+  useEffect(() => {
+    if (!focusId || isLoading) return;
+    const existsInData = (data.items || []).some((it: any) =>
+      matchesFocusId(focusId, it._id, it.id, it.sku)
+    );
+    const existsInFiltered = filteredItems.some((it: any) =>
+      matchesFocusId(focusId, it._id, it.id, it.sku)
+    );
+    if (existsInData && !existsInFiltered) {
+      setSearchQuery('');
+      setSelectedCategory('All');
+      setSelectedStockLevel('All');
+      setSelectedListingStatus('All');
+      setSelectedDiscounts('All');
+    }
+  }, [focusId, focusTs, isLoading, data.items]);
+
+  useAutoScrollToFocusedElement(
+    focusId,
+    !isLoading && filteredItems.length > 0,
+    focusTs,
+    filteredItems.length
+  );
 
   if (isLoading) {
     return (
@@ -144,12 +228,14 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
         </div>
 
         <div className="title-actions">
-          <button
-            className="secondary-outline-btn"
-            onClick={() => alert('Bulk CSV / Excel import wizard initiated.')}
-          >
-            Bulk Import
-          </button>
+          {onManageCategories && (
+            <button
+              className="secondary-outline-btn"
+              onClick={onManageCategories}
+            >
+              Manage Categories
+            </button>
+          )}
           <button
             className="primary-publish-btn"
             onClick={() => {
@@ -211,8 +297,8 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
             onChange={(e) => setSelectedCategory(e.target.value)}
           >
             {categoryOptions.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat === 'All' ? 'Category' : cat}
+              <option key={cat.value} value={cat.value}>
+                {cat.label}
               </option>
             ))}
           </select>
@@ -264,8 +350,14 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
               </tr>
             </thead>
             <tbody>
-              {filteredItems.map((item: any) => (
-                <tr key={item.id}>
+              {filteredItems.map((item: any) => {
+                const isFocused = matchesFocusId(focusId, item._id, item.id, item.sku);
+                return (
+                <tr
+                  key={item.id}
+                  data-focus-match={isFocused ? 'true' : undefined}
+                  className={isFocused ? 'search-focus-highlight' : undefined}
+                >
                   <td>
                     <div style={{ display: 'flex', alignItems: 'center' }}>
                       <div className="item-thumb-box" style={{ overflow: 'hidden', padding: 0 }}>
@@ -368,7 +460,8 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
                     </button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

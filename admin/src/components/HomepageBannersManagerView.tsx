@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getHomepageBanners, updateHomepageBanners } from '../api/client';
 import { Skeleton, CardGridSkeleton } from './common/Skeleton';
+import {
+  useSearchFocusTarget,
+  matchesFocusId,
+  useAutoScrollToFocusedElement,
+} from '../utils/searchFocus';
 
 export interface PromotionalBannerAd {
   id: string;
@@ -23,6 +28,8 @@ export const HomepageBannersManagerView: React.FC = () => {
   const [banners, setBanners] = useState<PromotionalBannerAd[]>([]);
   const [activeBannerIndex, setActiveBannerIndex] = useState(0);
   const [bannerToDelete, setBannerToDelete] = useState<{ index: number; banner: PromotionalBannerAd } | null>(null);
+  const { focusId, focusTs } = useSearchFocusTarget();
+  const focusAppliedRef = React.useRef<string>('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -52,6 +59,19 @@ export const HomepageBannersManagerView: React.FC = () => {
     }
     loadBanners();
   }, []);
+
+  useEffect(() => {
+    if (isLoading || !focusId || banners.length === 0) return;
+    const sig = `${focusId}:${focusTs}`;
+    if (focusAppliedRef.current === sig) return;
+    const idx = banners.findIndex((b) => matchesFocusId(focusId, b.id, b.title));
+    if (idx > -1) {
+      focusAppliedRef.current = sig;
+      setActiveBannerIndex(idx);
+    }
+  }, [isLoading, focusId, focusTs, banners]);
+
+  useAutoScrollToFocusedElement(focusId, !isLoading && banners.length > 0, focusTs, banners.length);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -312,9 +332,13 @@ export const HomepageBannersManagerView: React.FC = () => {
                   className="banner-thumbnails-strip"
                   style={{ display: 'flex', gap: '0.75rem', overflowX: 'auto', paddingBottom: '4px' }}
                 >
-                  {banners.map((b, idx) => (
+                  {banners.map((b, idx) => {
+                    const isFocused = matchesFocusId(focusId, b.id, b.title);
+                    return (
                     <div
                       key={b.id || `banner-idx-${idx}`}
+                      data-focus-match={isFocused ? 'true' : undefined}
+                      className={isFocused ? 'search-focus-highlight' : undefined}
                       style={{
                         position: 'relative',
                         width: '95px',
@@ -381,7 +405,8 @@ export const HomepageBannersManagerView: React.FC = () => {
                         {b.title || `Ad ${idx + 1}`}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

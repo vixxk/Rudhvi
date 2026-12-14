@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { actionAdminAbandonedCart, getAdminAbandonedCarts } from '../api/client';
 import { Skeleton, MetricsCardsSkeleton, TableSkeleton } from './common/Skeleton';
+import {
+  useSearchFocusTarget,
+  matchesFocusId,
+  useAutoScrollToFocusedElement,
+} from '../utils/searchFocus';
 
 interface AbandonedCartItem {
   _id: string;
@@ -59,6 +64,8 @@ export const AbandonedCartsView: React.FC = () => {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [expandedCartIds, setExpandedCartIds] = useState<Record<string, boolean>>({});
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+  const { focusId, focusTs } = useSearchFocusTarget();
+  const focusAppliedRef = React.useRef<string>('');
 
   const toggleExpandCart = (cartId: string) => {
     setExpandedCartIds((prev) => ({ ...prev, [cartId]: !prev[cartId] }));
@@ -162,6 +169,25 @@ export const AbandonedCartsView: React.FC = () => {
 
     return matchesQuery && matchesStore && matchesStatus;
   });
+
+  useEffect(() => {
+    if (!focusId || loading) return;
+    const match = carts.find((c) => matchesFocusId(focusId, c._id, c.userId));
+    if (!match) return;
+    const inFiltered = filteredCarts.some((c) => c._id === match._id);
+    if (!inFiltered) {
+      setSearchQuery('');
+      setStoreFilter('All');
+      setStatusFilter('All');
+    }
+    const sig = `${focusId}:${focusTs}`;
+    if (focusAppliedRef.current !== sig) {
+      focusAppliedRef.current = sig;
+      setSelectedCart(match);
+    }
+  }, [focusId, focusTs, loading, carts]);
+
+  useAutoScrollToFocusedElement(focusId, !loading && filteredCarts.length > 0, focusTs, filteredCarts.length);
 
   if (loading) {
     return (
@@ -353,8 +379,14 @@ export const AbandonedCartsView: React.FC = () => {
                   const waUrl = `https://wa.me/${waPhone}?text=${waMessage}`;
                   const isSendingReminder = actionLoadingId === `${cart._id}:send_reminder`;
 
+                  const isFocused = matchesFocusId(focusId, cart._id, cart.userId);
+
                   return (
-                    <tr key={cart._id}>
+                    <tr
+                      key={cart._id}
+                      data-focus-match={isFocused ? 'true' : undefined}
+                      className={isFocused ? 'search-focus-highlight' : undefined}
+                    >
                       {/* Customer Info */}
                       <td>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>

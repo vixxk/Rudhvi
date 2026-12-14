@@ -6,6 +6,11 @@ import {
   togglePujaModuleItemFeatured,
 } from '../../api/client';
 import { MetricsCardsSkeleton, TableSkeleton } from '../common/Skeleton';
+import {
+  useSearchFocusTarget,
+  matchesFocusId,
+  useAutoScrollToFocusedElement,
+} from '../../utils/searchFocus';
 
 interface ModuleItemsListViewProps {
   moduleType: PujaModuleType;
@@ -28,6 +33,7 @@ export const ModuleItemsListView: React.FC<ModuleItemsListViewProps> = ({
   const [statusFilter, setStatusFilter] = useState('All');
   const [featuredOnly, setFeaturedOnly] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const { focusId, focusTs } = useSearchFocusTarget();
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -94,6 +100,23 @@ export const ModuleItemsListView: React.FC<ModuleItemsListViewProps> = ({
     }
     return true;
   });
+
+  useEffect(() => {
+    if (!focusId || loading) return;
+    const existsInItems = items.some((it) =>
+      matchesFocusId(focusId, it._id, it.pujaId, it.slug)
+    );
+    const existsInFiltered = filtered.some((it) =>
+      matchesFocusId(focusId, it._id, it.pujaId, it.slug)
+    );
+    if (existsInItems && !existsInFiltered) {
+      setSearch('');
+      setStatusFilter('All');
+      setFeaturedOnly(false);
+    }
+  }, [focusId, focusTs, loading, items]);
+
+  useAutoScrollToFocusedElement(focusId, !loading && filtered.length > 0, focusTs, filtered.length);
 
   const featuredCount = items.filter((i) => i.featuredOnHome).length;
   const closedCount = items.filter((i) => i.isBookingClosed).length;
@@ -198,8 +221,14 @@ export const ModuleItemsListView: React.FC<ModuleItemsListViewProps> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {filtered.map((item) => (
-                      <tr key={item._id || item.pujaId}>
+                    {filtered.map((item) => {
+                      const isFocused = matchesFocusId(focusId, item._id, item.pujaId, item.slug);
+                      return (
+                      <tr
+                        key={item._id || item.pujaId}
+                        data-focus-match={isFocused ? 'true' : undefined}
+                        className={isFocused ? 'search-focus-highlight' : undefined}
+                      >
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                             <img
@@ -274,7 +303,8 @@ export const ModuleItemsListView: React.FC<ModuleItemsListViewProps> = ({
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

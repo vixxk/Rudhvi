@@ -1,11 +1,14 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import { getS3ImageUrl } from '../utils/s3';
 import {
   createAdminProduct,
   updateAdminProduct,
   getAdminProductById,
   getProducts,
+  getStoreCategoriesApi,
+  createAdminStoreCategoryApi,
+  IStoreCategoryRecord,
 } from '../api/client';
 import { RichTextEditor } from './common/RichTextEditor';
 import { uploadAdminMedia, reorderArrayItem } from './pujaModule/mediaHelper';
@@ -25,8 +28,9 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
   onSave,
 }) => {
   const location = useLocation();
+  const { id: routeProductId } = useParams<{ id?: string }>();
   const stateProduct = (location.state as any)?.product || null;
-  const editProductId = stateProduct?._id || stateProduct?.id || null;
+  const editProductId = routeProductId || stateProduct?._id || stateProduct?.id || null;
   const isEditMode = Boolean(editProductId);
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -53,9 +57,15 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
 
   // Core Form States
   const [productName, setProductName] = useState('');
-  const [category, setCategory] = useState(isSamagri ? 'Puja Samagri' : 'Rudraksha');
+  const [category, setCategory] = useState(isSamagri ? 'samagri' : 'rudraksha');
+  const [storeCategories, setStoreCategories] = useState<IStoreCategoryRecord[]>([]);
+  const [showNewCategoryBox, setShowNewCategoryBox] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [newCategoryImageUrl, setNewCategoryImageUrl] = useState('');
+  const [uploadingNewCatImage, setUploadingNewCatImage] = useState(false);
+  const [creatingCategory, setCreatingCategory] = useState(false);
   const [sku, setSku] = useState(() =>
-    generateSKU(isSamagri ? 'Puja Samagri' : 'Rudraksha', isSamagri)
+    generateSKU(isSamagri ? 'samagri' : 'rudraksha', isSamagri)
   );
   const [brand, setBrand] = useState('Rudhvi Originals');
   const [description, setDescription] = useState('');
@@ -91,6 +101,9 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
   const [variants, setVariants] = useState<any[]>([]);
   const [addOnOffers, setAddOnOffers] = useState<any[]>([]);
   const [recommendedProductIds, setRecommendedProductIds] = useState<string[]>([]);
+  const [recCategoryFilter, setRecCategoryFilter] = useState<string>('all');
+  const [recSearchQuery, setRecSearchQuery] = useState<string>('');
+  const [imageUrlInput, setImageUrlInput] = useState<string>('');
   const [reviews, setReviews] = useState<any[]>([]);
   const [faqs, setFaqs] = useState<any[]>([]);
 
@@ -109,8 +122,9 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
     async function init() {
       try {
         setIsLoading(true);
-        const [allProdsRes, detailRes] = await Promise.all([
+        const [allProdsRes, catsRes, detailRes] = await Promise.all([
           getProducts().catch(() => ({ data: [] })),
+          getStoreCategoriesApi(true).catch(() => ({ data: [] })),
           editProductId ? getAdminProductById(editProductId).catch(() => null) : Promise.resolve(null),
         ]);
         if (!active) return;
@@ -118,31 +132,65 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
         const allProds = Array.isArray(allProdsRes?.data) ? allProdsRes.data : [];
         setAllStoreProducts(allProds.filter((p: any) => String(p._id) !== String(editProductId)));
 
+        const loadedCats: IStoreCategoryRecord[] = Array.isArray(catsRes?.data) ? catsRes.data : [];
+        setStoreCategories(loadedCats);
+
         const data = detailRes?.data || stateProduct;
         if (data && isEditMode) {
           setProductName(data.title || data.name || '');
-          setCategory(data.category || (isSamagri ? 'Puja Samagri' : 'Rudraksha'));
+          const rawCat = String(data.category || '').trim();
+          const matchedCat = loadedCats.find(
+            (c) =>
+              c.slug.toLowerCase() === rawCat.toLowerCase() ||
+              c.name.toLowerCase() === rawCat.toLowerCase()
+          );
+          setCategory(matchedCat?.slug || rawCat || (isSamagri ? 'samagri' : 'rudraksha'));
           setSku(data.sku || generateSKU(data.category, isSamagri));
           setBrand(data.brand || 'Rudhvi Originals');
           setDescription(data.subtitle || '');
           setProductDetails(data.productDetails || '');
-          setSellingPrice(String(data.price ?? ''));
-          setCompareAtPrice(String(data.originalPrice ?? ''));
-          setQuantity(String(data.stockCount ?? data.stock ?? '50'));
+          setSellingPrice(data.price !== undefined && data.price !== null ? String(data.price) : '');
+          setCompareAtPrice(
+            data.originalPrice !== undefined && data.originalPrice !== null
+              ? String(data.originalPrice)
+              : ''
+          );
+          setQuantity(
+            data.stockCount !== undefined && data.stockCount !== null
+              ? String(data.stockCount)
+              : data.stock !== undefined && data.stock !== null
+              ? String(data.stock)
+              : '50'
+          );
           setAvailability(data.inStock === false ? 'Out of Stock' : 'In Stock');
           setShippingInfo(data.shippingInfo || '');
           setReturnWarranty(data.returnWarranty || '');
-          setVariants(Array.isArray(data.variants) ? data.variants : []);
-          setAddOnOffers(Array.isArray(data.addOnOffers) ? data.addOnOffers : []);
+          setShowOnStorefront(data.isBestSeller !== false);
+          setVariants(
+            Array.isArray(data.variants)
+              ? data.variants.map((v: any, idx: number) => ({
+                  ...v,
+                  id: v.id || `var-${idx}-${Date.now()}`,
+                }))
+              : []
+          );
+          setAddOnOffers(
+            Array.isArray(data.addOnOffers)
+              ? data.addOnOffers.map((ao: any, idx: number) => ({
+                  ...ao,
+                  id: ao.id || `ao-${idx}-${Date.now()}`,
+                }))
+              : []
+          );
           setRecommendedProductIds(
-            Array.isArray(data.recommendedProductIds) ? data.recommendedProductIds : []
+            Array.isArray(data.recommendedProductIds) ? data.recommendedProductIds.map(String) : []
           );
           setReviews(Array.isArray(data.reviews) ? data.reviews : []);
           setFaqs(Array.isArray(data.faqs) ? data.faqs : []);
 
           const rawImgs: string[] =
             Array.isArray(data.images) && data.images.length > 0
-              ? data.images
+              ? data.images.filter(Boolean)
               : data.imageUrl || data.image
               ? [data.imageUrl || data.image]
               : [];
@@ -156,6 +204,13 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
               }))
             )
           );
+        } else if (loadedCats.length > 0) {
+          const matchingDefault = loadedCats.find(
+            (c) => c.storeType === storeType || c.storeType === 'both'
+          );
+          if (matchingDefault) {
+            setCategory(matchingDefault.slug);
+          }
         }
       } catch (err) {
         console.warn('Product editor init error:', err);
@@ -167,11 +222,13 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
     return () => {
       active = false;
     };
-  }, [editProductId]);
+  }, [editProductId, storeType]);
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const imageFiles = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    const imageFiles = Array.from(files).filter(
+      (f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|heic)$/i.test(f.name)
+    );
     if (imageFiles.length === 0) {
       showToast('Please select valid image files (JPG, PNG, WebP).');
       return;
@@ -208,7 +265,7 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
 
   const handleUploadVariantImage = async (idx: number, file?: File | null) => {
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
+    if (!file.type.startsWith('image/') && !/\.(png|jpe?g|webp|gif|heic)$/i.test(file.name)) {
       showToast('Please select a valid image file for the variant.');
       return;
     }
@@ -232,7 +289,7 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
 
   const handleUploadAddOnImage = async (idx: number, file?: File | null) => {
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
+    if (!file.type.startsWith('image/') && !/\.(png|jpe?g|webp|gif|heic)$/i.test(file.name)) {
       showToast('Please select a valid image file for the add-on.');
       return;
     }
@@ -280,17 +337,67 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
     }
   };
 
+  const handleCreateInlineCategory = async () => {
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) {
+      showToast('Enter a category name.');
+      return;
+    }
+    try {
+      setCreatingCategory(true);
+      const res = await createAdminStoreCategoryApi({
+        name: trimmed,
+        imageUrl: newCategoryImageUrl.trim() || '/assets/shop/brass_thali.jpg',
+        storeType,
+        sortOrder: storeCategories.length + 1,
+        active: true,
+        showInApp: true,
+      });
+      const created: IStoreCategoryRecord = res?.data;
+      if (created) {
+        setStoreCategories((prev) =>
+          prev.some((c) => c.slug === created.slug) ? prev : [...prev, created]
+        );
+        setCategory(created.slug);
+        setNewCategoryName('');
+        setNewCategoryImageUrl('');
+        setShowNewCategoryBox(false);
+        showToast(`Category "${created.name}" created and selected.`);
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to create category');
+    } finally {
+      setCreatingCategory(false);
+    }
+  };
+
+  const handleUploadNewCategoryImage = async (file?: File | null) => {
+    if (!file) return;
+    try {
+      setUploadingNewCatImage(true);
+      const res = await uploadAdminMedia(file, 'store-categories');
+      setNewCategoryImageUrl(res.url);
+      showToast('Category image uploaded.');
+    } catch (err: any) {
+      showToast(err?.message || 'Category image upload failed');
+    } finally {
+      setUploadingNewCatImage(false);
+    }
+  };
+
   const buildPayload = (isDraft: boolean) => {
     const orderedUrls = images.map((i) => i.src).filter(Boolean);
     const primaryCover = orderedUrls[0] || '/assets/shop/brass_thali.jpg';
     const priceNum = parseFloat(sellingPrice.replace(/,/g, '')) || 0;
     const origNum = parseFloat(compareAtPrice.replace(/,/g, '')) || priceNum;
+    const parsedStock = parseInt(quantity, 10);
 
     return {
       title: productName.trim() || 'Untitled Product',
       subtitle: description.trim(),
       brand: brand.trim() || 'Rudhvi Originals',
-      category: category.toLowerCase().replace(/\s+/g, '_') || 'samagri',
+      category: category.trim().toLowerCase().replace(/\s+/g, '_') || 'samagri',
+      storeType,
       sku: sku.trim(),
       price: priceNum,
       originalPrice: origNum,
@@ -298,7 +405,7 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
         origNum > priceNum && origNum > 0
           ? Math.round(((origNum - priceNum) / origNum) * 100)
           : 0,
-      stockCount: parseInt(quantity, 10) || 50,
+      stockCount: Number.isNaN(parsedStock) ? 50 : Math.max(0, parsedStock),
       inStock: availability !== 'Out of Stock',
       imageUrl: primaryCover,
       images: orderedUrls,
@@ -527,21 +634,89 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
               </div>
 
               <div className="form-field-group">
-                <label className="form-field-label">Category *</label>
-                <select
-                  className="admin-select-input"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                >
-                  <option value="puja_kits">Puja Kits</option>
-                  <option value="samagri">Puja Samagri</option>
-                  <option value="rudraksha">Rudraksha</option>
-                  <option value="bracelets">Bracelets</option>
-                  <option value="crystals">Crystals</option>
-                  <option value="gemstones">Gemstones</option>
-                  <option value="yantra">Yantra</option>
-                  <option value="spiritual_books">Spiritual Books</option>
-                </select>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label className="form-field-label">Category *</label>
+                  <button
+                    type="button"
+                    style={{ background: 'none', border: 'none', color: '#9E1B22', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
+                    onClick={() => setShowNewCategoryBox((p) => !p)}
+                  >
+                    {showNewCategoryBox ? 'Cancel' : '+ New Category'}
+                  </button>
+                </div>
+                {showNewCategoryBox ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', padding: '0.55rem', borderRadius: '8px', border: '1px solid #E2E8F0', backgroundColor: '#FAF8F5' }}>
+                    <input
+                      className="admin-text-input"
+                      placeholder="New category name (e.g. Brass Idols)"
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                    />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                      {newCategoryImageUrl && (
+                        <img
+                          src={getS3ImageUrl(newCategoryImageUrl)}
+                          alt="New category"
+                          style={{ width: '32px', height: '32px', borderRadius: '6px', objectFit: 'cover' }}
+                        />
+                      )}
+                      <label className="secondary-outline-btn" style={{ padding: '0.24rem 0.55rem', fontSize: '0.74rem', cursor: 'pointer', marginBottom: 0 }}>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          style={{ display: 'none' }}
+                          onChange={(e) => {
+                            handleUploadNewCategoryImage(e.target.files?.[0]);
+                            e.target.value = '';
+                          }}
+                        />
+                        {uploadingNewCatImage ? 'Uploading...' : newCategoryImageUrl ? 'Change Img' : '+ Category Image'}
+                      </label>
+                      <button
+                        type="button"
+                        className="primary-publish-btn"
+                        style={{ padding: '0.3rem 0.75rem', fontSize: '0.76rem', marginLeft: 'auto' }}
+                        disabled={creatingCategory}
+                        onClick={handleCreateInlineCategory}
+                      >
+                        {creatingCategory ? 'Adding...' : 'Create & Select'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <select
+                    className="admin-select-input"
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                  >
+                    {storeCategories.length > 0 ? (
+                      <>
+                        {storeCategories.map((cat) => (
+                          <option key={cat._id || cat.slug} value={cat.slug}>
+                            {cat.name}
+                          </option>
+                        ))}
+                        {category && !storeCategories.some((c) => c.slug === category) && (
+                          <option value={category}>{category}</option>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <option value="puja_kits">Puja Kits</option>
+                        <option value="samagri">Puja Samagri</option>
+                        <option value="gangajal">Gangajal</option>
+                        <option value="havan">Havan Samagri</option>
+                        <option value="diyas">Brass &amp; Diyas</option>
+                        <option value="rudraksha">Rudraksha</option>
+                        <option value="bracelets">Bracelets</option>
+                        <option value="crystals">Crystals</option>
+                        <option value="gemstones">Gemstones</option>
+                        <option value="yantra">Yantra</option>
+                        <option value="spiritual_books">Spiritual Books</option>
+                      </>
+                    )}
+                  </select>
+                )}
               </div>
 
               <div className="form-field-group">
@@ -798,44 +973,6 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
                         </button>
                       ) : null}
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr auto', gap: '0.45rem', marginTop: '0.45rem', alignItems: 'center' }}>
-                      <input
-                        className="admin-text-input"
-                        placeholder="Custom Add-on Title"
-                        value={ao.title || ''}
-                        onChange={(e) => {
-                          const next = [...addOnOffers];
-                          next[idx] = { ...next[idx], title: e.target.value };
-                          setAddOnOffers(next);
-                        }}
-                      />
-                      <input
-                        type="number"
-                        className="admin-text-input"
-                        placeholder="Original MRP ₹"
-                        value={ao.originalPrice || ''}
-                        onChange={(e) => {
-                          const next = [...addOnOffers];
-                          next[idx] = { ...next[idx], originalPrice: Number(e.target.value) };
-                          setAddOnOffers(next);
-                        }}
-                      />
-                      <label
-                        className="secondary-outline-btn"
-                        style={{ padding: '0.25rem 0.6rem', fontSize: '0.75rem', cursor: 'pointer', marginBottom: 0, whiteSpace: 'nowrap' }}
-                      >
-                        <input
-                          type="file"
-                          accept="image/*"
-                          style={{ display: 'none' }}
-                          onChange={(e) => {
-                            handleUploadAddOnImage(idx, e.target.files?.[0]);
-                            e.target.value = '';
-                          }}
-                        />
-                        {uploadingAddOnIdx === idx ? 'Uploading...' : ao.imageUrl ? 'Replace Img' : '+ Img'}
-                      </label>
-                    </div>
                   </div>
                 ))}
               </div>
@@ -1024,6 +1161,40 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
               </div>
             </div>
 
+            <div style={{ display: 'flex', gap: '0.45rem', marginTop: '0.65rem' }}>
+              <input
+                type="url"
+                className="admin-text-input"
+                placeholder="Or paste image URL (https://...) and click Add"
+                value={imageUrlInput}
+                onChange={(e) => setImageUrlInput(e.target.value)}
+              />
+              <button
+                type="button"
+                className="secondary-outline-btn"
+                style={{ padding: '0.35rem 0.75rem', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
+                onClick={() => {
+                  const trimmed = imageUrlInput.trim();
+                  if (!trimmed) return;
+                  setImages((prev) =>
+                    normalizeGalleryImages([
+                      ...prev,
+                      {
+                        id: `prod-url-${Date.now()}`,
+                        src: trimmed,
+                        label: `Gallery Image ${prev.length + 1}`,
+                        isPrimary: prev.length === 0,
+                      },
+                    ])
+                  );
+                  setImageUrlInput('');
+                  showToast('Image URL added.');
+                }}
+              >
+                + Add URL
+              </button>
+            </div>
+
             {images.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.85rem' }}>
                 {images.map((img, idx) => (
@@ -1092,88 +1263,142 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
                     >
                       ✕
                     </button>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr auto', gap: '0.45rem', marginTop: '0.45rem', alignItems: 'center' }}>
-                      <input
-                        className="admin-text-input"
-                        placeholder="Custom Add-on Title"
-                        value={ao.title || ''}
-                        onChange={(e) => {
-                          const next = [...addOnOffers];
-                          next[idx] = { ...next[idx], title: e.target.value };
-                          setAddOnOffers(next);
-                        }}
-                      />
-                      <input
-                        type="number"
-                        className="admin-text-input"
-                        placeholder="Original MRP ₹"
-                        value={ao.originalPrice || ''}
-                        onChange={(e) => {
-                          const next = [...addOnOffers];
-                          next[idx] = { ...next[idx], originalPrice: Number(e.target.value) };
-                          setAddOnOffers(next);
-                        }}
-                      />
-                      <label
-                        className="secondary-outline-btn"
-                        style={{ padding: '0.25rem 0.6rem', fontSize: '0.75rem', cursor: 'pointer', marginBottom: 0, whiteSpace: 'nowrap' }}
-                      >
-                        <input
-                          type="file"
-                          accept="image/*"
-                          style={{ display: 'none' }}
-                          onChange={(e) => {
-                            handleUploadAddOnImage(idx, e.target.files?.[0]);
-                            e.target.value = '';
-                          }}
-                        />
-                        {uploadingAddOnIdx === idx ? 'Uploading...' : ao.imageUrl ? 'Replace Img' : '+ Img'}
-                      </label>
-                    </div>
                   </div>
                 ))}
               </div>
             )}
           </div>
 
-          {/* Recommended Products (PDP #15) */}
+          {/* Recommended Products (PDP #15) with Category Selection */}
           <div className="dashboard-card">
             <div className="card-top-header">
-              <h2 className="card-heading">Recommended Products (PDP #15)</h2>
+              <div>
+                <h2 className="card-heading">
+                  Recommended Products (PDP #15) ({recommendedProductIds.length} selected)
+                </h2>
+                <p style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '0.15rem' }}>
+                  Filter products by category or search to pick recommended items.
+                </p>
+              </div>
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.6rem', maxHeight: '150px', overflowY: 'auto' }}>
-              {allStoreProducts.map((p) => {
-                const pid = String(p._id);
-                const checked = recommendedProductIds.includes(pid);
-                return (
-                  <label
-                    key={pid}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.35rem',
-                      padding: '0.35rem 0.65rem',
-                      borderRadius: '999px',
-                      border: `1px solid ${checked ? '#EA580C' : '#CBD5E1'}`,
-                      backgroundColor: checked ? '#FFF7ED' : '#FFFFFF',
-                      fontSize: '0.78rem',
-                      cursor: 'pointer',
-                    }}
-                  >
+
+            {(() => {
+              const recCategories = Array.from(
+                new Set([
+                  ...storeCategories.map((c) => c.slug),
+                  ...allStoreProducts.map((p) => String(p.category || '').trim()).filter(Boolean),
+                ])
+              );
+              const filteredRecProducts = allStoreProducts.filter((p) => {
+                const matchesCat =
+                  recCategoryFilter === 'all' ||
+                  String(p.category || '').toLowerCase() === recCategoryFilter.toLowerCase();
+                const q = recSearchQuery.trim().toLowerCase();
+                const matchesSearch =
+                  !q ||
+                  String(p.title || '').toLowerCase().includes(q) ||
+                  String(p.sku || '').toLowerCase().includes(q);
+                return matchesCat && matchesSearch;
+              });
+
+              return (
+                <>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '0.5rem', marginTop: '0.65rem', alignItems: 'center' }}>
+                    <select
+                      className="admin-select-input"
+                      value={recCategoryFilter}
+                      onChange={(e) => setRecCategoryFilter(e.target.value)}
+                      aria-label="Filter recommended products by category"
+                    >
+                      <option value="all">All Categories ({allStoreProducts.length})</option>
+                      {recCategories.map((slug) => {
+                        const catMeta = storeCategories.find(
+                          (c) => c.slug.toLowerCase() === slug.toLowerCase()
+                        );
+                        const label = catMeta?.name || slug.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+                        const count = allStoreProducts.filter(
+                          (p) => String(p.category || '').toLowerCase() === slug.toLowerCase()
+                        ).length;
+                        return (
+                          <option key={slug} value={slug}>
+                            {label} ({count})
+                          </option>
+                        );
+                      })}
+                    </select>
+
                     <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() =>
-                        setRecommendedProductIds((prev) =>
-                          prev.includes(pid) ? prev.filter((x) => x !== pid) : [...prev, pid]
-                        )
-                      }
+                      className="admin-text-input"
+                      placeholder="Search product..."
+                      value={recSearchQuery}
+                      onChange={(e) => setRecSearchQuery(e.target.value)}
                     />
-                    {p.title}
-                  </label>
-                );
-              })}
-            </div>
+
+                    <button
+                      type="button"
+                      className="secondary-outline-btn"
+                      style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem', whiteSpace: 'nowrap' }}
+                      onClick={() => {
+                        const visibleIds = filteredRecProducts.map((p) => String(p._id));
+                        if (visibleIds.length === 0) return;
+                        const allSelected = visibleIds.every((id) => recommendedProductIds.includes(id));
+                        if (allSelected) {
+                          setRecommendedProductIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+                        } else {
+                          setRecommendedProductIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+                        }
+                      }}
+                    >
+                      {filteredRecProducts.length > 0 &&
+                      filteredRecProducts.every((p) => recommendedProductIds.includes(String(p._id)))
+                        ? 'Unselect Visible'
+                        : 'Select Visible'}
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.7rem', maxHeight: '180px', overflowY: 'auto' }}>
+                    {filteredRecProducts.length === 0 ? (
+                      <span className="text-muted" style={{ fontSize: '0.8rem' }}>
+                        No products match the selected category filter.
+                      </span>
+                    ) : (
+                      filteredRecProducts.map((p) => {
+                        const pid = String(p._id);
+                        const checked = recommendedProductIds.includes(pid);
+                        return (
+                          <label
+                            key={pid}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                              padding: '0.35rem 0.65rem',
+                              borderRadius: '999px',
+                              border: `1px solid ${checked ? '#EA580C' : '#CBD5E1'}`,
+                              backgroundColor: checked ? '#FFF7ED' : '#FFFFFF',
+                              fontSize: '0.78rem',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setRecommendedProductIds((prev) =>
+                                  prev.includes(pid) ? prev.filter((x) => x !== pid) : [...prev, pid]
+                                )
+                              }
+                            />
+                            <span>{p.title}</span>
+                            <span style={{ fontSize: '0.7rem', color: '#64748B' }}>({p.category})</span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           {/* Reviews (Text or Video — PDP #16) */}
@@ -1274,7 +1499,7 @@ export const AddProductDetailsView: React.FC<AddProductDetailsViewProps> = ({
                           onClick={() =>
                             setPreviewReviewVideo({
                               url: rev.mediaUrl,
-                              title: rev.author ? `Review by ${rev.author}` : 'Product Video Review',
+                              title: rev.userName ? `Review by ${rev.userName}` : 'Product Video Review',
                             })
                           }
                         >

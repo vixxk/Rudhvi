@@ -29,6 +29,7 @@ import HomepageBannersManagerView from './components/HomepageBannersManagerView'
 import HomepageSectionsCouponsView from './components/HomepageSectionsCouponsView';
 import CouponsView from './components/CouponsView';
 import StoreSettingsView from './components/StoreSettingsView';
+import StoreCategoriesView from './components/StoreCategoriesView';
 
 // Astrologers & Overview
 import AstrologersView from './components/AstrologersView';
@@ -229,6 +230,7 @@ export function App(): React.JSX.Element {
     if (pathname.startsWith('/spiritual-store/add')) return 'Add Spiritual Store Item';
     if (pathname.startsWith('/spiritual-store/discounts')) return 'Spiritual Store Pricing';
     if (pathname.startsWith('/spiritual-store')) return 'Spiritual Store';
+    if (pathname.startsWith('/store-categories')) return 'Store Categories';
     if (pathname.startsWith('/store-settings')) return 'Store Settings & PIN Rules';
     if (pathname.startsWith('/coupons')) return 'Coupons & Rules';
     if (pathname.startsWith('/products/add')) return 'Add Physical Product';
@@ -274,6 +276,7 @@ export function App(): React.JSX.Element {
         else if (subView === 'settings') navigate('/chadhava/settings');
         else navigate('/chadhava');
         break;
+      case 'product_store':
       case 'puja_samagri':
         if (subView === 'add') navigate('/puja-samagri/add');
         else if (subView === 'discounts') navigate('/puja-samagri/discounts');
@@ -283,6 +286,9 @@ export function App(): React.JSX.Element {
         if (subView === 'add') navigate('/spiritual-store/add');
         else if (subView === 'discounts') navigate('/spiritual-store/discounts');
         else navigate('/spiritual-store');
+        break;
+      case 'store_categories':
+        navigate('/store-categories');
         break;
       case 'products':
         if (subView === 'add') navigate('/puja-samagri/add');
@@ -409,7 +415,13 @@ export function App(): React.JSX.Element {
                 <ProductInventoryView
                   storeType="puja_samagri"
                   onAddProduct={() => navigate('/puja-samagri/add')}
-                  onEditProduct={(prod) => navigate('/puja-samagri/edit', { state: { product: prod } })}
+                  onManageCategories={() => navigate('/store-categories')}
+                  onEditProduct={(prod) => {
+                    const id = prod._id || prod.id;
+                    navigate(id ? `/puja-samagri/edit/${encodeURIComponent(id)}` : '/puja-samagri/edit', {
+                      state: { product: prod },
+                    });
+                  }}
                   onSelectProductForDiscount={(prod) =>
                     navigate('/puja-samagri/discounts', {
                       state: { product: prod, storeType: 'puja_samagri' },
@@ -420,6 +432,16 @@ export function App(): React.JSX.Element {
             />
             <Route
               path="/puja-samagri/add"
+              element={
+                <AddProductDetailsView
+                  storeType="puja_samagri"
+                  onBack={() => navigate('/puja-samagri')}
+                  onSave={() => navigate('/puja-samagri')}
+                />
+              }
+            />
+            <Route
+              path="/puja-samagri/edit/:id"
               element={
                 <AddProductDetailsView
                   storeType="puja_samagri"
@@ -450,7 +472,13 @@ export function App(): React.JSX.Element {
                 <ProductInventoryView
                   storeType="spiritual_store"
                   onAddProduct={() => navigate('/spiritual-store/add')}
-                  onEditProduct={(prod) => navigate('/spiritual-store/edit', { state: { product: prod } })}
+                  onManageCategories={() => navigate('/store-categories')}
+                  onEditProduct={(prod) => {
+                    const id = prod._id || prod.id;
+                    navigate(id ? `/spiritual-store/edit/${encodeURIComponent(id)}` : '/spiritual-store/edit', {
+                      state: { product: prod },
+                    });
+                  }}
                   onSelectProductForDiscount={(prod) =>
                     navigate('/spiritual-store/discounts', {
                       state: { product: prod, storeType: 'spiritual_store' },
@@ -461,6 +489,16 @@ export function App(): React.JSX.Element {
             />
             <Route
               path="/spiritual-store/add"
+              element={
+                <AddProductDetailsView
+                  storeType="spiritual_store"
+                  onBack={() => navigate('/spiritual-store')}
+                  onSave={() => navigate('/spiritual-store')}
+                />
+              }
+            />
+            <Route
+              path="/spiritual-store/edit/:id"
               element={
                 <AddProductDetailsView
                   storeType="spiritual_store"
@@ -484,7 +522,8 @@ export function App(): React.JSX.Element {
               element={<ProductDiscountsRoute defaultStoreType="spiritual_store" />}
             />
 
-            {/* Store Settings & Coupons Tabs */}
+            {/* Store Categories, Settings & Coupons Tabs */}
+            <Route path="/store-categories" element={<StoreCategoriesView />} />
             <Route path="/store-settings" element={<StoreSettingsView />} />
             <Route path="/coupons" element={<CouponsView />} />
 
@@ -495,7 +534,13 @@ export function App(): React.JSX.Element {
                 <ProductInventoryView
                   storeType="all"
                   onAddProduct={() => navigate('/spiritual-store/add')}
-                  onEditProduct={(prod) => navigate('/spiritual-store/edit', { state: { product: prod } })}
+                  onManageCategories={() => navigate('/store-categories')}
+                  onEditProduct={(prod) => {
+                    const id = prod._id || prod.id;
+                    navigate(id ? `/spiritual-store/edit/${encodeURIComponent(id)}` : '/spiritual-store/edit', {
+                      state: { product: prod },
+                    });
+                  }}
                   onSelectProductForDiscount={(prod) =>
                     navigate('/spiritual-store/discounts', { state: { product: prod } })
                   }

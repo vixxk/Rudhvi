@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { getDailyTransactions } from '../api/client';
 import { Skeleton, MetricsCardsSkeleton, TableSkeleton } from './common/Skeleton';
+import {
+  useSearchFocusTarget,
+  matchesFocusId,
+  useAutoScrollToFocusedElement,
+} from '../utils/searchFocus';
 
 interface TransactionItem {
   id: string;
@@ -44,6 +49,8 @@ const DailyTransactionsView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [dateFilter, setDateFilter] = useState('All');
+  const { focusId, focusTs, state: focusState } = useSearchFocusTarget();
+  const focusRawId = String(focusState?.focusRawId || '');
 
   useEffect(() => {
     fetchTransactions();
@@ -90,6 +97,23 @@ const DailyTransactionsView: React.FC = () => {
 
     return matchesCat && matchesQuery && matchesDate;
   }).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  useEffect(() => {
+    if (!focusId || loading) return;
+    const existsInAll = transactions.some((tx) =>
+      matchesFocusId(focusId, tx.id, tx.referenceId, focusRawId)
+    );
+    const existsInFiltered = filtered.some((tx) =>
+      matchesFocusId(focusId, tx.id, tx.referenceId, focusRawId)
+    );
+    if (existsInAll && !existsInFiltered) {
+      setSearchQuery('');
+      setCategoryFilter('All');
+      setDateFilter('All');
+    }
+  }, [focusId, focusTs, loading, transactions]);
+
+  useAutoScrollToFocusedElement(focusId, !loading && filtered.length > 0, focusTs, filtered.length);
 
   const formatDate = (iso: string) => {
     try {
@@ -373,8 +397,14 @@ const DailyTransactionsView: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((tx) => (
-                  <tr key={`${tx.category}-${tx.id}`}>
+                {filtered.map((tx) => {
+                  const isFocused = matchesFocusId(focusId, tx.id, tx.referenceId);
+                  return (
+                  <tr
+                    key={`${tx.category}-${tx.id}`}
+                    data-focus-match={isFocused ? 'true' : undefined}
+                    className={isFocused ? 'search-focus-highlight' : undefined}
+                  >
                     <td style={{ fontWeight: 600, fontFamily: 'monospace', fontSize: '0.85rem' }}>
                       {tx.referenceId}
                     </td>
@@ -407,7 +437,8 @@ const DailyTransactionsView: React.FC = () => {
                       {formatDate(tx.createdAt)}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

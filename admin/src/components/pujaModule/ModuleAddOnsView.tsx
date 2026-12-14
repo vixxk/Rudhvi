@@ -15,6 +15,11 @@ import {
 import DirectImageUploadBox from './DirectImageUploadBox';
 import { FormViewSkeleton } from '../common/Skeleton';
 import { useUnsavedChangesReporter } from '../common/UnsavedChangesContext';
+import {
+  useSearchFocusTarget,
+  matchesFocusId,
+  useAutoScrollToFocusedElement,
+} from '../../utils/searchFocus';
 
 interface ModuleAddOnsViewProps {
   moduleType: PujaModuleType;
@@ -45,6 +50,8 @@ export const ModuleAddOnsView: React.FC<ModuleAddOnsViewProps> = ({ moduleType }
   const [discountValue, setDiscountValue] = useState('');
   const [groupBadge, setGroupBadge] = useState('');
   const [groupResetSeq, setGroupResetSeq] = useState(0);
+  const { focusId, focusTs } = useSearchFocusTarget();
+  const focusAppliedRef = React.useRef<string>('');
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -67,6 +74,25 @@ export const ModuleAddOnsView: React.FC<ModuleAddOnsViewProps> = ({ moduleType }
   useEffect(() => {
     loadData();
   }, [moduleType]);
+
+  useEffect(() => {
+    if (loading || !focusId) return;
+    const sig = `${focusId}:${focusTs}`;
+    if (focusAppliedRef.current === sig) return;
+    const match = addOns.find((a) => matchesFocusId(focusId, a._id, a.name));
+    if (match) {
+      focusAppliedRef.current = sig;
+      setEditingAddOnId(match._id || null);
+      setName(match.name);
+      setImage(match.image);
+      setDescription(match.description || '');
+      setPrice(String(match.price));
+      setBadge(match.badge || '');
+      setAddOnResetSeq((n) => n + 1);
+    }
+  }, [loading, focusId, focusTs, addOns]);
+
+  useAutoScrollToFocusedElement(focusId, !loading && addOns.length > 0, focusTs, addOns.length);
 
   const resetAddOnForm = () => {
     setEditingAddOnId(null);
@@ -368,9 +394,13 @@ export const ModuleAddOnsView: React.FC<ModuleAddOnsViewProps> = ({ moduleType }
               <p className="text-muted">No single add-ons created yet.</p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginTop: '0.65rem' }}>
-                {addOns.map((a) => (
+                {addOns.map((a) => {
+                  const isFocused = matchesFocusId(focusId, a._id, a.name);
+                  return (
                   <div
                     key={a._id}
+                    data-focus-match={isFocused ? 'true' : undefined}
+                    className={isFocused ? 'search-focus-highlight' : undefined}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -422,7 +452,8 @@ export const ModuleAddOnsView: React.FC<ModuleAddOnsViewProps> = ({ moduleType }
                       Delete
                     </button>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

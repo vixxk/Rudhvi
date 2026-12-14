@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { getAdminOrdersOverview } from '../api/client';
 import { Skeleton, MetricsCardsSkeleton, TableSkeleton } from './common/Skeleton';
+import {
+  useSearchFocusTarget,
+  matchesFocusId,
+  useAutoScrollToFocusedElement,
+} from '../utils/searchFocus';
 
 interface OrdersBookingsOverviewProps {
   onSelectOrder?: (order: any) => void;
@@ -25,6 +30,7 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
   const [selectedPayment, setSelectedPayment] = useState('All');
   const [selectedFulfilment, setSelectedFulfilment] = useState('All');
   const [activeMetricFilter, setActiveMetricFilter] = useState<'today' | 'paid_today' | 'awaiting' | 'dispatches' | null>(null);
+  const { focusId, focusTs } = useSearchFocusTarget();
 
   useEffect(() => {
     async function loadOrders() {
@@ -204,6 +210,22 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
       const timeB = new Date(b.raw?.createdAt || b.raw?.updatedAt || 0).getTime();
       return timeB - timeA;
     });
+
+  useEffect(() => {
+    if (!focusId || isLoading) return;
+    const existsInAll = orders.some((o) => matchesFocusId(focusId, o.rawId, o.id));
+    const existsInFiltered = filteredOrders.some((o) => matchesFocusId(focusId, o.rawId, o.id));
+    if (existsInAll && !existsInFiltered) {
+      setSearchQuery('');
+      setSelectedType('All');
+      setSelectedDate('All');
+      setSelectedPayment('All');
+      setSelectedFulfilment('All');
+      setActiveMetricFilter(null);
+    }
+  }, [focusId, focusTs, isLoading, orders]);
+
+  useAutoScrollToFocusedElement(focusId, !isLoading && filteredOrders.length > 0, focusTs, filteredOrders.length);
 
   if (isLoading) {
     return (
@@ -438,8 +460,14 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
               </tr>
             </thead>
             <tbody>
-              {filteredOrders.map((o) => (
-                <tr key={o.id}>
+              {filteredOrders.map((o) => {
+                const isFocused = matchesFocusId(focusId, o.rawId, o.id);
+                return (
+                <tr
+                  key={o.id}
+                  data-focus-match={isFocused ? 'true' : undefined}
+                  className={isFocused ? 'search-focus-highlight' : undefined}
+                >
                   <td className="font-mono font-semibold text-dark">{o.id}</td>
                   <td className="font-medium text-dark">{o.customer}</td>
                   <td className="text-muted">{o.orderType}</td>
@@ -470,7 +498,8 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
                     </button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

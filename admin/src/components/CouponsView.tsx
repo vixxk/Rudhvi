@@ -13,6 +13,11 @@ import {
 } from '../api/client';
 import { FormViewSkeleton } from './common/Skeleton';
 import { useUnsavedChangesReporter } from './common/UnsavedChangesContext';
+import {
+  useSearchFocusTarget,
+  matchesFocusId,
+  useAutoScrollToFocusedElement,
+} from '../utils/searchFocus';
 
 const DISCOUNT_TYPE_LABELS: Record<CouponDiscountType, string> = {
   percentage: 'Percentage (%)',
@@ -79,6 +84,8 @@ export const CouponsView: React.FC = () => {
   const [eligibleUsersText, setEligibleUsersText] = useState('');
   const [active, setActive] = useState(true);
   const [resetSeq, setResetSeq] = useState(0);
+  const { focusId, focusTs } = useSearchFocusTarget();
+  const focusAppliedRef = React.useRef<string>('');
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -104,6 +111,19 @@ export const CouponsView: React.FC = () => {
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    if (loading || !focusId) return;
+    const sig = `${focusId}:${focusTs}`;
+    if (focusAppliedRef.current === sig) return;
+    const match = coupons.find((c) => matchesFocusId(focusId, c._id, c.code));
+    if (match) {
+      focusAppliedRef.current = sig;
+      handleEdit(match);
+    }
+  }, [loading, focusId, focusTs, coupons]);
+
+  useAutoScrollToFocusedElement(focusId, !loading, focusTs, coupons.length);
 
   const resetForm = () => {
     setEditingId(null);
@@ -646,9 +666,13 @@ export const CouponsView: React.FC = () => {
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem', marginTop: '0.75rem' }}>
-                {coupons.map((c) => (
+                {coupons.map((c) => {
+                  const isFocused = matchesFocusId(focusId, c._id, c.code);
+                  return (
                   <div
                     key={c._id || c.code}
+                    data-focus-match={isFocused ? 'true' : undefined}
+                    className={isFocused ? 'search-focus-highlight' : undefined}
                     style={{
                       padding: '0.85rem',
                       borderRadius: '10px',
@@ -719,7 +743,8 @@ export const CouponsView: React.FC = () => {
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

@@ -343,7 +343,7 @@ export const ProductDiscountsView: React.FC<ProductDiscountsProps> = ({
 
             {/* Preview Card */}
             <div className="storefront-preview-card">
-              <div className="storefront-preview-media" style={{ position: 'relative' }}>
+              <div className="storefront-preview-media">
                 <img
                   src={getS3ImageUrl(productImage)}
                   alt={productName}
@@ -351,60 +351,6 @@ export const ProductDiscountsView: React.FC<ProductDiscountsProps> = ({
                 />
                 <div className="preview-overlay-gradient" />
                 <div className="preview-overlay-title">{productName}</div>
-
-                {/* Edit Image Overlay Button on Top-Right of Image */}
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isUploading}
-                  style={{
-                    position: 'absolute',
-                    top: '10px',
-                    right: '10px',
-                    backgroundColor: 'rgba(15, 23, 42, 0.85)',
-                    color: '#FFFFFF',
-                    border: '1px solid rgba(255, 255, 255, 0.4)',
-                    backdropFilter: 'blur(4px)',
-                    padding: '0.35rem 0.65rem',
-                    borderRadius: '6px',
-                    fontSize: '0.78rem',
-                    fontWeight: 600,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.35rem',
-                    cursor: isUploading ? 'not-allowed' : 'pointer',
-                    zIndex: 4,
-                  }}
-                  title="Upload / Change Image with AWS S3"
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 20h9" />
-                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-                  </svg>
-                  <span>{isUploading ? 'Uploading...' : 'Edit Image'}</span>
-                </button>
-              </div>
-
-              {/* Upload trigger button below preview image */}
-              <div style={{ padding: '0.75rem 1rem 0 1rem' }}>
-                <button
-                  type="button"
-                  className="secondary-outline-btn"
-                  style={{
-                    width: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.45rem',
-                    fontSize: '0.82rem',
-                    padding: '0.5rem 0.75rem',
-                  }}
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isUploading}
-                >
-                  <span>☁️</span>
-                  <span>{isUploading ? 'Uploading to AWS S3...' : 'Upload Image (AWS S3)'}</span>
-                </button>
               </div>
 
               <div className="storefront-preview-details">
@@ -413,11 +359,11 @@ export const ProductDiscountsView: React.FC<ProductDiscountsProps> = ({
                 <div className="preview-price-row">
                   <span className="preview-current-price">₹{salePrice.toLocaleString()}</span>
                 </div>
-                <div className="preview-price-sub-row" style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', marginTop: '2px' }}>
-                  <span className="preview-original-price" style={{ textDecoration: 'line-through', color: '#94A3B8', fontSize: '0.85rem' }}>
+                <div className="preview-price-sub-row">
+                  <span className="preview-original-price">
                     ₹{listPrice.toLocaleString()}
                   </span>
-                  <span className="preview-discount-tag" style={{ color: '#16A34A', fontSize: '0.85rem', fontWeight: 600 }}>
+                  <span className="preview-discount-tag">
                     {discountValue}% off
                   </span>
                 </div>
@@ -427,6 +373,39 @@ export const ProductDiscountsView: React.FC<ProductDiscountsProps> = ({
                   </span>
                 </div>
               </div>
+            </div>
+
+            {/* Product Image Upload Panel */}
+            <div className="storefront-upload-panel">
+              <div className="storefront-upload-meta">
+                <div className="storefront-upload-icon" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3" y="3" width="18" height="18" rx="3" />
+                    <circle cx="8.5" cy="8.5" r="1.5" />
+                    <polyline points="21 15 16 10 5 21" />
+                  </svg>
+                </div>
+                <div className="storefront-upload-text">
+                  <div className="storefront-upload-title">Product Image</div>
+                  <div className="storefront-upload-subtitle">
+                    JPG, PNG or WebP · Max 10 MB · Stored on AWS S3
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="secondary-outline-btn storefront-upload-btn"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isUploading}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                <span>{isUploading ? 'Uploading to AWS S3...' : 'Upload Image'}</span>
+              </button>
             </div>
           </div>
         </div>

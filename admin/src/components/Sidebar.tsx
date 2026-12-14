@@ -5,8 +5,10 @@ export type AdminTab =
   | 'overview'
   | 'online_puja'
   | 'chadhava'
+  | 'product_store'
   | 'puja_samagri'
   | 'spiritual_store'
+  | 'store_categories'
   | 'store_settings'
   | 'coupons'
   | 'products'
@@ -77,6 +79,14 @@ const renderNavIcon = (id: AdminTab) => {
           <path d="M5 17h14l-1.5 4h-11L5 17z" />
         </svg>
       );
+    case 'product_store':
+      return (
+        <svg {...commonProps}>
+          <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
+          <line x1="3" y1="6" x2="21" y2="6" />
+          <path d="M16 10a4 4 0 0 1-8 0" />
+        </svg>
+      );
     case 'puja_samagri':
       return (
         <svg {...commonProps}>
@@ -93,6 +103,15 @@ const renderNavIcon = (id: AdminTab) => {
           <path d="M6 3h12l4 6-10 12L2 9l4-6z" />
           <path d="M2 9h20" />
           <path d="M10 21l-4-12 5-6 5 6-4 12" />
+        </svg>
+      );
+    case 'store_categories':
+      return (
+        <svg {...commonProps}>
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="3" width="7" height="7" rx="1.5" />
+          <rect x="3" y="14" width="7" height="7" rx="1.5" />
+          <rect x="14" y="14" width="7" height="7" rx="1.5" />
         </svg>
       );
     case 'store_settings':
@@ -228,8 +247,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', icon: renderNavIcon('overview'), path: '/' },
   { id: 'online_puja', label: 'Online Puja', icon: renderNavIcon('online_puja'), path: '/online-puja' },
   { id: 'chadhava', label: 'Chadhava', icon: renderNavIcon('chadhava'), path: '/chadhava' },
-  { id: 'puja_samagri', label: 'Puja Samagri', icon: renderNavIcon('puja_samagri'), path: '/puja-samagri' },
-  { id: 'spiritual_store', label: 'Spiritual Store', icon: renderNavIcon('spiritual_store'), path: '/spiritual-store' },
+  { id: 'product_store', label: 'Product Store', icon: renderNavIcon('product_store'), path: '/puja-samagri' },
   { id: 'store_settings', label: 'Store Settings', icon: renderNavIcon('store_settings'), path: '/store-settings' },
   { id: 'coupons', label: 'Coupons', icon: renderNavIcon('coupons'), path: '/coupons' },
   { id: 'users', label: 'Devotees', icon: renderNavIcon('users'), path: '/users' },
@@ -254,10 +272,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const location = useLocation();
   const navigate = useNavigate();
 
+  const isProductStoreRoute = (pathname: string) =>
+    pathname.startsWith('/puja-samagri') ||
+    pathname.startsWith('/spiritual-store') ||
+    pathname.startsWith('/store-categories');
+
   const isItemActive = (item: NavItem) => {
     const current = location.pathname;
     if (item.path === '/') {
       return current === '/' || current === '/overview';
+    }
+    if (item.id === 'product_store') {
+      return isProductStoreRoute(current);
     }
     return current.startsWith(item.path);
   };
@@ -273,6 +299,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>({
     online_puja: location.pathname.startsWith('/online-puja'),
     chadhava: location.pathname.startsWith('/chadhava'),
+    product_store: isProductStoreRoute(location.pathname),
   });
 
   React.useEffect(() => {
@@ -281,6 +308,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
     if (location.pathname.startsWith('/chadhava')) {
       setExpandedGroups((prev) => ({ ...prev, chadhava: true }));
+    }
+    if (isProductStoreRoute(location.pathname)) {
+      setExpandedGroups((prev) => ({ ...prev, product_store: true }));
     }
   }, [location.pathname]);
 
@@ -296,6 +326,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       { label: 'Chadhavas', path: '/chadhava' },
       { label: 'Chadhava Categories', path: '/chadhava/categories' },
       { label: 'Settings', path: '/chadhava/settings' },
+    ],
+    product_store: [
+      { label: 'Puja Samagri', path: '/puja-samagri' },
+      { label: 'Spiritual Store', path: '/spiritual-store' },
+      { label: 'Store Categories', path: '/store-categories' },
     ],
   };
 
@@ -342,9 +377,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <div className="sidebar-sub-menu">
                     {subItems.map((sub) => {
                       const subActive =
-                        sub.path === item.path
-                          ? location.pathname === sub.path || location.pathname === `${sub.path}/create`
-                          : location.pathname.startsWith(sub.path);
+                        item.id === 'product_store'
+                          ? location.pathname.startsWith(sub.path)
+                          : sub.path === item.path
+                            ? location.pathname === sub.path || location.pathname === `${sub.path}/create`
+                            : location.pathname.startsWith(sub.path);
                       return (
                         <button
                           key={sub.path}

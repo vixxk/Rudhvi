@@ -7,6 +7,11 @@ import {
   deleteAdminUser,
 } from '../api/client';
 import { Skeleton, MetricsCardsSkeleton, TableSkeleton } from './common/Skeleton';
+import {
+  useSearchFocusTarget,
+  matchesFocusId,
+  useAutoScrollToFocusedElement,
+} from '../utils/searchFocus';
 
 interface DevoteeUser {
   id: string;
@@ -52,6 +57,8 @@ export const UserManagementView: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('All');
   const [activityFilter, setActivityFilter] = useState('All');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const { focusId, focusTs, state: focusState } = useSearchFocusTarget();
+  const focusRawId = String(focusState?.focusRawId || '');
 
   // Modals state
   const [selectedUserForActivity, setSelectedUserForActivity] = useState<string | null>(null);
@@ -339,6 +346,21 @@ export const UserManagementView: React.FC = () => {
     return matchesSearch && matchesStatus && matchesActivity;
   });
 
+  useEffect(() => {
+    if (!focusId || loading) return;
+    const existsInUsers = users.some((u) =>
+      matchesFocusId(focusId, u.id, u.userId, focusRawId && u.id === focusRawId ? focusId : undefined)
+    );
+    const existsInFiltered = filteredUsers.some((u) => matchesFocusId(focusId, u.id, u.userId));
+    if (existsInUsers && !existsInFiltered) {
+      setSearchQuery('');
+      setStatusFilter('All');
+      setActivityFilter('All');
+    }
+  }, [focusId, focusTs, loading, users]);
+
+  useAutoScrollToFocusedElement(focusId, !loading && filteredUsers.length > 0, focusTs, filteredUsers.length);
+
   if (loading) {
     return (
       <div className="online-puja-view-container" style={{ padding: '1.75rem 2rem' }}>
@@ -488,8 +510,14 @@ export const UserManagementView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredUsers.map((user) => (
-                  <tr key={user.id}>
+                filteredUsers.map((user) => {
+                  const isFocused = matchesFocusId(focusId, user.id, user.userId);
+                  return (
+                  <tr
+                    key={user.id}
+                    data-focus-match={isFocused ? 'true' : undefined}
+                    className={isFocused ? 'search-focus-highlight' : undefined}
+                  >
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center' }}>
                         <div
@@ -676,7 +704,8 @@ export const UserManagementView: React.FC = () => {
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

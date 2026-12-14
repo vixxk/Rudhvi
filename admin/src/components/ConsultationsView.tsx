@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { getAdminConsultations, getAdminConsultationDetail } from '../api/client';
 import { Skeleton, MetricsCardsSkeleton, TableSkeleton } from './common/Skeleton';
+import {
+  useSearchFocusTarget,
+  matchesFocusId,
+  useAutoScrollToFocusedElement,
+} from '../utils/searchFocus';
 
 export interface ConsultationMessage {
   id: string;
@@ -69,6 +74,9 @@ export const ConsultationsView: React.FC<ConsultationsViewProps> = ({ viewMode =
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedConsultation, setSelectedConsultation] = useState<ConsultationItem | null>(null);
   const [loadingDetail, setLoadingDetail] = useState<boolean>(false);
+  const { focusId, focusTs, state: focusState } = useSearchFocusTarget();
+  const focusAltId = String(focusState?.focusAltId || '');
+  const focusAppliedRef = React.useRef<string>('');
 
   useEffect(() => {
     setActiveTab('all');
@@ -159,6 +167,29 @@ export const ConsultationsView: React.FC<ConsultationsViewProps> = ({ viewMode =
 
     return true;
   });
+
+  useEffect(() => {
+    if (!focusId || isLoading) return;
+    const match = scopedConsultations.find((it) =>
+      matchesFocusId(focusId, it._id, it.consultationId, focusAltId)
+    );
+    if (!match) return;
+    const inFiltered = filteredItems.some(
+      (it) => it.consultationId === match.consultationId
+    );
+    if (!inFiltered) {
+      setActiveTab('all');
+      setDateFilter('all');
+      setSearchQuery('');
+    }
+    const sig = `${focusId}:${focusTs}`;
+    if (focusAppliedRef.current !== sig) {
+      focusAppliedRef.current = sig;
+      openTranscriptModal(match);
+    }
+  }, [focusId, focusTs, isLoading, consultations]);
+
+  useAutoScrollToFocusedElement(focusId, !isLoading && filteredItems.length > 0, focusTs, filteredItems.length);
 
   const formatDuration = (mins?: number) => {
     const totalMinutes = mins || 1;
@@ -570,9 +601,13 @@ export const ConsultationsView: React.FC<ConsultationsViewProps> = ({ viewMode =
                   </td>
                 </tr>
               ) : (
-                filteredItems.map((item) => (
+                filteredItems.map((item) => {
+                  const isFocused = matchesFocusId(focusId, item._id, item.consultationId, focusAltId);
+                  return (
                   <tr
                     key={item.consultationId}
+                    data-focus-match={isFocused ? 'true' : undefined}
+                    className={isFocused ? 'search-focus-highlight' : undefined}
                     style={{ cursor: 'pointer' }}
                     onClick={() => openTranscriptModal(item)}
                     title={isChatMode ? 'Click to read full chat transcript' : `Click to inspect ${item.channel} call logs & telemetry`}
@@ -662,7 +697,8 @@ export const ConsultationsView: React.FC<ConsultationsViewProps> = ({ viewMode =
                     {/* Status */}
                     <td>{getStatusBadge(item.status)}</td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

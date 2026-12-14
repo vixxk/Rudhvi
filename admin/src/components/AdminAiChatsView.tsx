@@ -5,6 +5,11 @@ import {
   deleteAdminAiChat,
 } from '../api/client';
 import { MetricsCardsSkeleton, TableSkeleton, Skeleton } from './common/Skeleton';
+import {
+  useSearchFocusTarget,
+  matchesFocusId,
+  useAutoScrollToFocusedElement,
+} from '../utils/searchFocus';
 
 export interface AiChatMessageItem {
   id: string;
@@ -188,6 +193,8 @@ const AdminAiChatsView: React.FC = () => {
   const [loadingDetail, setLoadingDetail] = useState<boolean>(false);
   const [deleteTarget, setDeleteTarget] = useState<AiChatSessionItem | null>(null);
   const [deleting, setDeleting] = useState<boolean>(false);
+  const { focusId, focusTs } = useSearchFocusTarget();
+  const focusAppliedRef = React.useRef<string>('');
 
   const loadSessions = useCallback(async () => {
     setLoading(true);
@@ -215,6 +222,26 @@ const AdminAiChatsView: React.FC = () => {
   useEffect(() => {
     loadSessions();
   }, [loadSessions]);
+
+  useEffect(() => {
+    if (loading || !focusId) return;
+    const match = sessions.find((s) => matchesFocusId(focusId, s._id, s.externalSid, s.userId));
+    if (!match) {
+      if (searchQuery || statusFilter !== 'all' || astrologerFilter !== 'all') {
+        setSearchQuery('');
+        setStatusFilter('all');
+        setAstrologerFilter('all');
+      }
+      return;
+    }
+    const sig = `${focusId}:${focusTs}`;
+    if (focusAppliedRef.current !== sig) {
+      focusAppliedRef.current = sig;
+      handleOpenTranscript(match);
+    }
+  }, [loading, focusId, focusTs, sessions]);
+
+  useAutoScrollToFocusedElement(focusId, !loading && sessions.length > 0, focusTs, sessions.length);
 
   const astrologerOptions = useMemo(() => {
     const names = new Set<string>(['Rishi Vedant']);
@@ -526,9 +553,12 @@ const AdminAiChatsView: React.FC = () => {
               sessions.map((session) => {
                 const msgCount = Array.isArray(session.messages) ? session.messages.length : session.totalMessagesCount || 0;
                 const birth = session.birthDetails;
+                const isFocused = matchesFocusId(focusId, session._id, session.externalSid);
                 return (
                   <tr
                     key={session._id}
+                    data-focus-match={isFocused ? 'true' : undefined}
+                    className={isFocused ? 'search-focus-highlight' : undefined}
                     style={{ borderBottom: '1px solid #F2ECE4' }}
                   >
                     <td style={{ padding: '12px 14px', verticalAlign: 'top' }}>

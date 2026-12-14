@@ -1,314 +1,483 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { AdminTab } from './Sidebar';
-import {
-  getAdminOrdersOverview,
-  getProductInventory,
-  getAdminPujaCatalogue,
-  getAdminAstrologers,
-  getPanditsDirectory,
-} from '../api/client';
+import { globalSearchAdminApi } from '../api/client';
+
+export type SearchFilterCategory =
+  | 'Screen'
+  | 'Order'
+  | 'Product'
+  | 'Puja'
+  | 'Devotee'
+  | 'Astrologer'
+  | 'Offers';
 
 export interface SearchItem {
   id: string;
-  category: 'Screen' | 'Order' | 'Product' | 'Puja' | 'Pandit' | 'Astrologer';
+  rawId?: string;
+  filterCategory: SearchFilterCategory;
+  displayTag: string;
   title: string;
   subtitle: string;
   badge?: string;
   icon: string;
-  tab: AdminTab;
-  subView?: string;
+  targetPath: string;
+  focusId?: string;
+  focusSubType?: string;
+  focusState?: Record<string, any>;
+  score?: number;
+  createdAtMs?: number;
 }
 
 const STATIC_SCREEN_ITEMS: SearchItem[] = [
   {
     id: 'screen-overview',
-    category: 'Screen',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
     title: 'Operations Dashboard (Overview)',
     subtitle: 'Revenue trends, service activity & action queue',
     icon: '📊',
-    tab: 'overview',
+    targetPath: '/',
   },
   {
-    id: 'screen-puja-cat',
-    category: 'Screen',
+    id: 'screen-online-puja',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
     title: 'Online Puja Catalogue',
-    subtitle: 'Live offerings, devotee types & slot availability',
+    subtitle: 'Manage pujas, featured items, packages & pricing',
     icon: '🪔',
-    tab: 'online_puja',
-    subView: 'catalogue',
+    targetPath: '/online-puja',
   },
   {
     id: 'screen-puja-create',
-    category: 'Screen',
-    title: 'Create Online Puja — Details & Media',
-    subtitle: 'Customer-facing content, cover image & gallery manager',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Create / Edit Online Puja',
+    subtitle: 'Puja details, media, package pricing overrides & reordering',
     icon: '📝',
-    tab: 'online_puja',
-    subView: 'details',
+    targetPath: '/online-puja/create',
   },
   {
-    id: 'screen-puja-pricing',
-    category: 'Screen',
-    title: 'Puja Pricing, Slots & Add-ons',
-    subtitle: 'Package pricing tiers, pandit slots & prasad add-ons',
+    id: 'screen-puja-categories',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Puja Categories',
+    subtitle: 'Manage categories shown in Online Puja storefront',
+    icon: '🗂️',
+    targetPath: '/online-puja/categories',
+  },
+  {
+    id: 'screen-puja-packages',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Puja Packages',
+    subtitle: 'Reusable puja packages and devotee tiers',
+    icon: '🎁',
+    targetPath: '/online-puja/packages',
+  },
+  {
+    id: 'screen-puja-addons',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Puja Add-Ons & Prasad Combos',
+    subtitle: 'Manage optional prasad, bhog & seva add-ons',
+    icon: '🥥',
+    targetPath: '/online-puja/add-ons',
+  },
+  {
+    id: 'screen-puja-settings',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Online Puja Settings',
+    subtitle: 'Default support contact, policies & puja settings',
     icon: '⚙️',
-    tab: 'online_puja',
-    subView: 'pricing',
+    targetPath: '/online-puja/settings',
   },
   {
-    id: 'screen-puja-workflow',
-    category: 'Screen',
-    title: 'Puja Booking — Operational Workflow',
-    subtitle: 'Sankalp details, gateway verification & fulfilment',
-    icon: '📜',
-    tab: 'orders_bookings',
-    subView: 'workflow',
+    id: 'screen-chadhava',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Chadhava Catalogue',
+    subtitle: 'Chadhava offerings, recurring subscriptions & temples',
+    icon: '🌺',
+    targetPath: '/chadhava',
   },
   {
-    id: 'screen-products-inv',
-    category: 'Screen',
-    title: 'Physical Product Inventory',
-    subtitle: 'Spiritual products catalogue, stock alerts & pricing',
+    id: 'screen-chadhava-create',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Create / Edit Chadhava',
+    subtitle: 'Add temple offerings, recurring plans & one-time options',
+    icon: '🌸',
+    targetPath: '/chadhava/create',
+  },
+  {
+    id: 'screen-chadhava-categories',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Chadhava Categories',
+    subtitle: 'Manage Chadhava categories and sort order',
+    icon: '🗂️',
+    targetPath: '/chadhava/categories',
+  },
+  {
+    id: 'screen-chadhava-settings',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Chadhava Settings',
+    subtitle: 'Configure Chadhava offering settings',
+    icon: '⚙️',
+    targetPath: '/chadhava/settings',
+  },
+  {
+    id: 'screen-puja-samagri',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Puja Samagri Inventory',
+    subtitle: 'Samagri kits, havan, brass diyas, stock & pricing',
     icon: '📦',
-    tab: 'products',
+    targetPath: '/puja-samagri',
   },
   {
-    id: 'screen-products-disc',
-    category: 'Screen',
-    title: 'Product Discounts & Sharing',
-    subtitle: 'Promotional discount rules & product pricing editor',
+    id: 'screen-spiritual-store',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Spiritual Store Inventory',
+    subtitle: 'Rudraksha, bracelets, crystals, gemstones & yantras',
+    icon: '💎',
+    targetPath: '/spiritual-store',
+  },
+  {
+    id: 'screen-store-categories',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Store Categories & App Visibility',
+    subtitle: 'Create categories, change category images & edit products',
     icon: '🏷️',
-    tab: 'products',
+    targetPath: '/store-categories',
   },
   {
-    id: 'screen-orders-unified',
-    category: 'Screen',
-    title: 'Orders & Bookings Overview',
-    subtitle: 'All product orders and online puja bookings from database',
-    icon: '📋',
-    tab: 'orders_bookings',
-    subView: 'overview',
-  },
-  {
-    id: 'screen-product-shipping',
-    category: 'Screen',
-    title: 'Product Order & Shipping Workflow',
-    subtitle: 'Packing status, courier partner & AWB dispatch tracking',
-    icon: '🚚',
-    tab: 'orders_bookings',
-    subView: 'workflow',
-  },
-  {
-    id: 'screen-banners',
-    category: 'Screen',
-    title: 'Homepage Banners & Ribbon Manager',
-    subtitle: 'Hero banners, crop/upload & placement manager',
-    icon: '🖼️',
-    tab: 'promotions',
-    subView: 'banners',
+    id: 'screen-store-settings',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Store Settings & PIN Rules',
+    subtitle: 'Delivery PIN codes, trust cards & shipping settings',
+    icon: '🛡️',
+    targetPath: '/store-settings',
   },
   {
     id: 'screen-coupons',
-    category: 'Screen',
-    title: 'Homepage Sections, Offers & Coupons',
-    subtitle: 'Section toggles and active coupon rules',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Coupons & Promo Codes',
+    subtitle: 'Discount codes, free shipping, BOGO & eligibility rules',
     icon: '🎟️',
-    tab: 'promotions',
-    subView: 'sections_coupons',
+    targetPath: '/coupons',
   },
   {
-    id: 'screen-astrologers',
-    category: 'Screen',
-    title: 'Astrologers Management & KYC',
-    subtitle: 'Acharya applicants, calling rates & approvals',
-    icon: '🔮',
-    tab: 'astrologers',
+    id: 'screen-products-disc',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Product Discounts & Pricing',
+    subtitle: 'Manage product discounts & offer badges',
+    icon: '🏷️',
+    targetPath: '/puja-samagri/discounts',
   },
   {
-    id: 'screen-calls',
-    category: 'Screen',
-    title: 'Call Consultations (Audio & Video)',
-    subtitle: 'Agora RTC audio & video call logs, durations, and billing',
-    icon: '📞',
-    tab: 'consultations',
+    id: 'screen-orders-unified',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Orders & Bookings Overview',
+    subtitle: 'All store product orders, online puja & chadhava bookings',
+    icon: '📋',
+    targetPath: '/orders',
   },
   {
-    id: 'screen-chats',
-    category: 'Screen',
-    title: 'Chat Consultations & Transcripts',
-    subtitle: 'Live chat sessions and full message conversation transcripts',
-    icon: '💬',
-    tab: 'chats',
+    id: 'screen-order-workflow',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Fulfilment & Packing Slip Workflow',
+    subtitle: 'Packing slips, AWB tracking, sankalp proof & shipping',
+    icon: '🚚',
+    targetPath: '/orders/workflow',
   },
   {
     id: 'screen-transactions',
-    category: 'Screen',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
     title: 'Daily Financial Transactions',
-    subtitle: 'Escrow payouts, gateway reconciliations & devotee receipts',
+    subtitle: 'Product orders, puja bookings, wallet & consultation ledger',
     icon: '💳',
-    tab: 'transactions',
+    targetPath: '/transactions',
   },
   {
     id: 'screen-abandoned',
-    category: 'Screen',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
     title: 'Abandoned Cart Recovery',
     subtitle: 'Unconverted devotee carts & reminder triggers',
     icon: '🛒',
-    tab: 'abandoned_carts',
+    targetPath: '/abandoned-carts',
   },
   {
     id: 'screen-users',
-    category: 'Screen',
-    title: 'Devotees',
-    subtitle: 'Customer profiles, wallet balances, activity & status controls',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Devotees Directory',
+    subtitle: 'User accounts, wallet balance, gotra & order history',
     icon: '👥',
-    tab: 'users',
+    targetPath: '/users',
+  },
+  {
+    id: 'screen-astrologers',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Astrologers Management & KYC',
+    subtitle: 'Acharya applicants, rates, KYC docs & approvals',
+    icon: '🔮',
+    targetPath: '/astrologers',
+  },
+  {
+    id: 'screen-calls',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Call Consultations (Audio & Video)',
+    subtitle: 'Agora call sessions, durations & billing history',
+    icon: '📞',
+    targetPath: '/consultations',
+  },
+  {
+    id: 'screen-chats',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Chat Consultations & Transcripts',
+    subtitle: 'Live astrology chats and message transcripts',
+    icon: '💬',
+    targetPath: '/chats',
+  },
+  {
+    id: 'screen-ai-chats',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'AI Astrology Chats',
+    subtitle: 'AI guru sessions, unlock billing & chat history',
+    icon: '🤖',
+    targetPath: '/ai-chats',
+  },
+  {
+    id: 'screen-palm',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Hastarekha Palm Readings',
+    subtitle: 'Palm scans, mounts & prediction reports',
+    icon: '✋',
+    targetPath: '/palm-readings',
+  },
+  {
+    id: 'screen-rashifal',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Rashifal & Daily Horoscope',
+    subtitle: 'Zodiac predictions and scheduled Rashifal cron',
+    icon: '☀️',
+    targetPath: '/rashifal',
+  },
+  {
+    id: 'screen-kundlis',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'User Kundli & Matching Records',
+    subtitle: 'Birth charts, janam patrika & guna milan records',
+    icon: '📜',
+    targetPath: '/kundlis',
+  },
+  {
+    id: 'screen-banners',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Promotional Banners',
+    subtitle: 'Hero banners, images & deep links',
+    icon: '🖼️',
+    targetPath: '/promotions',
+  },
+  {
+    id: 'screen-sections',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'Homepage Sections & Campaigns',
+    subtitle: 'Storefront layout toggles & featured campaigns',
+    icon: '✨',
+    targetPath: '/promotions/sections',
+  },
+  {
+    id: 'screen-feedback',
+    filterCategory: 'Screen',
+    displayTag: 'Screen',
+    title: 'App Feedbacks & Suggestions',
+    subtitle: 'Devotee and astrologer feedback inbox & notes',
+    icon: '💭',
+    targetPath: '/feedback',
   },
 ];
+
+const CATEGORIES: Array<'All' | SearchFilterCategory> = [
+  'All',
+  'Screen',
+  'Order',
+  'Product',
+  'Puja',
+  'Devotee',
+  'Astrologer',
+  'Offers',
+];
+
+function matchStaticScreenScore(screen: SearchItem, rawQuery: string): number {
+  const cleaned = rawQuery
+    .trim()
+    .replace(/^(?:screen|page)\s*[:#]\s*/i, '')
+    .trim();
+  if (!cleaned) return 5;
+  const tokens = cleaned
+    .split(/\s+/)
+    .map((t) => t.replace(/^#+/, '').toLowerCase())
+    .filter(Boolean);
+  if (tokens.length === 0) return 5;
+
+  const title = screen.title.toLowerCase();
+  const hay = `${screen.title} ${screen.subtitle} ${screen.targetPath} ${screen.displayTag}`.toLowerCase();
+
+  let score = 0;
+  for (const tok of tokens) {
+    if (title.startsWith(tok)) score += 60;
+    else if (title.includes(tok)) score += 40;
+    else if (hay.includes(tok)) score += 20;
+    else return 0;
+  }
+  return score;
+}
 
 interface GlobalSearchModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onNavigate: (tab: AdminTab, subView?: string) => void;
+  onNavigate?: (tab: AdminTab, subView?: string) => void;
 }
 
 export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   isOpen,
   onClose,
-  onNavigate,
 }) => {
+  const navigate = useNavigate();
   const [query, setQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [selectedCategory, setSelectedCategory] = useState<'All' | SearchFilterCategory>('All');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [liveDbItems, setLiveDbItems] = useState<SearchItem[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+
   const inputRef = useRef<HTMLInputElement>(null);
+  const itemRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const requestSeqRef = useRef(0);
 
   useEffect(() => {
     if (!isOpen) {
       setQuery('');
+      setSelectedCategory('All');
+      setSelectedIndex(0);
       return;
     }
 
-    setTimeout(() => inputRef.current?.focus(), 50);
-    setSelectedIndex(0);
-
-    let active = true;
-    async function loadLiveRecords() {
-      try {
-        const [ordersRes, invRes, pujaRes, astroRes, panditRes] = await Promise.all([
-          getAdminOrdersOverview().catch(() => null),
-          getProductInventory().catch(() => null),
-          getAdminPujaCatalogue().catch(() => null),
-          getAdminAstrologers().catch(() => null),
-          getPanditsDirectory().catch(() => null),
-        ]);
-        if (!active) return;
-
-        const dynamic: SearchItem[] = [];
-
-        if (Array.isArray(ordersRes?.data?.orders)) {
-          for (const o of ordersRes.data.orders.slice(0, 25)) {
-            dynamic.push({
-              id: `order-${o.id}`,
-              category: 'Order',
-              title: `${o.orderType}: ${o.id}`,
-              subtitle: `${o.customer} • ${o.itemService} • ${o.total} • ${o.fulfilment}`,
-              badge: o.fulfilment,
-              icon: o.workflowType === 'puja' ? '🪔' : '📦',
-              tab: 'orders_bookings',
-              subView: 'workflow',
-            });
-          }
-        }
-
-        if (Array.isArray(invRes?.data?.items)) {
-          for (const p of invRes.data.items.slice(0, 25)) {
-            dynamic.push({
-              id: `prod-${p.id}`,
-              category: 'Product',
-              title: `${p.name}${p.sku ? ` (SKU: ${p.sku})` : ''}`,
-              subtitle: `Price: ₹${p.price} • Stock: ${p.stock} • Discount: ${p.discount}`,
-              badge: p.status,
-              icon: '📿',
-              tab: 'products',
-            });
-          }
-        }
-
-        if (Array.isArray(pujaRes?.data?.pujas)) {
-          for (const puj of pujaRes.data.pujas.slice(0, 25)) {
-            dynamic.push({
-              id: `puja-${puj.id}`,
-              category: 'Puja',
-              title: `${puj.title} (${puj.id})`,
-              subtitle: `Starts: ₹${puj.startsFrom || 0} • ${puj.nextSlot || ''} • ${puj.bookings || 0} bookings`,
-              badge: puj.visibility,
-              icon: '🪔',
-              tab: 'online_puja',
-              subView: 'catalogue',
-            });
-          }
-        }
-
-        if (Array.isArray(astroRes?.data?.applicants)) {
-          for (const a of astroRes.data.applicants.slice(0, 25)) {
-            dynamic.push({
-              id: `astro-${a.rawId || a.id}`,
-              category: 'Astrologer',
-              title: `${a.displayName || a.name} (${a.id})`,
-              subtitle: `${a.specialisation || 'Astrologer'} • ${a.languages || ''} • Chat ₹${a.pricing?.chatRate ?? 0}/min`,
-              badge: a.applicationStatus,
-              icon: '🔮',
-              tab: 'astrologers',
-            });
-          }
-        }
-
-        if (Array.isArray(panditRes?.data?.pandits)) {
-          for (const pd of panditRes.data.pandits.slice(0, 25)) {
-            dynamic.push({
-              id: `pandit-${pd.rawId || pd.id}`,
-              category: 'Pandit',
-              title: `${pd.name} (${pd.id})`,
-              subtitle: `${pd.linkedTemples || ''} • ${pd.activeServices || ''}`,
-              badge: pd.kycStatus,
-              icon: '🙏',
-              tab: 'online_puja',
-            });
-          }
-        }
-
-        setLiveDbItems(dynamic);
-      } catch {
-        if (active) setLiveDbItems([]);
-      }
-    }
-
-    loadLiveRecords();
-    return () => {
-      active = false;
-    };
+    const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 40);
+    return () => window.clearTimeout(focusTimer);
   }, [isOpen]);
 
-  const categories = ['All', 'Screen', 'Order', 'Product', 'Puja', 'Pandit', 'Astrologer'];
-  const searchPool = [...STATIC_SCREEN_ITEMS, ...liveDbItems];
+  useEffect(() => {
+    if (!isOpen) return;
 
-  const filteredResults = searchPool.filter((item) => {
-    const matchesCat = selectedCategory === 'All' || item.category === selectedCategory;
-    if (!matchesCat) return false;
-    if (!query.trim()) return true;
+    const seq = ++requestSeqRef.current;
+    const delayMs = query.trim() ? 160 : 0;
 
-    const q = query.toLowerCase();
-    return (
-      item.title.toLowerCase().includes(q) ||
-      item.subtitle.toLowerCase().includes(q) ||
-      item.category.toLowerCase().includes(q) ||
-      (item.badge && item.badge.toLowerCase().includes(q))
+    const timer = window.setTimeout(async () => {
+      try {
+        setIsSearching(true);
+        const res = await globalSearchAdminApi(query, 'All', 120);
+        if (seq !== requestSeqRef.current) return;
+        const rows = Array.isArray(res?.data?.results) ? res.data.results : [];
+        setLiveDbItems(rows);
+      } catch {
+        if (seq === requestSeqRef.current) {
+          setLiveDbItems([]);
+        }
+      } finally {
+        if (seq === requestSeqRef.current) {
+          setIsSearching(false);
+        }
+      }
+    }, delayMs);
+
+    return () => window.clearTimeout(timer);
+  }, [isOpen, query]);
+
+  const matchedScreens = useMemo(() => {
+    return STATIC_SCREEN_ITEMS.map((item) => ({
+      ...item,
+      score: matchStaticScreenScore(item, query),
+    })).filter((item) => (item.score ?? 0) > 0);
+  }, [query]);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { All: 0 };
+    CATEGORIES.forEach((c) => {
+      counts[c] = 0;
+    });
+    const combined = [...matchedScreens, ...liveDbItems];
+    counts.All = combined.length;
+    combined.forEach((item) => {
+      counts[item.filterCategory] = (counts[item.filterCategory] || 0) + 1;
+    });
+    return counts;
+  }, [matchedScreens, liveDbItems]);
+
+  const filteredResults = useMemo(() => {
+    const combined = [...matchedScreens, ...liveDbItems].filter(
+      (item) => selectedCategory === 'All' || item.filterCategory === selectedCategory
     );
-  });
+
+    if (query.trim()) {
+      combined.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+    } else if (selectedCategory === 'All') {
+      // With empty query on All, prioritize quick-jump screens + recent records
+      const screens = combined.filter((i) => i.filterCategory === 'Screen').slice(0, 8);
+      const records = combined.filter((i) => i.filterCategory !== 'Screen');
+      return [...screens, ...records];
+    }
+
+    return combined;
+  }, [matchedScreens, liveDbItems, selectedCategory, query]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setSelectedIndex((prev) => (prev >= filteredResults.length ? 0 : prev));
+  }, [filteredResults.length, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    itemRefs.current[selectedIndex]?.scrollIntoView({ block: 'nearest' });
+  }, [selectedIndex, isOpen]);
 
   const handleSelect = (item: SearchItem) => {
-    onNavigate(item.tab, item.subView);
+    const params = new URLSearchParams();
+    if (item.focusId) params.set('focus', item.focusId);
+    if (item.focusSubType) params.set('focusType', item.focusSubType);
+    const qs = params.toString();
+    const targetUrl = qs ? `${item.targetPath}?${qs}` : item.targetPath;
+
+    navigate(targetUrl, {
+      state: {
+        ...(item.focusState || {}),
+        focusId: item.focusId || '',
+        focusSubType: item.focusSubType || '',
+        focusTs: Date.now(),
+      },
+    });
     onClose();
   };
 
@@ -335,150 +504,95 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     <div
       className="global-search-backdrop"
       onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(23, 7, 14, 0.65)',
-        backdropFilter: 'blur(4px)',
-        zIndex: 9999,
-        display: 'flex',
-        alignItems: 'flex-start',
-        justifyContent: 'center',
-        paddingTop: '80px',
-      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Global admin search"
     >
       <div
         className="global-search-modal-box"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
-        style={{
-          width: '640px',
-          maxWidth: '92vw',
-          backgroundColor: '#FFFFFF',
-          borderRadius: '12px',
-          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.35)',
-          border: '1px solid #EAE5DC',
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: 'column',
-          maxHeight: '80vh',
-        }}
       >
         {/* Search Input Bar */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            padding: '1rem 1.25rem',
-            borderBottom: '1px solid #F1EBE1',
-            gap: '0.75rem',
-          }}
-        >
-          <span style={{ fontSize: '1.25rem', color: '#C2410C' }}>🔍</span>
+        <div className="global-search-input-row">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="#C2410C"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            style={{ flexShrink: 0 }}
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="8" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
           <input
             ref={inputRef}
             type="text"
-            placeholder="Search screens, orders, pujas, products, pandits, astrologers..."
+            placeholder="Search anything (#ID, SKU, order, booking, devotee, phone, email, puja, coupon)..."
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
               setSelectedIndex(0);
             }}
-            style={{
-              flex: 1,
-              border: 'none',
-              outline: 'none',
-              fontSize: '1rem',
-              color: '#1E293B',
-              backgroundColor: 'transparent',
-              fontFamily: 'inherit',
-            }}
+            className="global-search-modal-input"
           />
+          {isSearching && (
+            <span style={{ fontSize: '0.72rem', color: '#B45309', fontWeight: 600, flexShrink: 0 }}>
+              Searching...
+            </span>
+          )}
           {query && (
             <button
-              onClick={() => setQuery('')}
-              style={{
-                border: 'none',
-                background: '#F1F5F9',
-                borderRadius: '50%',
-                width: '22px',
-                height: '22px',
-                fontSize: '0.75rem',
-                cursor: 'pointer',
-                color: '#64748B',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
+              type="button"
+              onClick={() => {
+                setQuery('');
+                setSelectedIndex(0);
+                inputRef.current?.focus();
               }}
+              className="global-search-clear-btn"
+              aria-label="Clear search"
             >
               ✕
             </button>
           )}
-          <kbd
-            style={{
-              fontSize: '0.72rem',
-              fontWeight: 700,
-              backgroundColor: '#FAF5EE',
-              color: '#8C7B83',
-              padding: '0.2rem 0.5rem',
-              borderRadius: '4px',
-              border: '1px solid #EAE5DC',
-            }}
-          >
-            ESC
-          </kbd>
+          <kbd className="global-search-esc-kbd">ESC</kbd>
         </div>
 
         {/* Category Pills Strip */}
-        <div
-          style={{
-            display: 'flex',
-            gap: '0.5rem',
-            padding: '0.65rem 1.25rem',
-            backgroundColor: '#FAF8F5',
-            borderBottom: '1px solid #F1EBE1',
-            overflowX: 'auto',
-          }}
-        >
-          {categories.map((cat) => (
+        <div className="global-search-categories-bar">
+          {CATEGORIES.map((cat) => (
             <button
+              type="button"
               key={cat}
               onClick={() => {
                 setSelectedCategory(cat);
                 setSelectedIndex(0);
               }}
-              style={{
-                padding: '0.25rem 0.75rem',
-                borderRadius: '16px',
-                border: selectedCategory === cat ? '1px solid #C2410C' : '1px solid #E2E8F0',
-                backgroundColor: selectedCategory === cat ? '#FFF7ED' : '#FFFFFF',
-                color: selectedCategory === cat ? '#C2410C' : '#64748B',
-                fontSize: '0.75rem',
-                fontWeight: selectedCategory === cat ? 700 : 500,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                transition: 'all 0.15s ease',
-              }}
+              className={`global-search-cat-pill${selectedCategory === cat ? ' active' : ''}`}
             >
-              {cat}
+              <span>{cat}</span>
+              <span className="global-search-pill-count">{categoryCounts[cat] ?? 0}</span>
             </button>
           ))}
         </div>
 
         {/* Search Results List */}
-        <div
-          style={{
-            flex: 1,
-            overflowY: 'auto',
-            padding: '0.5rem',
-          }}
-        >
+        <div className="global-search-results-list">
           {filteredResults.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '2.5rem 1rem', color: '#94A3B8' }}>
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🍃</div>
-              <div style={{ fontWeight: 600, color: '#475569' }}>No matching records found</div>
+              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>
+                {isSearching ? '🔍' : '🍃'}
+              </div>
+              <div style={{ fontWeight: 600, color: '#475569' }}>
+                {isSearching ? 'Searching Rudhvi records...' : 'No matching records found'}
+              </div>
               <div style={{ fontSize: '0.8rem', marginTop: '4px' }}>
-                Try searching by SKU, Order ID, Pandit name, or puja title.
+                Try searching with #ID, ObjectId, SKU, phone number, email, coupon code, or title.
               </div>
             </div>
           ) : (
@@ -487,51 +601,18 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
               return (
                 <div
                   key={item.id}
+                  ref={(el) => {
+                    itemRefs.current[idx] = el;
+                  }}
                   onClick={() => handleSelect(item)}
                   onMouseEnter={() => setSelectedIndex(idx)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    padding: '0.65rem 0.85rem',
-                    borderRadius: '8px',
-                    backgroundColor: isSelected ? '#FAF5EE' : 'transparent',
-                    cursor: 'pointer',
-                    gap: '0.75rem',
-                    border: isSelected ? '1px solid #FDBA74' : '1px solid transparent',
-                    transition: 'all 0.1s ease',
-                  }}
+                  className={`global-search-result-item${isSelected ? ' selected' : ''}`}
                 >
-                  <div
-                    style={{
-                      width: '34px',
-                      height: '34px',
-                      borderRadius: '8px',
-                      backgroundColor: isSelected ? '#FFF' : '#F8FAFC',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '1.1rem',
-                      border: '1px solid #E2E8F0',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {item.icon}
-                  </div>
+                  <div className="global-search-item-icon">{item.icon}</div>
 
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span
-                        style={{
-                          fontWeight: 600,
-                          fontSize: '0.88rem',
-                          color: '#1E293B',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
-                      >
-                        {item.title}
-                      </span>
+                  <div className="global-search-item-meta">
+                    <div className="global-search-item-title-row">
+                      <span className="global-search-item-title">{item.title}</span>
                       {item.badge && (
                         <span
                           className="status-pill status-ready"
@@ -545,35 +626,13 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                         </span>
                       )}
                     </div>
-                    <div
-                      style={{
-                        fontSize: '0.78rem',
-                        color: '#64748B',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        marginTop: '2px',
-                      }}
-                    >
-                      {item.subtitle}
-                    </div>
+                    <div className="global-search-item-subtitle">{item.subtitle}</div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                    <span
-                      style={{
-                        fontSize: '0.68rem',
-                        fontWeight: 600,
-                        padding: '0.15rem 0.45rem',
-                        borderRadius: '4px',
-                        backgroundColor: '#F1F5F9',
-                        color: '#64748B',
-                      }}
-                    >
-                      {item.category}
-                    </span>
+                  <div className="global-search-item-right">
+                    <span className="global-search-item-cat-tag">{item.displayTag}</span>
                     {isSelected && (
-                      <span style={{ fontSize: '0.75rem', color: '#C2410C', fontWeight: 700 }}>
+                      <span style={{ fontSize: '0.78rem', color: '#C2410C', fontWeight: 700 }}>
                         ↵
                       </span>
                     )}
@@ -585,22 +644,18 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         </div>
 
         {/* Modal Footer Key Navigation Info */}
-        <div
-          style={{
-            padding: '0.65rem 1.25rem',
-            backgroundColor: '#FAF8F5',
-            borderTop: '1px solid #F1EBE1',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: '0.72rem',
-            color: '#64748B',
-          }}
-        >
-          <div style={{ display: 'flex', gap: '1rem' }}>
-            <span><kbd style={{ padding: '0.1rem 0.35rem', backgroundColor: '#FFF', border: '1px solid #E2E8F0', borderRadius: '3px' }}>↑</kbd> <kbd style={{ padding: '0.1rem 0.35rem', backgroundColor: '#FFF', border: '1px solid #E2E8F0', borderRadius: '3px' }}>↓</kbd> to navigate</span>
-            <span><kbd style={{ padding: '0.1rem 0.35rem', backgroundColor: '#FFF', border: '1px solid #E2E8F0', borderRadius: '3px' }}>↵</kbd> to select</span>
-            <span><kbd style={{ padding: '0.1rem 0.35rem', backgroundColor: '#FFF', border: '1px solid #E2E8F0', borderRadius: '3px' }}>ESC</kbd> to close</span>
+        <div className="global-search-footer">
+          <div className="global-search-hints">
+            <span>
+              <kbd className="global-search-hint-kbd">↑</kbd>{' '}
+              <kbd className="global-search-hint-kbd">↓</kbd> to navigate
+            </span>
+            <span>
+              <kbd className="global-search-hint-kbd">↵</kbd> to open &amp; focus
+            </span>
+            <span>
+              <kbd className="global-search-hint-kbd">ESC</kbd> to close
+            </span>
           </div>
           <span style={{ color: '#C2410C', fontWeight: 600 }}>Rudhvi Global Index</span>
         </div>

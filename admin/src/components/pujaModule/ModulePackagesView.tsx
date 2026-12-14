@@ -12,6 +12,11 @@ import { RichTextEditor, stripHtml } from '../common/RichTextEditor';
 import DirectImageUploadBox from './DirectImageUploadBox';
 import { FormViewSkeleton } from '../common/Skeleton';
 import { useUnsavedChangesReporter } from '../common/UnsavedChangesContext';
+import {
+  useSearchFocusTarget,
+  matchesFocusId,
+  useAutoScrollToFocusedElement,
+} from '../../utils/searchFocus';
 
 interface ModulePackagesViewProps {
   moduleType: PujaModuleType;
@@ -45,6 +50,8 @@ export const ModulePackagesView: React.FC<ModulePackagesViewProps> = ({ moduleTy
   const [billingCycle, setBillingCycle] = useState<ChadhavaBillingCycle>('Monthly');
   const [subscriptionBadge, setSubscriptionBadge] = useState('');
   const [resetSeq, setResetSeq] = useState(0);
+  const { focusId, focusTs } = useSearchFocusTarget();
+  const focusAppliedRef = React.useRef<string>('');
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -66,6 +73,19 @@ export const ModulePackagesView: React.FC<ModulePackagesViewProps> = ({ moduleTy
   useEffect(() => {
     loadPackages();
   }, [moduleType]);
+
+  useEffect(() => {
+    if (loading || !focusId) return;
+    const sig = `${focusId}:${focusTs}`;
+    if (focusAppliedRef.current === sig) return;
+    const match = packages.find((p) => matchesFocusId(focusId, p._id, p.packageName));
+    if (match) {
+      focusAppliedRef.current = sig;
+      handleEdit(match);
+    }
+  }, [loading, focusId, focusTs, packages]);
+
+  useAutoScrollToFocusedElement(focusId, !loading && packages.length > 0, focusTs, packages.length);
 
   const resetForm = () => {
     setEditingId(null);
@@ -465,9 +485,13 @@ export const ModulePackagesView: React.FC<ModulePackagesViewProps> = ({ moduleTy
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.75rem' }}>
-                {packages.map((pkg) => (
+                {packages.map((pkg) => {
+                  const isFocused = matchesFocusId(focusId, pkg._id, pkg.packageName);
+                  return (
                   <div
                     key={pkg._id}
+                    data-focus-match={isFocused ? 'true' : undefined}
+                    className={isFocused ? 'search-focus-highlight' : undefined}
                     style={{
                       display: 'flex',
                       gap: '0.85rem',
@@ -535,7 +559,8 @@ export const ModulePackagesView: React.FC<ModulePackagesViewProps> = ({ moduleTy
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

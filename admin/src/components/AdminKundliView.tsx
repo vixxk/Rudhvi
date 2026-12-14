@@ -7,6 +7,11 @@ import {
   deleteAdminKundliMatch,
 } from '../api/client';
 import { MetricsCardsSkeleton, TableSkeleton, FormViewSkeleton, Skeleton } from './common/Skeleton';
+import {
+  useSearchFocusTarget,
+  matchesFocusId,
+  useAutoScrollToFocusedElement,
+} from '../utils/searchFocus';
 
 export interface KundliItem {
   _id: string;
@@ -118,6 +123,8 @@ export const AdminKundliView: React.FC = () => {
   const [matchSearch, setMatchSearch] = useState('');
   const [selectedMatch, setSelectedMatch] = useState<KundliMatchItem | null>(null);
   const [deleteMatchTarget, setDeleteMatchTarget] = useState<KundliMatchItem | null>(null);
+  const { focusId, focusSubType, focusTs } = useSearchFocusTarget();
+  const focusAppliedRef = React.useRef<string>('');
 
   const fetchKundlis = async () => {
     try {
@@ -173,6 +180,54 @@ export const AdminKundliView: React.FC = () => {
       return () => clearTimeout(timer);
     }
   }, [activeTab, matchSearch]);
+
+  useEffect(() => {
+    if (!focusId) return;
+    if (focusSubType === 'match' && activeTab !== 'matches') {
+      setActiveTab('matches');
+    } else if (focusSubType === 'kundli' && activeTab !== 'kundlis') {
+      setActiveTab('kundlis');
+    }
+  }, [focusId, focusSubType, focusTs]);
+
+  useEffect(() => {
+    if (!focusId || loading) return;
+    if (focusSubType === 'match') {
+      if (matchesLoading) return;
+      const mMatch = matches.find((m) => matchesFocusId(focusId, m._id, m.userId));
+      if (!mMatch) {
+        if (matchSearch) setMatchSearch('');
+        return;
+      }
+      const sig = `match:${focusId}:${focusTs}`;
+      if (focusAppliedRef.current !== sig) {
+        focusAppliedRef.current = sig;
+        setSelectedMatch(mMatch);
+      }
+      return;
+    }
+    const kMatch = kundlis.find((k) => matchesFocusId(focusId, k._id, k.userId));
+    if (!kMatch) {
+      if (searchTerm || manglikFilter !== 'all' || selectedRashi !== 'all') {
+        setSearchTerm('');
+        setManglikFilter('all');
+        setSelectedRashi('all');
+      }
+      return;
+    }
+    const sig = `kundli:${focusId}:${focusTs}`;
+    if (focusAppliedRef.current !== sig) {
+      focusAppliedRef.current = sig;
+      handleOpenDetail(kMatch._id);
+    }
+  }, [focusId, focusSubType, focusTs, loading, matchesLoading, kundlis, matches]);
+
+  useAutoScrollToFocusedElement(
+    focusId,
+    !loading && (focusSubType !== 'match' || !matchesLoading),
+    focusTs,
+    `${kundlis.length}:${matches.length}:${activeTab}`
+  );
 
   const executeDeleteMatch = async () => {
     if (!deleteMatchTarget) return;
@@ -583,10 +638,13 @@ export const AdminKundliView: React.FC = () => {
                 filteredKundlis.map((k) => {
                   const isManglik = Boolean(k.manglik?.isManglik);
                   const manglikPct = k.manglik?.percentage || (isManglik ? 100 : 0);
+                  const isFocused = matchesFocusId(focusId, k._id);
 
                   return (
                     <tr
                       key={k._id}
+                      data-focus-match={isFocused ? 'true' : undefined}
+                      className={isFocused ? 'search-focus-highlight' : undefined}
                       style={{
                         borderBottom: '1px solid #F0E8DD',
                         transition: 'background-color 0.15s',
@@ -806,8 +864,15 @@ export const AdminKundliView: React.FC = () => {
                     </td>
                   </tr>
                 ) : (
-                  matches.map((m) => (
-                    <tr key={m._id} style={{ borderBottom: '1px solid #F2ECE4' }}>
+                  matches.map((m) => {
+                    const isFocused = matchesFocusId(focusId, m._id);
+                    return (
+                    <tr
+                      key={m._id}
+                      data-focus-match={isFocused ? 'true' : undefined}
+                      className={isFocused ? 'search-focus-highlight' : undefined}
+                      style={{ borderBottom: '1px solid #F2ECE4' }}
+                    >
                       <td style={{ padding: '12px 14px' }}>
                         <div style={{ fontWeight: 700, color: '#3B1214', fontSize: '13px' }}>
                           {m.userName || 'Devotee'}
@@ -880,7 +945,8 @@ export const AdminKundliView: React.FC = () => {
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
                 </tbody>
               </table>

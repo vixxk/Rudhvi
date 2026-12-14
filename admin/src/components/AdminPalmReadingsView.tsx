@@ -5,6 +5,11 @@ import {
   deleteAdminPalmReading,
 } from '../api/client';
 import { MetricsCardsSkeleton, TableSkeleton } from './common/Skeleton';
+import {
+  useSearchFocusTarget,
+  matchesFocusId,
+  useAutoScrollToFocusedElement,
+} from '../utils/searchFocus';
 
 export interface PalmReadingItem {
   _id: string;
@@ -96,6 +101,8 @@ const AdminPalmReadingsView: React.FC = () => {
   const [selectedReading, setSelectedReading] = useState<PalmReadingItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PalmReadingItem | null>(null);
   const [deleting, setDeleting] = useState<boolean>(false);
+  const { focusId, focusTs } = useSearchFocusTarget();
+  const focusAppliedRef = React.useRef<string>('');
 
   const loadReadings = useCallback(async () => {
     setLoading(true);
@@ -122,6 +129,25 @@ const AdminPalmReadingsView: React.FC = () => {
   useEffect(() => {
     loadReadings();
   }, [loadReadings]);
+
+  useEffect(() => {
+    if (loading || !focusId) return;
+    const match = readings.find((r) => matchesFocusId(focusId, r._id, r.externalPalmId, r.userId));
+    if (!match) {
+      if (searchQuery || handFilter !== 'all') {
+        setSearchQuery('');
+        setHandFilter('all');
+      }
+      return;
+    }
+    const sig = `${focusId}:${focusTs}`;
+    if (focusAppliedRef.current !== sig) {
+      focusAppliedRef.current = sig;
+      handleOpenDetail(match);
+    }
+  }, [loading, focusId, focusTs, readings]);
+
+  useAutoScrollToFocusedElement(focusId, !loading && readings.length > 0, focusTs, readings.length);
 
   const handleOpenDetail = async (item: PalmReadingItem) => {
     setSelectedReading(item);
@@ -393,8 +419,15 @@ const AdminPalmReadingsView: React.FC = () => {
                 </td>
               </tr>
             ) : (
-              readings.map((item) => (
-                <tr key={item._id} style={{ borderBottom: '1px solid #F2ECE4' }}>
+              readings.map((item) => {
+                const isFocused = matchesFocusId(focusId, item._id, item.externalPalmId);
+                return (
+                <tr
+                  key={item._id}
+                  data-focus-match={isFocused ? 'true' : undefined}
+                  className={isFocused ? 'search-focus-highlight' : undefined}
+                  style={{ borderBottom: '1px solid #F2ECE4' }}
+                >
                   <td style={{ padding: '12px 14px', verticalAlign: 'middle' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                       {item.imageUrl ? (
@@ -518,7 +551,8 @@ const AdminPalmReadingsView: React.FC = () => {
                     </div>
                   </td>
                 </tr>
-              ))
+                );
+              })
             )}
             </tbody>
           </table>

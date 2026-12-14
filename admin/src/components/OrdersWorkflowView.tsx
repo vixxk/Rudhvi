@@ -7,18 +7,30 @@ import {
   updateProductShippingStatus,
 } from '../api/client';
 import { uploadMediaToS3 } from '../utils/s3';
+import {
+  downloadPackingSlipPdf,
+  normalizePackingSlipOrder,
+  printPackingSlip,
+} from '../utils/packingSlip';
 import { FormViewSkeleton } from './common/Skeleton';
 import { AdminVideoPreviewModal } from './common/AdminVideoPreview';
+import { useSearchFocusTarget } from '../utils/searchFocus';
 
 export const OrdersWorkflowView: React.FC = () => {
   const location = useLocation();
+  const { focusId, focusSubType, focusTs } = useSearchFocusTarget();
   const selectedOrderFromNav = (location.state as any)?.order;
+  const resolvedWorkflowType =
+    selectedOrderFromNav?.workflowType ||
+    (focusSubType === 'product' || focusSubType === 'chadhava' || focusSubType === 'puja'
+      ? focusSubType
+      : '');
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [activeWorkflow, setActiveWorkflow] = useState<'puja' | 'chadhava' | 'product'>(
-    selectedOrderFromNav?.workflowType === 'product'
+    resolvedWorkflowType === 'product'
       ? 'product'
-      : selectedOrderFromNav?.workflowType === 'chadhava'
+      : resolvedWorkflowType === 'chadhava'
       ? 'chadhava'
       : 'puja'
   );
@@ -49,6 +61,7 @@ export const OrdersWorkflowView: React.FC = () => {
   const [enteredTrackingLink, setEnteredTrackingLink] = useState<string>('');
   const [fulfilmentStep, setFulfilmentStep] = useState<number>(3);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState<boolean>(false);
+  const [showPackingSlipModal, setShowPackingSlipModal] = useState<boolean>(false);
   const [confirmModal, setConfirmModal] = useState<{
     title: string;
     message: string;
@@ -191,30 +204,36 @@ export const OrdersWorkflowView: React.FC = () => {
   };
 
   useEffect(() => {
+    let cancelled = false;
     async function loadWorkflows() {
       try {
-        const targetId = selectedOrderFromNav?.rawId || selectedOrderFromNav?.id;
+        setIsLoading(true);
+        const targetId = selectedOrderFromNav?.rawId || selectedOrderFromNav?.id || focusId || undefined;
         const targetMod: 'puja' | 'chadhava' | undefined =
-          selectedOrderFromNav?.workflowType === 'chadhava'
+          resolvedWorkflowType === 'chadhava'
             ? 'chadhava'
-            : selectedOrderFromNav?.workflowType === 'puja'
+            : resolvedWorkflowType === 'puja'
             ? 'puja'
             : undefined;
+        if (resolvedWorkflowType === 'product' || resolvedWorkflowType === 'chadhava' || resolvedWorkflowType === 'puja') {
+          setActiveWorkflow(resolvedWorkflowType);
+        }
         const [pujaRes, prodRes] = await Promise.all([
-          selectedOrderFromNav?.workflowType !== 'product'
+          resolvedWorkflowType !== 'product'
             ? getOperationalPujaBooking(targetId, targetMod).catch(() => null)
             : Promise.resolve(null),
-          selectedOrderFromNav?.workflowType === 'product' || !selectedOrderFromNav
-            ? getProductOrderShipping(selectedOrderFromNav?.workflowType === 'product' ? targetId : undefined).catch(() => null)
+          resolvedWorkflowType === 'product' || (!selectedOrderFromNav && !focusId)
+            ? getProductOrderShipping(resolvedWorkflowType === 'product' ? targetId : undefined).catch(() => null)
             : Promise.resolve(null),
         ]);
+        if (cancelled) return;
         if (pujaRes?.data && pujaRes.data.rawId) {
           setPujaBooking(pujaRes.data);
-          if (selectedOrderFromNav?.workflowType !== 'product') {
+          if (resolvedWorkflowType !== 'product') {
             setSelectedCourier(pujaRes.data.courierPartner || '');
             setEnteredAwb(pujaRes.data.awbTracking || '');
             setEnteredTrackingLink(pujaRes.data.trackingLink || '');
-            if (!selectedOrderFromNav && pujaRes.data.moduleType === 'chadhava') {
+            if (!resolvedWorkflowType && pujaRes.data.moduleType === 'chadhava') {
               setActiveWorkflow('chadhava');
             }
           }
@@ -264,15 +283,49 @@ export const OrdersWorkflowView: React.FC = () => {
       } catch (err) {
         console.warn('Workflow API offline fallback:', err);
       } finally {
-        setIsLoading(false);
+        if (!cancelled) {
+          setIsLoading(false);
+          if (focusId) {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+        }
       }
     }
     loadWorkflows();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedOrderFromNav?.rawId, selectedOrderFromNav?.id, resolvedWorkflowType, focusId, focusTs]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
+  };
+
+  const getPackingSlipOverrides = () => ({
+    courier: selectedCourier,
+    awb: enteredAwb,
+    trackingLink: enteredTrackingLink,
+  });
+
+  const handleDownloadPackingSlip = () => {
+    if (!productOrder) return;
+    try {
+      const filename = downloadPackingSlipPdf(productOrder, getPackingSlipOverrides());
+      showToast(`✓ Packing slip PDF downloaded (${filename}).`);
+    } catch (err: any) {
+      showToast(`✕ ${err?.message || 'Failed to generate packing slip PDF.'}`);
+    }
+  };
+
+  const handlePrintPackingSlip = () => {
+    if (!productOrder) return;
+    try {
+      printPackingSlip(productOrder, getPackingSlipOverrides());
+      showToast('✓ Packing slip opened for printing / Save as PDF.');
+    } catch (err: any) {
+      showToast(`✕ ${err?.message || 'Failed to print packing slip.'}`);
+    }
   };
 
   if (isLoading) {
@@ -1201,15 +1254,16 @@ export const OrdersWorkflowView: React.FC = () => {
 
             <div className="title-actions">
               <button
+                type="button"
                 className="secondary-outline-btn"
-                onClick={() =>
-                  setConfirmModal({
-                    title: 'Print Packing Slip',
-                    message: `Generate and print packing slip for order ${productOrder.orderId}?`,
-                    confirmLabel: 'Generate Slip',
-                    onConfirm: () => showToast('✓ Packing slip PDF generated.'),
-                  })
-                }
+                onClick={handleDownloadPackingSlip}
+              >
+                Download Packing Slip
+              </button>
+              <button
+                type="button"
+                className="secondary-outline-btn"
+                onClick={() => setShowPackingSlipModal(true)}
               >
                 Print Packing Slip
               </button>
@@ -1582,6 +1636,237 @@ export const OrdersWorkflowView: React.FC = () => {
         </>
         )
       )}
+
+      {/* Packing Slip Preview, Download & Print Modal */}
+      {showPackingSlipModal && productOrder && (() => {
+        const slip = normalizePackingSlipOrder(productOrder, getPackingSlipOverrides());
+        return (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              backgroundColor: 'rgba(15, 10, 8, 0.55)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 9999,
+              padding: '1rem',
+            }}
+            onClick={() => setShowPackingSlipModal(false)}
+          >
+            <div
+              className="dashboard-card"
+              style={{
+                width: 'min(94vw, 760px)',
+                maxHeight: '88vh',
+                overflowY: 'auto',
+                padding: '1.5rem',
+                borderRadius: '14px',
+                boxShadow: '0 20px 40px rgba(0,0,0,0.22)',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  borderBottom: '2px solid #EA580C',
+                  paddingBottom: '0.85rem',
+                  marginBottom: '1rem',
+                  gap: '1rem',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#EA580C' }}>
+                    Rudhvi Sacred Store
+                  </div>
+                  <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>
+                    PACKING SLIP PREVIEW
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right', fontSize: '0.82rem', color: '#475569' }}>
+                  <div style={{ fontWeight: 700, color: '#C2410C' }}>Order {slip.orderId}</div>
+                  <div>Date: {slip.orderDate}</div>
+                  <div>Status: {slip.status}</div>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                  gap: '0.85rem',
+                  marginBottom: '1rem',
+                }}
+              >
+                <div
+                  style={{
+                    backgroundColor: '#FAF8F5',
+                    border: '1px solid #EAE5DC',
+                    borderRadius: '8px',
+                    padding: '0.85rem 1rem',
+                    fontSize: '0.82rem',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase', marginBottom: '0.3rem' }}>
+                    Deliver To
+                  </div>
+                  <div style={{ fontWeight: 700, color: '#0F172A', fontSize: '0.92rem' }}>{slip.customer}</div>
+                  <div><strong>Phone:</strong> {slip.contact}</div>
+                  {slip.customerEmail ? <div><strong>Email:</strong> {slip.customerEmail}</div> : null}
+                  <div><strong>Address:</strong> {slip.address}</div>
+                </div>
+
+                <div
+                  style={{
+                    backgroundColor: '#FAF8F5',
+                    border: '1px solid #EAE5DC',
+                    borderRadius: '8px',
+                    padding: '0.85rem 1rem',
+                    fontSize: '0.82rem',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase', marginBottom: '0.3rem' }}>
+                    Shipping &amp; Payment
+                  </div>
+                  <div><strong>Courier:</strong> {slip.courier}</div>
+                  <div><strong>AWB / Tracking:</strong> {slip.awb}</div>
+                  <div><strong>Payment:</strong> {slip.paymentStatus} ({slip.paymentMethod})</div>
+                  {slip.trackingLink ? (
+                    <div style={{ wordBreak: 'break-all' }}>
+                      <strong>Track:</strong> {slip.trackingLink}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="table-responsive-wrapper" style={{ marginBottom: '1rem' }}>
+                <table className="admin-data-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: '36px', textAlign: 'center' }}>#</th>
+                      <th>ITEM DESCRIPTION</th>
+                      <th>SKU / VARIANT</th>
+                      <th style={{ textAlign: 'center' }}>QTY</th>
+                      <th style={{ textAlign: 'right' }}>AMOUNT</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {slip.items.map((item, idx) => (
+                      <tr key={idx}>
+                        <td style={{ textAlign: 'center', color: '#64748B' }}>{idx + 1}</td>
+                        <td className="font-semibold text-dark">
+                          {item.title}
+                          {item.tag ? (
+                            <span
+                              style={{
+                                marginLeft: '0.4rem',
+                                fontSize: '0.7rem',
+                                padding: '1px 6px',
+                                borderRadius: '4px',
+                                backgroundColor: '#FEF3C7',
+                                color: '#92400E',
+                              }}
+                            >
+                              {item.tag}
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="text-muted" style={{ fontSize: '0.78rem' }}>
+                          {[item.sku ? `SKU: ${item.sku}` : '', item.variantLabel].filter(Boolean).join(' • ') || '—'}
+                        </td>
+                        <td style={{ textAlign: 'center', fontWeight: 600 }}>{item.quantity}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 600 }}>{item.totalPriceText}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  alignItems: 'flex-start',
+                  marginBottom: '1.25rem',
+                }}
+              >
+                <div
+                  style={{
+                    flex: '0 1 250px',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: '8px',
+                    padding: '0.75rem 1rem',
+                    fontSize: '0.82rem',
+                    width: '100%',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 0' }}>
+                    <span className="text-muted">Order subtotal</span>
+                    <span>{slip.payments.subtotal}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 0' }}>
+                    <span className="text-muted">Discount</span>
+                    <span>{slip.payments.discount}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 0' }}>
+                    <span className="text-muted">Shipping</span>
+                    <span>{slip.payments.shipping}</span>
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      borderTop: '1px solid #CBD5E1',
+                      marginTop: '6px',
+                      paddingTop: '6px',
+                      fontWeight: 800,
+                      color: '#0F172A',
+                    }}
+                  >
+                    <span>Total paid</span>
+                    <span>{slip.payments.totalPaid}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="secondary-outline-btn"
+                  style={{ padding: '0.55rem 1rem' }}
+                  onClick={() => setShowPackingSlipModal(false)}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="secondary-outline-btn"
+                  style={{ padding: '0.55rem 1.05rem' }}
+                  onClick={handleDownloadPackingSlip}
+                >
+                  Download PDF
+                </button>
+                <button
+                  type="button"
+                  className="primary-publish-btn"
+                  style={{ padding: '0.55rem 1.15rem' }}
+                  onClick={() => {
+                    setShowPackingSlipModal(false);
+                    handlePrintPackingSlip();
+                  }}
+                >
+                  Print Slip
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Confirmation Popup Modal */}
       {confirmModal && (

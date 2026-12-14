@@ -5,6 +5,11 @@ import {
   AdminFeedbackItem,
 } from '../api/client';
 import { Skeleton, MetricsCardsSkeleton } from './common/Skeleton';
+import {
+  useSearchFocusTarget,
+  matchesFocusId,
+  useAutoScrollToFocusedElement,
+} from '../utils/searchFocus';
 
 export const AdminFeedbackView: React.FC = () => {
   const [loading, setLoading] = useState(true);
@@ -29,6 +34,7 @@ export const AdminFeedbackView: React.FC = () => {
   const [savingNote, setSavingNote] = useState(false);
   const [actionInProgressId, setActionInProgressId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const { focusId, focusTs } = useSearchFocusTarget();
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -80,6 +86,20 @@ export const AdminFeedbackView: React.FC = () => {
   useEffect(() => {
     fetchFeedbacks();
   }, [roleFilter, typeFilter, statusFilter, categoryFilter]);
+
+  useEffect(() => {
+    if (loading || !focusId) return;
+    const match = feedbacks.some((f) => matchesFocusId(focusId, f.id, (f as any)._id));
+    if (!match && (roleFilter !== 'All' || typeFilter !== 'All' || statusFilter !== 'All' || categoryFilter !== 'All' || searchQuery)) {
+      setRoleFilter('All');
+      setTypeFilter('All');
+      setStatusFilter('All');
+      setCategoryFilter('All');
+      setSearchQuery('');
+    }
+  }, [loading, focusId, focusTs, feedbacks]);
+
+  useAutoScrollToFocusedElement(focusId, !loading && feedbacks.length > 0, focusTs, feedbacks.length);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -598,10 +618,13 @@ export const AdminFeedbackView: React.FC = () => {
             const isNew = item.status === 'New';
             const isReviewed = item.status === 'Reviewed';
             const isResolved = item.status === 'Resolved';
+            const isFocused = matchesFocusId(focusId, item.id, (item as any)._id);
 
             return (
               <div
                 key={item.id}
+                data-focus-match={isFocused ? 'true' : undefined}
+                className={isFocused ? 'search-focus-highlight' : undefined}
                 style={{
                   background: '#FFFFFF',
                   border: isNew ? '1px solid #FCD34D' : '1px solid #ECE7DE',

@@ -848,8 +848,71 @@ export function deleteAdminProduct(id: string) {
   });
 }
 
+export interface IStoreCategoryRecord {
+  _id?: string;
+  name: string;
+  slug: string;
+  imageUrl: string;
+  storeType: 'puja_samagri' | 'spiritual_store' | 'both';
+  sortOrder: number;
+  active: boolean;
+  showInApp: boolean;
+  productCount?: number;
+  products?: any[];
+}
+
+export function getStoreCategoriesApi(includeHidden = true) {
+  return apiRequest<any>(`/products/categories${includeHidden ? '?includeHidden=true' : ''}`);
+}
+
+export function getAdminStoreCategoriesApi() {
+  return apiRequest<any>('/admin/store-categories');
+}
+
+export function createAdminStoreCategoryApi(data: Partial<IStoreCategoryRecord> & { productIds?: string[] }) {
+  return apiRequest<any>('/admin/store-categories', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export function updateAdminStoreCategoryApi(id: string, data: Partial<IStoreCategoryRecord>) {
+  return apiRequest<any>(`/admin/store-categories/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+export function updateAdminStoreCategoryProductsApi(
+  id: string,
+  data: {
+    productIds: string[];
+    fallbackCategory?: string;
+    productUpdates?: Array<{ id: string; title?: string; price?: number; inStock?: boolean; stockCount?: number }>;
+  }
+) {
+  return apiRequest<any>(`/admin/store-categories/${encodeURIComponent(id)}/products`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+export function deleteAdminStoreCategoryApi(id: string) {
+  return apiRequest<any>(`/admin/store-categories/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 export function getStoreSettingsApi() {
   return apiRequest<any>('/admin/store-settings');
+}
+
+export function globalSearchAdminApi(query: string, category = 'All', limit = 100) {
+  const qs = new URLSearchParams();
+  if (query.trim()) qs.set('q', query.trim());
+  if (category && category !== 'All') qs.set('category', category);
+  qs.set('limit', String(limit));
+  return apiRequest<any>(`/admin/global-search?${qs.toString()}`);
 }
 
 export function updateStoreSettingsApi(data: any) {

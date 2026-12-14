@@ -74,6 +74,7 @@ export const ModuleItemFormView: React.FC<ModuleItemFormViewProps> = ({
   const [inclusions, setInclusions] = useState('');
   const [supportWhatsApp, setSupportWhatsApp] = useState('');
   const [selectedPackageIds, setSelectedPackageIds] = useState<string[]>([]);
+  const [packageOverrides, setPackageOverrides] = useState<Record<string, string>>({});
   const [pujaDate, setPujaDate] = useState('');
   const [templeDeity, setTempleDeity] = useState('');
   const [templeName, setTempleName] = useState('');
@@ -144,6 +145,23 @@ export const ModuleItemFormView: React.FC<ModuleItemFormViewProps> = ({
               ? data.packageIds.map((p: any) => String(p?._id || p))
               : []
           );
+          const initialOverrides: Record<string, string> = {};
+          if (Array.isArray(data.packageOverrides)) {
+            data.packageOverrides.forEach((ov: any) => {
+              const pid = String(ov?.packageId || '');
+              if (pid && ov?.priceOverride !== undefined && ov?.priceOverride !== null && ov?.priceOverride !== '') {
+                initialOverrides[pid] = String(ov.priceOverride);
+              }
+            });
+          } else if (Array.isArray(data.packages)) {
+            data.packages.forEach((p: any) => {
+              const pid = String(p?._id || p?.id || '');
+              if (pid && p?.priceOverride !== undefined && p?.priceOverride !== null) {
+                initialOverrides[pid] = String(p.priceOverride);
+              }
+            });
+          }
+          setPackageOverrides(initialOverrides);
           setPujaDate(toDatetimeLocalValue(data.pujaDate) || data.pujaDate || '');
           setTempleDeity(data.templeDeity || '');
           setTempleName(data.templeName || '');
@@ -260,6 +278,7 @@ export const ModuleItemFormView: React.FC<ModuleItemFormViewProps> = ({
       inclusions,
       supportWhatsApp,
       selectedPackageIds,
+      packageOverrides,
       pujaDate,
       templeDeity,
       templeName,
@@ -290,6 +309,7 @@ export const ModuleItemFormView: React.FC<ModuleItemFormViewProps> = ({
       inclusions,
       supportWhatsApp,
       selectedPackageIds,
+      packageOverrides,
       pujaDate,
       templeDeity,
       templeName,
@@ -348,6 +368,17 @@ export const ModuleItemFormView: React.FC<ModuleItemFormViewProps> = ({
       inclusions,
       supportWhatsApp: supportWhatsApp.trim(),
       packageIds: isChadhava ? [] : selectedPackageIds,
+      packageOverrides: isChadhava
+        ? []
+        : selectedPackageIds
+            .map((pid) => {
+              const raw = String(packageOverrides[pid] ?? '').trim();
+              if (raw === '') return null;
+              const num = Number(raw);
+              if (!Number.isFinite(num) || num < 0) return null;
+              return { packageId: pid, priceOverride: num };
+            })
+            .filter(Boolean),
       pujaDate: pujaDate.trim(),
       templeDeity: templeDeity.trim(),
       templeName: templeName.trim(),
@@ -413,6 +444,7 @@ export const ModuleItemFormView: React.FC<ModuleItemFormViewProps> = ({
       setInclusions(b.inclusions);
       setSupportWhatsApp(b.supportWhatsApp);
       setSelectedPackageIds(b.selectedPackageIds);
+      setPackageOverrides(b.packageOverrides || {});
       setPujaDate(b.pujaDate);
       setTempleDeity(b.templeDeity);
       setTempleName(b.templeName);
@@ -949,51 +981,194 @@ export const ModuleItemFormView: React.FC<ModuleItemFormViewProps> = ({
             </div>
           ) : (
             <>
-              {/* Packages Multi-Select (Required for Online Puja) */}
+              {/* Packages Multi-Select, Reorder & Per-Puja Price Override (Required for Online Puja) */}
               <div className="dashboard-card">
                 <div className="card-top-header">
-                  <h2 className="card-heading">Attach Packages * ({selectedPackageIds.length} selected)</h2>
+                  <div>
+                    <h2 className="card-heading">Attach Packages * ({selectedPackageIds.length} selected)</h2>
+                    <p style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '0.15rem' }}>
+                      Rearrange package display order with ↑ / ↓ and optionally overwrite the price specifically for this puja.
+                    </p>
+                  </div>
                 </div>
                 {packages.length === 0 ? (
                   <p className="text-muted" style={{ fontSize: '0.84rem' }}>
                     No packages found in the {singular} Packages section. Create reusable packages first.
                   </p>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginTop: '0.65rem', maxHeight: '220px', overflowY: 'auto' }}>
-                    {packages.map((pkg) => {
-                      const id = String(pkg._id);
-                      const checked = selectedPackageIds.includes(id);
-                      return (
-                        <label
-                          key={id}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '0.6rem',
-                            padding: '0.5rem 0.65rem',
-                            borderRadius: '8px',
-                            border: `1px solid ${checked ? '#EA580C' : attemptedSubmit && selectedPackageIds.length === 0 ? '#DC2626' : '#E2E8F0'}`,
-                            backgroundColor: checked ? '#FFF7ED' : '#FFFFFF',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleInList(id, setSelectedPackageIds)}
-                          />
-                          <span style={{ flex: 1, fontWeight: 600, fontSize: '0.85rem' }}>
-                            {pkg.packageName}
-                            <span style={{ fontWeight: 500, fontSize: '0.76rem', color: '#64748B', marginLeft: '0.4rem' }}>
-                              ({pkg.devoteeCount || 1} {(pkg.devoteeCount || 1) > 1 ? 'devotees' : 'devotee'})
-                            </span>
-                          </span>
-                          <span style={{ fontSize: '0.8rem', color: '#475569' }}>
-                            ₹{pkg.price}
-                          </span>
-                        </label>
-                      );
-                    })}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', marginTop: '0.75rem' }}>
+                    {selectedPackageIds.length > 0 && (
+                      <div>
+                        <div className="form-field-label" style={{ marginBottom: '0.4rem' }}>
+                          Selected Order &amp; Custom Prices
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                          {selectedPackageIds.map((pid, idx) => {
+                            const pkg = packages.find((p) => String(p._id) === pid);
+                            if (!pkg) return null;
+                            const overrideVal = packageOverrides[pid] ?? '';
+                            return (
+                              <div
+                                key={pid}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '0.55rem',
+                                  padding: '0.55rem 0.65rem',
+                                  borderRadius: '8px',
+                                  border: '1px solid #EA580C',
+                                  backgroundColor: '#FFF7ED',
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    minWidth: '24px',
+                                    height: '24px',
+                                    borderRadius: '999px',
+                                    backgroundColor: '#EA580C',
+                                    color: '#FFFFFF',
+                                    fontSize: '0.74rem',
+                                    fontWeight: 700,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  }}
+                                >
+                                  {idx + 1}
+                                </span>
+                                <div style={{ flex: '1 1 160px', minWidth: 0 }}>
+                                  <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#0F172A' }}>
+                                    {pkg.packageName}
+                                  </div>
+                                  <div style={{ fontSize: '0.74rem', color: '#64748B' }}>
+                                    {pkg.devoteeCount || 1} {(pkg.devoteeCount || 1) > 1 ? 'devotees' : 'devotee'} • Default ₹{pkg.price}
+                                  </div>
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    className="admin-text-input"
+                                    style={{ width: '120px', padding: '0.32rem 0.5rem', fontSize: '0.8rem' }}
+                                    value={overrideVal}
+                                    onChange={(e) =>
+                                      setPackageOverrides((prev) => ({
+                                        ...prev,
+                                        [pid]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder={`₹${pkg.price} (default)`}
+                                    title="Leave empty to use default package price"
+                                  />
+                                  {overrideVal !== '' && (
+                                    <button
+                                      type="button"
+                                      className="secondary-outline-btn"
+                                      style={{ padding: '0.25rem 0.45rem', fontSize: '0.72rem' }}
+                                      title="Reset to default price"
+                                      onClick={() =>
+                                        setPackageOverrides((prev) => {
+                                          const next = { ...prev };
+                                          delete next[pid];
+                                          return next;
+                                        })
+                                      }
+                                    >
+                                      Reset
+                                    </button>
+                                  )}
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                                  <button
+                                    type="button"
+                                    className="secondary-outline-btn"
+                                    style={{ padding: '0.22rem 0.48rem' }}
+                                    disabled={idx === 0}
+                                    title="Move up"
+                                    onClick={() =>
+                                      setSelectedPackageIds((prev) => reorderArrayItem(prev, idx, idx - 1))
+                                    }
+                                  >
+                                    ↑
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="secondary-outline-btn"
+                                    style={{ padding: '0.22rem 0.48rem' }}
+                                    disabled={idx === selectedPackageIds.length - 1}
+                                    title="Move down"
+                                    onClick={() =>
+                                      setSelectedPackageIds((prev) => reorderArrayItem(prev, idx, idx + 1))
+                                    }
+                                  >
+                                    ↓
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="secondary-outline-btn"
+                                    style={{ padding: '0.22rem 0.48rem', color: '#DC2626' }}
+                                    title="Remove package from this puja"
+                                    onClick={() => {
+                                      setSelectedPackageIds((prev) => prev.filter((id) => id !== pid));
+                                      setPackageOverrides((prev) => {
+                                        const next = { ...prev };
+                                        delete next[pid];
+                                        return next;
+                                      });
+                                    }}
+                                  >
+                                    ✕
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <div className="form-field-label" style={{ marginBottom: '0.4rem' }}>
+                        All Available Packages
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', maxHeight: '200px', overflowY: 'auto' }}>
+                        {packages.map((pkg) => {
+                          const id = String(pkg._id);
+                          const checked = selectedPackageIds.includes(id);
+                          return (
+                            <label
+                              key={id}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '0.6rem',
+                                padding: '0.45rem 0.65rem',
+                                borderRadius: '8px',
+                                border: `1px solid ${checked ? '#EA580C' : attemptedSubmit && selectedPackageIds.length === 0 ? '#DC2626' : '#E2E8F0'}`,
+                                backgroundColor: checked ? '#FFFBF7' : '#FFFFFF',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleInList(id, setSelectedPackageIds)}
+                              />
+                              <span style={{ flex: 1, fontWeight: 600, fontSize: '0.84rem' }}>
+                                {pkg.packageName}
+                                <span style={{ fontWeight: 500, fontSize: '0.76rem', color: '#64748B', marginLeft: '0.4rem' }}>
+                                  ({pkg.devoteeCount || 1} {(pkg.devoteeCount || 1) > 1 ? 'devotees' : 'devotee'})
+                                </span>
+                              </span>
+                              <span style={{ fontSize: '0.8rem', color: '#475569' }}>
+                                ₹{pkg.price}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>

@@ -9,6 +9,11 @@ import {
 } from '../../api/client';
 import { FormViewSkeleton } from '../common/Skeleton';
 import { useUnsavedChangesReporter } from '../common/UnsavedChangesContext';
+import {
+  useSearchFocusTarget,
+  matchesFocusId,
+  useAutoScrollToFocusedElement,
+} from '../../utils/searchFocus';
 
 interface ModuleCategoriesViewProps {
   moduleType: PujaModuleType;
@@ -24,6 +29,8 @@ export const ModuleCategoriesView: React.FC<ModuleCategoriesViewProps> = ({ modu
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [resetSeq, setResetSeq] = useState(0);
+  const { focusId, focusTs } = useSearchFocusTarget();
+  const focusAppliedRef = React.useRef<string>('');
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -45,6 +52,22 @@ export const ModuleCategoriesView: React.FC<ModuleCategoriesViewProps> = ({ modu
   useEffect(() => {
     loadCategories();
   }, [moduleType]);
+
+  useEffect(() => {
+    if (loading || !focusId) return;
+    const sig = `${focusId}:${focusTs}`;
+    if (focusAppliedRef.current === sig) return;
+    const match = categories.find((c) => matchesFocusId(focusId, c._id, c.slug, c.name));
+    if (match) {
+      focusAppliedRef.current = sig;
+      setEditingId(match._id || null);
+      setName(match.name);
+      setSortOrder(String(match.sortOrder ?? 0));
+      setResetSeq((n) => n + 1);
+    }
+  }, [loading, focusId, focusTs, categories]);
+
+  useAutoScrollToFocusedElement(focusId, !loading && categories.length > 0, focusTs, categories.length);
 
   const resetForm = () => {
     setEditingId(null);
@@ -213,8 +236,14 @@ export const ModuleCategoriesView: React.FC<ModuleCategoriesViewProps> = ({ modu
                     </tr>
                   </thead>
                   <tbody>
-                    {categories.map((cat) => (
-                      <tr key={cat._id}>
+                    {categories.map((cat) => {
+                      const isFocused = matchesFocusId(focusId, cat._id, cat.slug, cat.name);
+                      return (
+                      <tr
+                        key={cat._id}
+                        data-focus-match={isFocused ? 'true' : undefined}
+                        className={isFocused ? 'search-focus-highlight' : undefined}
+                      >
                         <td style={{ fontWeight: 600, color: '#0F172A' }}>{cat.name}</td>
                         <td>{cat.sortOrder ?? 0}</td>
                         <td>
@@ -251,7 +280,8 @@ export const ModuleCategoriesView: React.FC<ModuleCategoriesViewProps> = ({ modu
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
