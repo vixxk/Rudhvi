@@ -1278,6 +1278,10 @@ export async function reconcilePaymentWithCashfree(
     return { payment: tx };
   }
 
+  if (tx.fulfilled && ['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(tx.status)) {
+    return { payment: tx };
+  }
+
   const [gatewayOrder, gatewayPayments] = await Promise.all([
     CashfreeService.getOrder(paymentOrderId),
     CashfreeService.getOrderPayments(paymentOrderId).catch(() => []),

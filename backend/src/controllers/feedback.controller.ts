@@ -4,6 +4,7 @@ import Feedback, { IFeedback } from '../models/feedback.model';
 import UserProfile from '../models/userProfile.model';
 import AstrologerAccount from '../models/astrologerAccount.model';
 import { sendSuccess, sendError } from '../utils/apiResponse';
+import { buildDateFieldFilter, parseDateRangeQuery } from '../utils/dateQuery';
 
 export const inMemoryFeedbacks: Map<string, any> = new Map();
 
@@ -109,6 +110,8 @@ export async function submitFeedback(req: Request, res: Response): Promise<void>
 export async function getAdminFeedbacks(req: Request, res: Response): Promise<void> {
   try {
     const { type, status, category, role, search } = req.query;
+    const dateRange = parseDateRangeQuery(req.query);
+    const createdAtFilter = buildDateFieldFilter(dateRange);
     let list: any[] = [];
 
     if (mongoose.connection.readyState === 1) {
@@ -116,6 +119,7 @@ export async function getAdminFeedbacks(req: Request, res: Response): Promise<vo
       if (type && type !== 'All') query.type = type;
       if (status && status !== 'All') query.status = status;
       if (category && category !== 'All') query.category = category;
+      if (createdAtFilter) query.createdAt = createdAtFilter;
       list = await Feedback.find(query).sort({ createdAt: -1 }).lean();
     } else {
       sendError(res, 503, 'Database unavailable');

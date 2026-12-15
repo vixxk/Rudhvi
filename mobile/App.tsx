@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, ActivityIndicator, StyleSheet, Linking, AppState, AppStateStatus, DeviceEventEmitter } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
@@ -483,6 +483,7 @@ function AppContent(): React.JSX.Element {
   }, [user?.preferredLanguage]);
 
   // Deep link handler for shared pujas & Cashfree payment callbacks
+  const handledInitialUrlRef = useRef<string | null>(null);
   useEffect(() => {
     const handleDeepLink = (url: string | null) => {
       if (!url) return;
@@ -496,6 +497,7 @@ function AppContent(): React.JSX.Element {
           DeviceEventEmitter.emit('RUDHVI_PAYMENT_CALLBACK', {
             paymentOrderId: orderId,
             status,
+            source: 'deep_link',
           });
           return;
         }
@@ -513,7 +515,12 @@ function AppContent(): React.JSX.Element {
       }
     };
 
-    Linking.getInitialURL().then(handleDeepLink);
+    Linking.getInitialURL().then((initialUrl) => {
+      if (initialUrl && handledInitialUrlRef.current !== initialUrl) {
+        handledInitialUrlRef.current = initialUrl;
+        handleDeepLink(initialUrl);
+      }
+    });
     const sub = Linking.addEventListener('url', (event) => handleDeepLink(event.url));
     return () => sub.remove();
   }, [isAuthenticated, navigate, refreshBalance]);

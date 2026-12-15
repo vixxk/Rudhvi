@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import SunLogo from '../../UserDashboard/components/SunLogo';
 import NotificationBell from '../../UserDashboard/components/NotificationBell';
+import HeaderWalletBadge from '../../common/HeaderWalletBadge';
 import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
@@ -49,17 +50,11 @@ export default function VerifiedAstrologersHeader({
 
       {/* Right actions: Wallet, Notification, Search */}
       <View style={styles.rightActions}>
-        {/* Wallet pill */}
-        <TouchableOpacity
-          activeOpacity={0.8}
+        <HeaderWalletBadge
+          balance={walletBalance}
           onPress={onWalletPress}
-          style={styles.walletPill}
-        >
-          <Ionicons name="wallet-outline" size={scaleFont(14)} color="#2C2C2E" />
-          <Text style={[styles.walletText, { fontSize: scaleFont(12) }]}>
-            ₹{walletBalance}
-          </Text>
-        </TouchableOpacity>
+          style={{ marginRight: scaleWidth(6) }}
+        />
 
         {/* Bell notification */}
         <NotificationBell onPress={onNotificationPress} hasUnread={unreadCount > 0} style={{ marginHorizontal: 2 }} />
@@ -111,23 +106,6 @@ const styles = StyleSheet.create({
   rightActions: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  walletPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.2,
-    borderColor: '#D4AF37',
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    marginRight: 10,
-  },
-  walletText: {
-    fontFamily: typography.sansBold,
-    color: '#2C2C2E',
-    marginLeft: 4,
-    fontWeight: '700',
   },
   bellButton: {
     position: 'relative',

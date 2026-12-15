@@ -1,6 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { getAdminPujaCatalogue, updateAdminPujaConfig } from '../api/client';
 import { Skeleton, MetricsCardsSkeleton, TableSkeleton } from './common/Skeleton';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  formatDateFilterLabel,
+  isDateFilterActive,
+  matchesDateFilter,
+} from '../utils/dateFilter';
 
 interface OnlinePujaCatalogueProps {
   onConfigurePuja?: (puja: any) => void;
@@ -24,7 +32,7 @@ export const OnlinePujaCatalogueView: React.FC<OnlinePujaCatalogueProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('All');
   const [selectedDevoteeType, setSelectedDevoteeType] = useState('All');
-  const [selectedDateSlot, setSelectedDateSlot] = useState('All');
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [featuredOnly, setFeaturedOnly] = useState(false);
 
   useEffect(() => {
@@ -208,7 +216,7 @@ export const OnlinePujaCatalogueView: React.FC<OnlinePujaCatalogueProps> = ({
           <strong>Applied Filters:</strong>
           Status: <em>${selectedStatus}</em> |
           Devotee: <em>${selectedDevoteeType}</em> |
-          Slot: <em>${selectedDateSlot}</em> |
+          Slot / Date: <em>${formatDateFilterLabel(dateFilter)}</em> |
           Featured Only: <em>${featuredOnly ? 'Yes' : 'No'}</em>
           ${searchQuery ? ` | Search: "<em>${searchQuery}</em>"` : ''}
         </div>
@@ -280,10 +288,11 @@ export const OnlinePujaCatalogueView: React.FC<OnlinePujaCatalogueProps> = ({
       (p.devoteeTypes && p.devoteeTypes.toLowerCase().includes(selectedDevoteeType.toLowerCase()));
 
     const matchesSlot =
-      selectedDateSlot === 'All' ||
-      (selectedDateSlot === 'This Week' && p.nextSlot !== 'No date set') ||
-      (selectedDateSlot === 'Next Week' && (p.nextSlot.includes('04') || p.nextSlot.includes('05'))) ||
-      (selectedDateSlot === 'This Month' && p.nextSlot !== 'No date set');
+      !isDateFilterActive(dateFilter) ||
+      matchesDateFilter(
+        p.nextSlot && p.nextSlot !== 'No date set' ? p.nextSlot : p.createdAt || p.updatedAt,
+        dateFilter
+      );
 
     const matchesFeatured = !featuredOnly || p.visibility.toLowerCase() === 'featured';
 
@@ -298,14 +307,14 @@ export const OnlinePujaCatalogueView: React.FC<OnlinePujaCatalogueProps> = ({
     searchQuery !== '' ||
     selectedStatus !== 'All' ||
     selectedDevoteeType !== 'All' ||
-    selectedDateSlot !== 'All' ||
+    isDateFilterActive(dateFilter) ||
     featuredOnly;
 
   const handleResetFilters = () => {
     setSearchQuery('');
     setSelectedStatus('All');
     setSelectedDevoteeType('All');
-    setSelectedDateSlot('All');
+    setDateFilter(DEFAULT_DATE_FILTER);
     setFeaturedOnly(false);
   };
 
@@ -462,16 +471,13 @@ export const OnlinePujaCatalogueView: React.FC<OnlinePujaCatalogueProps> = ({
             <option value="Family">Family</option>
           </select>
 
-          <select
-            className="filter-select-input"
-            value={selectedDateSlot}
-            onChange={(e) => setSelectedDateSlot(e.target.value)}
-          >
-            <option value="All">Date / Slot</option>
-            <option value="This Week">This Week</option>
-            <option value="Next Week">Next Week</option>
-            <option value="This Month">This Month</option>
-          </select>
+          <DateFilterControl
+            value={dateFilter}
+            onChange={setDateFilter}
+            allLabel="Date / Slot: All"
+            includeUpcoming
+            ariaLabel="Filter pujas by slot or date"
+          />
 
           <button
             type="button"

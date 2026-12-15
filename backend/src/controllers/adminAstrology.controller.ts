@@ -9,6 +9,7 @@ import { PalmReading } from '../models/palmReading.model';
 import { runDailyRashifalJob, ALL_ZODIAC_SIGNS, LIVE_RASHIFAL_SOURCE } from '../jobs/rashifalCron';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 import { getISTDateKey } from '../utils/timeUtils';
+import { buildDateFieldFilter, parseDateRangeQuery } from '../utils/dateQuery';
 
 export async function getAdminRashifalCronStatus(req: Request, res: Response): Promise<void> {
   try {
@@ -62,6 +63,7 @@ export async function getAdminDailyRashifalList(req: Request, res: Response): Pr
     const date = req.query.date as string;
     const sign = req.query.sign as string;
     const offsetStr = req.query.offset as string;
+    const dateRange = parseDateRangeQuery(req.query);
     const page = Math.max(1, parseInt((req.query.page as string) || '1', 10));
     const limit = Math.max(1, Math.min(100, parseInt((req.query.limit as string) || '24', 10)));
     const skip = (page - 1) * limit;
@@ -69,6 +71,10 @@ export async function getAdminDailyRashifalList(req: Request, res: Response): Pr
     const filter: any = {};
     if (date && date.trim()) {
       filter.date = date.trim();
+    } else if (dateRange.fromYmd || dateRange.toYmd) {
+      filter.date = {};
+      if (dateRange.fromYmd) filter.date.$gte = dateRange.fromYmd;
+      if (dateRange.toYmd) filter.date.$lte = dateRange.toYmd;
     }
     if (sign && sign.trim() && sign !== 'all') {
       filter.sign = sign.trim().toLowerCase();
@@ -108,11 +114,14 @@ export async function getAdminDailyRashifalList(req: Request, res: Response): Pr
 export async function getAdminUserRashifalList(req: Request, res: Response): Promise<void> {
   try {
     const search = ((req.query.search as string) || '').trim();
+    const dateRange = parseDateRangeQuery(req.query);
+    const createdAtFilter = buildDateFieldFilter(dateRange);
     const page = Math.max(1, parseInt((req.query.page as string) || '1', 10));
     const limit = Math.max(1, Math.min(100, parseInt((req.query.limit as string) || '30', 10)));
     const skip = (page - 1) * limit;
 
     const filter: any = {};
+    if (createdAtFilter) filter.createdAt = createdAtFilter;
     if (search) {
       const regex = new RegExp(search, 'i');
       filter.$or = [
@@ -173,11 +182,14 @@ export async function triggerAdminRashifalCron(req: Request, res: Response): Pro
 export async function getAdminKundliList(req: Request, res: Response): Promise<void> {
   try {
     const search = ((req.query.search as string) || '').trim();
+    const dateRange = parseDateRangeQuery(req.query);
+    const createdAtFilter = buildDateFieldFilter(dateRange);
     const page = Math.max(1, parseInt((req.query.page as string) || '1', 10));
     const limit = Math.max(1, Math.min(100, parseInt((req.query.limit as string) || '20', 10)));
     const skip = (page - 1) * limit;
 
     const filter: any = {};
+    if (createdAtFilter) filter.createdAt = createdAtFilter;
     if (search) {
       const regex = new RegExp(search, 'i');
       filter.$or = [
@@ -259,7 +271,10 @@ export async function deleteAdminKundli(req: Request, res: Response): Promise<vo
 export async function getAdminKundliMatchList(req: Request, res: Response): Promise<void> {
   try {
     const search = ((req.query.search as string) || '').trim();
+    const dateRange = parseDateRangeQuery(req.query);
+    const createdAtFilter = buildDateFieldFilter(dateRange);
     const filter: any = {};
+    if (createdAtFilter) filter.createdAt = createdAtFilter;
     if (search) {
       const regex = new RegExp(search, 'i');
       filter.$or = [
@@ -302,30 +317,44 @@ export async function getAdminAiChatsList(req: Request, res: Response): Promise<
     const search = ((req.query.search as string) || '').trim();
     const status = ((req.query.status as string) || 'all').toLowerCase();
     const astrologer = ((req.query.astrologer as string) || 'all').trim();
+    const dateRange = parseDateRangeQuery(req.query);
+    const createdAtFilter = buildDateFieldFilter(dateRange);
 
-    const filter: any = {};
+    const andClauses: any[] = [];
     if (status === 'unlocked') {
-      filter.$or = [{ isUnlocked: true }, { totalBilled: { $gt: 0 } }];
+      andClauses.push({ $or: [{ isUnlocked: true }, { totalBilled: { $gt: 0 } }] });
     } else if (status === 'trial') {
-      filter.isUnlocked = false;
-      filter.totalBilled = { $not: { $gt: 0 } };
+      andClauses.push({ isUnlocked: false, totalBilled: { $not: { $gt: 0 } } });
     }
 
     if (astrologer && astrologer !== 'all') {
-      filter.astrologerName = new RegExp(astrologer, 'i');
+      andClauses.push({ astrologerName: new RegExp(astrologer, 'i') });
+    }
+
+    if (createdAtFilter) {
+      andClauses.push({
+        $or: [{ lastMessageAt: createdAtFilter }, { createdAt: createdAtFilter }],
+      });
     }
 
     if (search) {
       const regex = new RegExp(search, 'i');
-      filter.$or = [
-        { userName: regex },
-        { userId: regex },
-        { userPhone: regex },
-        { astrologerName: regex },
-        { language: regex },
-        { 'messages.text': regex },
-      ];
+      andClauses.push({
+        $or: [
+          { userName: regex },
+          { userId: regex },
+          { userPhone: regex },
+          { astrologerName: regex },
+          { language: regex },
+          { 'messages.text': regex },
+        ],
+      });
     }
+
+    const filter: any = andClauses.length > 0 ? { $and: andClauses } : {};
+    const summaryQuery: any = createdAtFilter
+      ? { $or: [{ lastMessageAt: createdAtFilter }, { createdAt: createdAtFilter }] }
+      : {};
 
     let sessions: any[] = [];
     let summary = {
@@ -341,7 +370,10 @@ export async function getAdminAiChatsList(req: Request, res: Response): Promise<
         .limit(150)
         .lean();
 
-      const allSessions = await AiChatSession.find({}, 'isUnlocked unlockPrice totalBilled messages').lean();
+      const allSessions = await AiChatSession.find(
+        summaryQuery,
+        'isUnlocked unlockPrice totalBilled messages'
+      ).lean();
       summary = {
         totalSessions: allSessions.length,
         unlockedSessions: allSessions.filter((s: any) => s.isUnlocked || (Number(s.totalBilled) || 0) > 0).length,
@@ -401,8 +433,11 @@ export async function getAdminPalmReadingsList(req: Request, res: Response): Pro
   try {
     const search = ((req.query.search as string) || '').trim();
     const handSide = ((req.query.handSide as string) || 'all').toLowerCase();
+    const dateRange = parseDateRangeQuery(req.query);
+    const createdAtFilter = buildDateFieldFilter(dateRange);
 
     const filter: any = {};
+    if (createdAtFilter) filter.createdAt = createdAtFilter;
     if (handSide === 'left' || handSide === 'right') {
       filter.handSide = handSide;
     }
@@ -428,7 +463,8 @@ export async function getAdminPalmReadingsList(req: Request, res: Response): Pro
 
     if (mongoose.connection.readyState === 1) {
       readings = await PalmReading.find(filter).sort({ createdAt: -1 }).limit(150).lean();
-      const all = await PalmReading.find({}, 'userId handSide').lean();
+      const summaryFilter = createdAtFilter ? { createdAt: createdAtFilter } : {};
+      const all = await PalmReading.find(summaryFilter, 'userId handSide').lean();
       summary = {
         totalScans: all.length,
         leftHandCount: all.filter((r: any) => r.handSide === 'left').length,

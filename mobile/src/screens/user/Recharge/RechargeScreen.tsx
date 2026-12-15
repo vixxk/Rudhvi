@@ -27,6 +27,7 @@ import {
 import SunLogo from '../UserDashboard/components/SunLogo';
 import DivineConfirmModal from '../common/DivineConfirmModal';
 import CashfreeCheckoutModal from '../../common/CashfreeCheckoutModal';
+import HeaderWalletBadge from '../common/HeaderWalletBadge';
 import { RechargeSkeleton } from '../common/Skeleton';
 
 interface RechargeScreenProps {
@@ -43,7 +44,7 @@ export default function RechargeScreen({
   onNavigateTransactions,
 }: RechargeScreenProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
-  const { scaleFont, scaleWidth, scaleHeight, width } = useResponsive();
+  const { scaleFont, scaleWidth, scaleHeight, width, height } = useResponsive();
   const strings = useMemo(() => getTranslation(currentLanguage), [currentLanguage]);
   const pt = useMemo(() => getPaymentTranslation(currentLanguage), [currentLanguage]);
 
@@ -52,9 +53,15 @@ export default function RechargeScreen({
   const { balance, plans, transactions, refreshBalance, isLoading } = useWallet();
   const { addNotification } = useNotifications();
 
-  // Scroll and layout refs for smooth auto-slide to proceed button
-  const scrollViewRef = useRef<any>(null);
+  // Scroll and layout refs for smooth auto-slide to center the proceed button
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const scrollViewHeightRef = useRef<number>(0);
   const proceedButtonYRef = useRef<number>(0);
+  const proceedButtonHeightRef = useRef<number>(0);
+  const belowProceedHeightRef = useRef<number>(0);
+  const belowProceedMeasuredRef = useRef<boolean>(false);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [centeringBottomPadding, setCenteringBottomPadding] = useState<number>(0);
 
   // Selected plan or custom amount
   const [selectedPlanId, setSelectedPlanId] = useState<string>('plan_500');
@@ -129,21 +136,74 @@ export default function RechargeScreen({
 
   const totalCredit = rechargeAmount + bonusAmount;
 
-  // On clicking any pack card: select and automatically slide down to proceed button
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current) {
+        clearTimeout(scrollTimerRef.current);
+      }
+    };
+  }, []);
+
+  const updateCenteringBottomPadding = () => {
+    const viewportH =
+      scrollViewHeightRef.current > 0
+        ? scrollViewHeightRef.current
+        : Math.max(0, height - insets.top - scaleHeight(56));
+    const buttonY = proceedButtonYRef.current;
+    const buttonH = proceedButtonHeightRef.current || scaleHeight(52);
+    const belowProceedH = belowProceedHeightRef.current;
+
+    if (viewportH <= 0 || buttonY <= 0 || !belowProceedMeasuredRef.current) {
+      return;
+    }
+
+    const usableViewportH = Math.max(0, viewportH - insets.bottom);
+    const buttonCenterY = buttonY + buttonH / 2;
+    if (buttonCenterY <= usableViewportH / 2) {
+      setCenteringBottomPadding((prev) => (prev !== 0 ? 0 : prev));
+      return;
+    }
+
+    const realContentBelowCenter = buttonH / 2 + belowProceedH;
+    const requiredBelowCenter = Math.ceil(usableViewportH / 2 + insets.bottom);
+    const nextPadding = Math.max(0, requiredBelowCenter - realContentBelowCenter);
+
+    setCenteringBottomPadding((prev) => (Math.abs(prev - nextPadding) > 1 ? nextPadding : prev));
+  };
+
+  const scrollProceedToCenter = () => {
+    if (scrollTimerRef.current) {
+      clearTimeout(scrollTimerRef.current);
+    }
+    scrollTimerRef.current = setTimeout(() => {
+      requestAnimationFrame(() => {
+        const buttonY = proceedButtonYRef.current;
+        const buttonH = proceedButtonHeightRef.current || scaleHeight(52);
+        const viewportH =
+          scrollViewHeightRef.current > 0
+            ? scrollViewHeightRef.current
+            : Math.max(0, height - insets.top - scaleHeight(56));
+        const usableViewportH = Math.max(0, viewportH - insets.bottom);
+
+        if (buttonY > 0 && usableViewportH > 0) {
+          const buttonCenterY = buttonY + buttonH / 2;
+          const targetY = Math.max(0, buttonCenterY - usableViewportH / 2);
+          scrollViewRef.current?.scrollTo({
+            y: targetY,
+            animated: true,
+          });
+        } else {
+          scrollViewRef.current?.scrollToEnd({ animated: true });
+        }
+      });
+    }, 90);
+  };
+
+  // On clicking any pack card: select and automatically slide down so proceed button sits in middle
   const handleSelectPlan = (plan: WalletPlan) => {
     setSelectedPlanId(plan.planId);
     setCustomAmountText('');
-
-    setTimeout(() => {
-      if (proceedButtonYRef.current > 0) {
-        scrollViewRef.current?.scrollTo({
-          y: Math.max(0, proceedButtonYRef.current - scaleHeight(20)),
-          animated: true,
-        });
-      } else {
-        scrollViewRef.current?.scrollToEnd({ animated: true });
-      }
-    }, 80);
+    scrollProceedToCenter();
   };
 
   const handleQuickChip = (addVal: number) => {
@@ -151,17 +211,7 @@ export default function RechargeScreen({
     const nextVal = current + addVal;
     setCustomAmountText(String(nextVal));
     setSelectedPlanId('');
-
-    setTimeout(() => {
-      if (proceedButtonYRef.current > 0) {
-        scrollViewRef.current?.scrollTo({
-          y: Math.max(0, proceedButtonYRef.current - scaleHeight(20)),
-          animated: true,
-        });
-      } else {
-        scrollViewRef.current?.scrollToEnd({ animated: true });
-      }
-    }, 80);
+    scrollProceedToCenter();
   };
 
   const handleProceedPay = async () => {
@@ -249,22 +299,27 @@ export default function RechargeScreen({
           </Text>
         </View>
 
-        <View style={styles.headerRightBalance}>
-          <Ionicons name="wallet" size={scaleFont(15)} color={colors.primary} />
-          <Text style={[styles.headerBalanceText, { fontSize: scaleFont(12.5), marginLeft: scaleWidth(4) }]}>
-            ₹{balance}
-          </Text>
-        </View>
+        <HeaderWalletBadge balance={balance} />
       </View>
 
       <ScrollView
         ref={scrollViewRef}
+        onLayout={(e) => {
+          scrollViewHeightRef.current = e.nativeEvent.layout.height;
+          updateCenteringBottomPadding();
+        }}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
           {
+            width: '100%',
+            maxWidth: width,
+            alignSelf: 'center',
             paddingHorizontal: scaleWidth(16),
-            paddingBottom: Math.max(insets.bottom, 20) + scaleHeight(36),
+            paddingBottom: Math.max(
+              Math.max(insets.bottom, 20) + scaleHeight(36),
+              centeringBottomPadding
+            ),
           },
         ]}
       >
@@ -522,10 +577,12 @@ export default function RechargeScreen({
           </View>
         </View>
 
-        {/* Primary Proceed CTA Button (Auto-scrolled into view on pack selection) */}
+        {/* Primary Proceed CTA Button (Auto-scrolled to middle on pack selection) */}
         <View
           onLayout={(e) => {
             proceedButtonYRef.current = e.nativeEvent.layout.y;
+            proceedButtonHeightRef.current = e.nativeEvent.layout.height;
+            updateCenteringBottomPadding();
           }}
           style={{ marginTop: scaleHeight(16) }}
         >
@@ -536,7 +593,9 @@ export default function RechargeScreen({
             style={[
               styles.proceedButton,
               {
-                height: scaleHeight(52),
+                minHeight: scaleHeight(52),
+                paddingHorizontal: scaleWidth(14),
+                paddingVertical: scaleHeight(10),
                 borderRadius: scaleWidth(14),
               },
               (isProcessing || rechargeAmount < minRecharge || rechargeAmount > maxRecharge) && styles.proceedButtonDisabled,
@@ -547,7 +606,12 @@ export default function RechargeScreen({
             ) : (
               <View style={styles.proceedButtonContent}>
                 <Ionicons name="lock-closed" size={scaleFont(16)} color="#FFFFFF" />
-                <Text style={[styles.proceedButtonText, { fontSize: scaleFont(16), marginLeft: scaleWidth(8) }]}>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
+                  style={[styles.proceedButtonText, { fontSize: scaleFont(16), marginLeft: scaleWidth(8) }]}
+                >
                   {strings.proceedToPay} • ₹{rechargeAmount}
                 </Text>
               </View>
@@ -555,6 +619,13 @@ export default function RechargeScreen({
           </TouchableOpacity>
         </View>
 
+        <View
+          onLayout={(e) => {
+            belowProceedHeightRef.current = e.nativeEvent.layout.height;
+            belowProceedMeasuredRef.current = true;
+            updateCenteringBottomPadding();
+          }}
+        >
         {/* Trust Badges */}
         <View style={[styles.trustSection, { marginTop: scaleHeight(14) }]}>
           <View style={styles.trustItem}>
@@ -663,6 +734,7 @@ export default function RechargeScreen({
               })}
             </View>
           )}
+        </View>
         </View>
           </>
         )}
@@ -819,20 +891,6 @@ const styles = StyleSheet.create({
     fontFamily: typography.serifBold,
     color: colors.primary,
     letterSpacing: 0.5,
-  },
-  headerRightBalance: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFF1F2',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#F8D7DA',
-  },
-  headerBalanceText: {
-    fontFamily: typography.sansBold,
-    color: colors.primary,
   },
   scrollContent: {
     paddingTop: 8,
@@ -1095,11 +1153,15 @@ const styles = StyleSheet.create({
   proceedButtonContent: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    maxWidth: '100%',
   },
   proceedButtonText: {
     fontFamily: typography.sansBold,
     color: '#FFFFFF',
     letterSpacing: 0.3,
+    flexShrink: 1,
+    textAlign: 'center',
   },
   trustSection: {
     flexDirection: 'row',

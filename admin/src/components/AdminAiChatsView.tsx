@@ -10,6 +10,13 @@ import {
   matchesFocusId,
   useAutoScrollToFocusedElement,
 } from '../utils/searchFocus';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  isDateFilterActive,
+  resolveDateBounds,
+} from '../utils/dateFilter';
 
 export interface AiChatMessageItem {
   id: string;
@@ -188,6 +195,7 @@ const AdminAiChatsView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'unlocked' | 'trial'>('all');
   const [astrologerFilter, setAstrologerFilter] = useState<string>('all');
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
 
   const [selectedSession, setSelectedSession] = useState<AiChatSessionItem | null>(null);
   const [loadingDetail, setLoadingDetail] = useState<boolean>(false);
@@ -200,10 +208,14 @@ const AdminAiChatsView: React.FC = () => {
     setLoading(true);
     setError('');
     try {
+      const bounds = resolveDateBounds(dateFilter);
       const res = await getAdminAiChatsList({
         search: searchQuery.trim() || undefined,
         status: statusFilter,
         astrologer: astrologerFilter,
+        ...(isDateFilterActive(dateFilter)
+          ? { from: bounds.fromIso, to: bounds.toIso }
+          : {}),
       });
       const payload = res?.data || res;
       if (payload) {
@@ -217,7 +229,7 @@ const AdminAiChatsView: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, statusFilter, astrologerFilter]);
+  }, [searchQuery, statusFilter, astrologerFilter, dateFilter]);
 
   useEffect(() => {
     loadSessions();
@@ -227,10 +239,11 @@ const AdminAiChatsView: React.FC = () => {
     if (loading || !focusId) return;
     const match = sessions.find((s) => matchesFocusId(focusId, s._id, s.externalSid, s.userId));
     if (!match) {
-      if (searchQuery || statusFilter !== 'all' || astrologerFilter !== 'all') {
+      if (searchQuery || statusFilter !== 'all' || astrologerFilter !== 'all' || isDateFilterActive(dateFilter)) {
         setSearchQuery('');
         setStatusFilter('all');
         setAstrologerFilter('all');
+        setDateFilter(DEFAULT_DATE_FILTER);
       }
       return;
     }
@@ -464,6 +477,12 @@ const AdminAiChatsView: React.FC = () => {
               </option>
             ))}
           </select>
+
+          <DateFilterControl
+            value={dateFilter}
+            onChange={setDateFilter}
+            ariaLabel="Filter AI astro chats by date"
+          />
         </div>
 
         <div style={{ display: 'flex', gap: '6px' }}>

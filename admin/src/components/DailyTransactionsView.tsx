@@ -6,6 +6,14 @@ import {
   matchesFocusId,
   useAutoScrollToFocusedElement,
 } from '../utils/searchFocus';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  formatDateFilterLabel,
+  isDateFilterActive,
+  matchesDateFilter,
+} from '../utils/dateFilter';
 
 interface TransactionItem {
   id: string;
@@ -58,7 +66,7 @@ const DailyTransactionsView: React.FC = () => {
   });
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
-  const [dateFilter, setDateFilter] = useState('All');
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const { focusId, focusTs, state: focusState } = useSearchFocusTarget();
   const focusRawId = String(focusState?.focusRawId || '');
 
@@ -92,21 +100,17 @@ const DailyTransactionsView: React.FC = () => {
       tx.customerContact?.toLowerCase().includes(q) ||
       tx.category?.toLowerCase().includes(q);
 
-    let matchesDate = true;
-    if (dateFilter !== 'All') {
-      const txTime = new Date(tx.createdAt).getTime();
-      const now = new Date();
-      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-      const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
-      const startOf7Days = startOfToday - 7 * 24 * 60 * 60 * 1000;
-
-      if (dateFilter === 'Today') matchesDate = txTime >= startOfToday;
-      else if (dateFilter === 'Yesterday') matchesDate = txTime >= startOfYesterday && txTime < startOfToday;
-      else if (dateFilter === 'Last 7 Days') matchesDate = txTime >= startOf7Days;
-    }
+    const matchesDate = matchesDateFilter(tx.createdAt, dateFilter);
 
     return matchesCat && matchesQuery && matchesDate;
   }).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  const dateFilterActive = isDateFilterActive(dateFilter);
+  const filteredRevenue = filtered.reduce((sum, tx) => {
+    if (tx.category === 'Gateway Attempt') return sum;
+    if (tx.status !== 'Successful' && tx.status !== 'Paid' && tx.status !== 'Partially Refunded') return sum;
+    return sum + Math.max(0, (Number(tx.amount) || 0) - (Number((tx as any).refundedAmount) || 0));
+  }, 0);
 
   useEffect(() => {
     if (!focusId || loading) return;
@@ -119,7 +123,7 @@ const DailyTransactionsView: React.FC = () => {
     if (existsInAll && !existsInFiltered) {
       setSearchQuery('');
       setCategoryFilter('All');
-      setDateFilter('All');
+      setDateFilter(DEFAULT_DATE_FILTER);
     }
   }, [focusId, focusTs, loading, transactions]);
 
@@ -230,7 +234,7 @@ const DailyTransactionsView: React.FC = () => {
         <div class="filter-bar">
           <strong>Applied Filters:</strong>
           Category: <em>${categoryFilter}</em> |
-          Date Period: <em>${dateFilter}</em>
+          Date Period: <em>${formatDateFilterLabel(dateFilter)}</em>
           ${searchQuery ? ` | Search: "<em>${searchQuery}</em>"` : ''}
         </div>
 
@@ -321,9 +325,17 @@ const DailyTransactionsView: React.FC = () => {
       {/* 4 Metric Top Cards */}
       <div className="overview-metrics-grid" style={{ marginBottom: '1.5rem' }}>
         <div className="dashboard-card metric-box">
-          <div className="metric-num">₹{summary.totalRevenue.toLocaleString('en-IN')}</div>
-          <div className="font-semibold text-dark">Total revenue</div>
-          <div className="text-muted" style={{ fontSize: '0.75rem' }}>{summary.totalCount} total transactions</div>
+          <div className="metric-num">
+            ₹{(dateFilterActive ? filteredRevenue : summary.totalRevenue).toLocaleString('en-IN')}
+          </div>
+          <div className="font-semibold text-dark">
+            {dateFilterActive ? 'Filtered revenue' : 'Total revenue'}
+          </div>
+          <div className="text-muted" style={{ fontSize: '0.75rem' }}>
+            {dateFilterActive
+              ? `${filtered.length} matching • ${formatDateFilterLabel(dateFilter)}`
+              : `${summary.totalCount} total transactions`}
+          </div>
         </div>
 
         <div className="dashboard-card metric-box">
@@ -376,16 +388,11 @@ const DailyTransactionsView: React.FC = () => {
             ))}
           </select>
 
-          <select
-            className="filter-select-input"
+          <DateFilterControl
             value={dateFilter}
-            onChange={(e) => setDateFilter(e.target.value)}
-          >
-            <option value="All">All Dates</option>
-            <option value="Today">Today</option>
-            <option value="Yesterday">Yesterday</option>
-            <option value="Last 7 Days">Last 7 Days</option>
-          </select>
+            onChange={setDateFilter}
+            ariaLabel="Filter daily transactions by date"
+          />
         </div>
 
         {filtered.length === 0 ? (

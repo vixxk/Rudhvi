@@ -6,6 +6,12 @@ import {
   matchesFocusId,
   useAutoScrollToFocusedElement,
 } from '../utils/searchFocus';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  matchesDateFilter,
+} from '../utils/dateFilter';
 
 export interface ConsultationMessage {
   id: string;
@@ -70,7 +76,7 @@ export const ConsultationsView: React.FC<ConsultationsViewProps> = ({ viewMode =
   });
 
   const [activeTab, setActiveTab] = useState<'all' | 'audio' | 'video' | 'active' | 'scheduled' | 'completed'>('all');
-  const [dateFilter, setDateFilter] = useState<'all' | 'today' | '7days' | 'month'>('all');
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedConsultation, setSelectedConsultation] = useState<ConsultationItem | null>(null);
   const [loadingDetail, setLoadingDetail] = useState<boolean>(false);
@@ -141,18 +147,9 @@ export const ConsultationsView: React.FC<ConsultationsViewProps> = ({ viewMode =
     if (activeTab === 'scheduled' && it.status !== 'scheduled') return false;
     if (activeTab === 'completed' && it.status !== 'completed') return false;
 
-    // Date range filter
-    if (dateFilter !== 'all') {
-      const itemTime = new Date(it.startedAt || it.createdAt || 0).getTime();
-      const nowTime = Date.now();
-      if (dateFilter === 'today') {
-        const startOfDay = new Date().setHours(0, 0, 0, 0);
-        if (itemTime < startOfDay) return false;
-      } else if (dateFilter === '7days') {
-        if (nowTime - itemTime > 7 * 24 * 3600 * 1000) return false;
-      } else if (dateFilter === 'month') {
-        if (nowTime - itemTime > 30 * 24 * 3600 * 1000) return false;
-      }
+    // Date filter (supports presets, specific date, and custom range)
+    if (!matchesDateFilter(it.startedAt || it.createdAt, dateFilter)) {
+      return false;
     }
 
     if (searchQuery.trim()) {
@@ -179,7 +176,7 @@ export const ConsultationsView: React.FC<ConsultationsViewProps> = ({ viewMode =
     );
     if (!inFiltered) {
       setActiveTab('all');
-      setDateFilter('all');
+      setDateFilter(DEFAULT_DATE_FILTER);
       setSearchQuery('');
     }
     const sig = `${focusId}:${focusTs}`;
@@ -555,28 +552,14 @@ export const ConsultationsView: React.FC<ConsultationsViewProps> = ({ viewMode =
               );
             })}
 
-            {/* Date Range Filter (Mingo style) */}
-            <div style={{ display: 'flex', gap: '4px', marginLeft: '6px', borderLeft: '1px solid #CBD5E1', paddingLeft: '8px' }}>
-              {(['all', 'today', '7days', 'month'] as const).map((dr) => (
-                <button
-                  key={dr}
-                  type="button"
-                  onClick={() => setDateFilter(dr)}
-                  style={{
-                    fontSize: '0.72rem',
-                    padding: '0.25rem 0.6rem',
-                    borderRadius: '6px',
-                    border: '1px solid',
-                    borderColor: dateFilter === dr ? '#800000' : '#E2E8F0',
-                    backgroundColor: dateFilter === dr ? '#800000' : '#FFFFFF',
-                    color: dateFilter === dr ? '#FFFFFF' : '#64748B',
-                    fontWeight: dateFilter === dr ? 700 : 500,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {dr === 'all' ? 'All Time' : dr === 'today' ? 'Today' : dr === '7days' ? '7 Days' : '30 Days'}
-                </button>
-              ))}
+            <div style={{ display: 'flex', gap: '4px', marginLeft: '6px', borderLeft: '1px solid #CBD5E1', paddingLeft: '8px', alignItems: 'center' }}>
+              <DateFilterControl
+                value={dateFilter}
+                onChange={setDateFilter}
+                allLabel="All Time"
+                compact
+                ariaLabel="Filter consultations by date"
+              />
             </div>
           </div>
         </div>

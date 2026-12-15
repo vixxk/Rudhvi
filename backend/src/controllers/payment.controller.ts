@@ -17,6 +17,29 @@ import sseService from '../services/sseService';
 import { env } from '../config/env';
 import { sendError, sendSuccess } from '../utils/apiResponse';
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeAppReturnUrl(raw: unknown): string {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  return /^(rudhvi|exps?):\/\/[a-zA-Z0-9._:/~-]+$/.test(val) ? val : '';
+}
+
+function buildAppDeepLink(appReturnBase: string, paymentOrderId: string, status: string): string {
+  const base = appReturnBase || 'rudhvi://payment/callback';
+  const sep = base.includes('?') ? '&' : '?';
+  return `${base}${sep}order_id=${encodeURIComponent(paymentOrderId)}&status=${encodeURIComponent(
+    status
+  )}`;
+}
+
 function getRequestOrigin(req: Request): string {
   const forwardedProto = req.get('x-forwarded-proto');
   const protocol = (forwardedProto ? forwardedProto.split(',')[0].trim() : req.protocol) || 'http';
@@ -65,11 +88,9 @@ export async function initiatePayment(req: Request, res: Response): Promise<void
 }
 
 export async function renderCashfreeCheckoutPage(req: Request, res: Response): Promise<void> {
-  const paymentOrderId = String(req.params.paymentOrderId || '').trim();
+  const paymentOrderId = String(req.params?.paymentOrderId || '').trim();
   const origin = getRequestOrigin(req);
-  const callbackUrl = `${origin}${env.API_PREFIX}/payments/callback?order_id=${encodeURIComponent(
-    paymentOrderId
-  )}`;
+  const queryReturnUrl = sanitizeAppReturnUrl(req.query?.app_return_url);
 
   // Relax Helmet CSP so Cashfree's external v3 Web SDK can initialize cleanly in browser/WebView
   res.removeHeader('Content-Security-Policy');
@@ -77,15 +98,35 @@ export async function renderCashfreeCheckoutPage(req: Request, res: Response): P
 
   try {
     const tx = await PaymentTransaction.findOne({ paymentOrderId }).lean();
+    const appReturnUrl = queryReturnUrl || sanitizeAppReturnUrl(tx?.businessPayload?.appReturnUrl);
+    const callbackUrl = `${origin}${env.API_PREFIX}/payments/callback?order_id=${encodeURIComponent(
+      paymentOrderId
+    )}${appReturnUrl ? `&app_return_url=${encodeURIComponent(appReturnUrl)}` : ''}`;
+
     if (!tx) {
+      const notFoundDeepLink = buildAppDeepLink(appReturnUrl, paymentOrderId, 'FAILED');
       res.status(404).send(`
         <!DOCTYPE html><html><body style="font-family:sans-serif;text-align:center;padding:48px;">
           <h2>Payment Session Not Found</h2>
-          <p>Order <code>${paymentOrderId}</code> was not found.</p>
-          <a href="rudhvi://payment/callback?order_id=${encodeURIComponent(paymentOrderId)}&status=FAILED">Return to Rudhvi App</a>
+          <p>Order <code>${escapeHtml(paymentOrderId)}</code> was not found.</p>
+          <a href="${escapeHtml(notFoundDeepLink)}">Return to Rudhvi App</a>
         </body></html>
       `);
       return;
+    }
+
+    if (queryReturnUrl && queryReturnUrl !== sanitizeAppReturnUrl(tx?.businessPayload?.appReturnUrl)) {
+      await PaymentTransaction.findOneAndUpdate(
+        { paymentOrderId },
+        {
+          $set: {
+            businessPayload: {
+              ...(tx.businessPayload || {}),
+              appReturnUrl: queryReturnUrl,
+            },
+          },
+        }
+      ).catch(() => null);
     }
 
     if (tx.status === 'PAID' || tx.fulfilled) {
@@ -225,7 +266,8 @@ export async function renderCashfreeCheckoutPage(req: Request, res: Response): P
 }
 
 export async function handlePaymentCallback(req: Request, res: Response): Promise<void> {
-  const paymentOrderId = String(req.query.order_id || req.query.paymentOrderId || '').trim();
+  const paymentOrderId = String(req.query?.order_id || req.query?.paymentOrderId || '').trim();
+  const queryReturnUrl = sanitizeAppReturnUrl(req.query?.app_return_url);
   res.removeHeader('Content-Security-Policy');
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
 
@@ -238,6 +280,7 @@ export async function handlePaymentCallback(req: Request, res: Response): Promis
   let cfPaymentId = '';
   let amount = 0;
   let message = 'Verifying payment...';
+  let storedReturnUrl = '';
 
   try {
     const resReconcile = await reconcilePaymentWithCashfree(paymentOrderId, 'return_url_callback');
@@ -245,6 +288,7 @@ export async function handlePaymentCallback(req: Request, res: Response): Promis
     status = tx?.status || 'PENDING';
     cfPaymentId = tx?.cfPaymentId || '';
     amount = Number(tx?.netPayableAmount || 0);
+    storedReturnUrl = sanitizeAppReturnUrl(tx?.businessPayload?.appReturnUrl);
     if (status === 'PAID') {
       message = 'Payment verified successfully! Your Rudhvi order/wallet has been updated.';
     } else if (status === 'PENDING') {
@@ -253,12 +297,24 @@ export async function handlePaymentCallback(req: Request, res: Response): Promis
       message = tx?.failureReason || `Payment ended with status: ${status}`;
     }
   } catch (err: any) {
-    message = err?.message || 'Unable to verify payment right now.';
+    // Fallback to persisted transaction state if Cashfree API transiently failed after webhook fulfillment
+    const fallbackTx = await PaymentTransaction.findOne({ paymentOrderId }).lean().catch(() => null);
+    if (fallbackTx) {
+      status = fallbackTx.status || 'PENDING';
+      cfPaymentId = fallbackTx.cfPaymentId || '';
+      amount = Number(fallbackTx.netPayableAmount || 0);
+      storedReturnUrl = sanitizeAppReturnUrl(fallbackTx.businessPayload?.appReturnUrl);
+      if (status === 'PAID') {
+        message = 'Payment verified successfully! Your Rudhvi order/wallet has been updated.';
+      } else {
+        message = fallbackTx.failureReason || err?.message || 'Unable to verify payment right now.';
+      }
+    } else {
+      message = err?.message || 'Unable to verify payment right now.';
+    }
   }
 
-  const deepLink = `rudhvi://payment/callback?order_id=${encodeURIComponent(
-    paymentOrderId
-  )}&status=${encodeURIComponent(status)}`;
+  const deepLink = buildAppDeepLink(queryReturnUrl || storedReturnUrl, paymentOrderId, status);
   const isPaid = status === 'PAID';
   const accent = isPaid ? '#15803D' : status === 'PENDING' ? '#B45309' : '#B91C1C';
   const badgeBg = isPaid ? '#DCFCE7' : status === 'PENDING' ? '#FEF3C7' : '#FEE2E2';
@@ -269,8 +325,9 @@ export async function handlePaymentCallback(req: Request, res: Response): Promis
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Rudhvi Payment ${status}</title>
+  <title>Rudhvi Payment ${escapeHtml(status)}</title>
   <style>
+    * { box-sizing: border-box; }
     body {
       margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
       padding: 20px; background: #FDF8F0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -287,29 +344,51 @@ export async function handlePaymentCallback(req: Request, res: Response): Promis
     h1 { font-size: 21px; color: #0F172A; margin: 0 0 8px; }
     p { font-size: 13.5px; color: #475569; line-height: 1.5; margin: 0 0 16px; }
     .box { background: #FAF7F2; border: 1px solid #EFE4D2; border-radius: 12px; padding: 12px; text-align: left; font-size: 12.5px; margin-bottom: 18px; }
-    .row { display: flex; justify-content: space-between; margin: 4px 0; }
+    .row { display: flex; justify-content: space-between; gap: 12px; margin: 4px 0; }
+    .row strong { word-break: break-all; text-align: right; }
     .btn {
-      display: inline-block; width: 100%; padding: 14px; border-radius: 12px;
-      background: #800000; color: #FFF; font-weight: 700; text-decoration: none; font-size: 14.5px;
+      display: block; width: 100%; padding: 14px 18px; border-radius: 12px;
+      background: #800000; color: #FFF; font-weight: 700; text-decoration: none;
+      font-size: 14.5px; text-align: center; cursor: pointer;
+    }
+    .hint {
+      display: none; font-size: 12px; color: #64748B; margin: 12px 0 0; line-height: 1.45;
     }
   </style>
 </head>
 <body>
   <div class="card">
     <div class="circle">${icon}</div>
-    <h1>Payment ${status}</h1>
-    <p>${message}</p>
+    <h1>Payment ${escapeHtml(status)}</h1>
+    <p>${escapeHtml(message)}</p>
     <div class="box">
-      <div class="row"><span>Order Ref</span><strong>${paymentOrderId}</strong></div>
-      ${cfPaymentId ? `<div class="row"><span>Cashfree Payment ID</span><strong>${cfPaymentId}</strong></div>` : ''}
+      <div class="row"><span>Order Ref</span><strong>${escapeHtml(paymentOrderId)}</strong></div>
+      ${cfPaymentId ? `<div class="row"><span>Cashfree Payment ID</span><strong>${escapeHtml(cfPaymentId)}</strong></div>` : ''}
       ${amount > 0 ? `<div class="row"><span>Amount</span><strong>₹${amount.toLocaleString('en-IN')}</strong></div>` : ''}
     </div>
-    <a class="btn" href="${deepLink}">Return to Rudhvi App</a>
+    <a class="btn" id="returnBtn" href="${escapeHtml(deepLink)}">Return to Rudhvi App</a>
+    <p class="hint" id="returnHint">If the Rudhvi app did not open automatically, please switch back to the Rudhvi app — your payment is safely recorded.</p>
   </div>
   <script>
-    setTimeout(function() {
-      try { window.location.href = ${JSON.stringify(deepLink)}; } catch (e) {}
-    }, 650);
+    (function() {
+      var target = ${JSON.stringify(deepLink)};
+      var btn = document.getElementById('returnBtn');
+      var hint = document.getElementById('returnHint');
+
+      if (btn) {
+        btn.addEventListener('click', function() {
+          setTimeout(function() {
+            if (!document.hidden && hint) {
+              hint.style.display = 'block';
+            }
+          }, 1400);
+        });
+      }
+
+      setTimeout(function() {
+        try { window.location.href = target; } catch (e) {}
+      }, 500);
+    })();
   </script>
 </body>
 </html>`);
@@ -330,7 +409,13 @@ export async function verifyPayment(req: Request, res: Response): Promise<void> 
     const tx = result.payment;
     let currentWalletBalance: number | undefined = result.fulfillment?.newWalletBalance;
     if (currentWalletBalance === undefined && tx?.userId && mongoose.connection.readyState === 1) {
-      const profile = await UserProfile.findOne({ userId: tx.userId }).lean();
+      const isObjId = mongoose.Types.ObjectId.isValid(tx.userId);
+      const profile = await UserProfile.findOne({
+        $or: [
+          { userId: tx.userId },
+          ...(isObjId ? [{ _id: new mongoose.Types.ObjectId(tx.userId) }] : []),
+        ],
+      }).lean();
       if (profile) currentWalletBalance = Number(profile.walletBalance || 0);
     }
 

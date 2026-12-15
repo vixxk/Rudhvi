@@ -7,6 +7,14 @@ import {
   deleteAdminUserRashifal,
 } from '../api/client';
 import { MetricsCardsSkeleton, CardGridSkeleton, TableSkeleton, Skeleton } from './common/Skeleton';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  getTodayYmd,
+  isDateFilterActive,
+  resolveDateBounds,
+} from '../utils/dateFilter';
 
 export interface DailyPredictionItem {
   _id: string;
@@ -65,9 +73,12 @@ export const AdminRashifalCronView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [cronStatus, setCronStatus] = useState<any>(null);
   const [predictions, setPredictions] = useState<DailyPredictionItem[]>([]);
-  const [selectedDate, setSelectedDate] = useState<string>(
-    new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
-  );
+  const [dailyDateFilter, setDailyDateFilter] = useState<DateFilterState>({
+    mode: 'specific',
+    specificDate: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) || getTodayYmd(),
+    fromDate: '',
+    toDate: '',
+  });
   const [selectedSign, setSelectedSign] = useState<string>('all');
   const [selectedOffset, setSelectedOffset] = useState<string>('0');
   const [isTriggering, setIsTriggering] = useState(false);
@@ -78,19 +89,27 @@ export const AdminRashifalCronView: React.FC = () => {
   const [userRashifals, setUserRashifals] = useState<UserPersonalRashifalItem[]>([]);
   const [userRashifalsLoading, setUserRashifalsLoading] = useState(false);
   const [userSearch, setUserSearch] = useState('');
+  const [userDateFilter, setUserDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [selectedUserRashifal, setSelectedUserRashifal] = useState<UserPersonalRashifalItem | null>(null);
   const [deleteTargetUserRashifal, setDeleteTargetUserRashifal] = useState<UserPersonalRashifalItem | null>(null);
 
   const loadData = async () => {
     try {
       setLoading(true);
+      const bounds = resolveDateBounds(dailyDateFilter);
+      const dailyParams: Parameters<typeof getAdminDailyRashifalList>[0] = {
+        sign: selectedSign,
+        offset: selectedOffset,
+      };
+      if (dailyDateFilter.mode === 'specific' && dailyDateFilter.specificDate) {
+        dailyParams.date = dailyDateFilter.specificDate;
+      } else if (isDateFilterActive(dailyDateFilter)) {
+        dailyParams.fromYmd = bounds.fromYmd;
+        dailyParams.toYmd = bounds.toYmd;
+      }
       const [statusRes, listRes] = await Promise.all([
         getAdminRashifalCronStatus().catch(() => null),
-        getAdminDailyRashifalList({
-          date: selectedDate,
-          sign: selectedSign,
-          offset: selectedOffset,
-        }).catch(() => null),
+        getAdminDailyRashifalList(dailyParams).catch(() => null),
       ]);
 
       if (statusRes?.data) setCronStatus(statusRes.data);
@@ -105,7 +124,14 @@ export const AdminRashifalCronView: React.FC = () => {
   const loadUserRashifals = async () => {
     try {
       setUserRashifalsLoading(true);
-      const res = await getAdminUserRashifalList({ search: userSearch.trim() || undefined, limit: 100 });
+      const bounds = resolveDateBounds(userDateFilter);
+      const res = await getAdminUserRashifalList({
+        search: userSearch.trim() || undefined,
+        limit: 100,
+        ...(isDateFilterActive(userDateFilter)
+          ? { from: bounds.fromIso, to: bounds.toIso }
+          : {}),
+      });
       const items = res?.data?.items || [];
       setUserRashifals(Array.isArray(items) ? items : []);
     } catch (err) {
@@ -117,7 +143,7 @@ export const AdminRashifalCronView: React.FC = () => {
 
   useEffect(() => {
     loadData();
-  }, [selectedDate, selectedSign, selectedOffset]);
+  }, [dailyDateFilter, selectedSign, selectedOffset]);
 
   useEffect(() => {
     if (activeTab === 'user_rashifals') {
@@ -126,7 +152,7 @@ export const AdminRashifalCronView: React.FC = () => {
       }, 250);
       return () => clearTimeout(timer);
     }
-  }, [activeTab, userSearch]);
+  }, [activeTab, userSearch, userDateFilter]);
 
   const handleConfirmDeleteUserRashifal = async () => {
     if (!deleteTargetUserRashifal) return;
@@ -376,6 +402,7 @@ export const AdminRashifalCronView: React.FC = () => {
           display: 'flex',
           gap: '16px',
           alignItems: 'center',
+          flexWrap: 'wrap',
           backgroundColor: '#FFFFFF',
           padding: '16px 20px',
           borderRadius: '12px',
@@ -383,19 +410,13 @@ export const AdminRashifalCronView: React.FC = () => {
           border: '1px solid #E2E8F0',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <label style={{ fontSize: '13px', fontWeight: '600', color: '#475569' }}>Date:</label>
-          <input
-            type="date"
-            value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
-            style={{
-              padding: '8px 12px',
-              borderRadius: '6px',
-              border: '1px solid #CBD5E1',
-              fontSize: '13px',
-              color: '#1E293B',
-            }}
+          <DateFilterControl
+            value={dailyDateFilter}
+            onChange={setDailyDateFilter}
+            includeUpcoming
+            ariaLabel="Filter daily rashifal predictions by date"
           />
         </div>
 
@@ -634,6 +655,11 @@ export const AdminRashifalCronView: React.FC = () => {
                 fontSize: '13.5px',
                 color: '#1E293B',
               }}
+            />
+            <DateFilterControl
+              value={userDateFilter}
+              onChange={setUserDateFilter}
+              ariaLabel="Filter personal rashifal requests by date"
             />
             <div style={{ fontSize: '13px', color: '#64748B' }}>
               Showing <strong>{userRashifals.length}</strong> personal Rashifal generations

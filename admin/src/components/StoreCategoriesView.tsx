@@ -18,6 +18,12 @@ import {
   matchesFocusId,
   useAutoScrollToFocusedElement,
 } from '../utils/searchFocus';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  matchesDateFilter,
+} from '../utils/dateFilter';
 
 export const StoreCategoriesView: React.FC = () => {
   const navigate = useNavigate();
@@ -36,6 +42,7 @@ export const StoreCategoriesView: React.FC = () => {
   const [imageUrl, setImageUrl] = useState('');
   const [sortOrder, setSortOrder] = useState('0');
   const [showInApp, setShowInApp] = useState(true);
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [resetSeq, setResetSeq] = useState(0);
 
   // Edit Category Products Modal
@@ -387,14 +394,24 @@ export const StoreCategoriesView: React.FC = () => {
         {/* Right: Existing Store Categories Table */}
         <div className="grid-column">
           <div className="dashboard-card">
-            <div className="card-top-header">
-              <h2 className="card-heading">Store Categories ({categories.length})</h2>
-              <span className="card-tag gold">SYNCED TO APP</span>
+            <div className="card-top-header" style={{ flexWrap: 'wrap', gap: '0.6rem' }}>
+              <h2 className="card-heading">
+                Store Categories ({categories.filter((cat: any) => matchesDateFilter(cat.createdAt || cat.updatedAt, dateFilter)).length})
+              </h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <DateFilterControl
+                  value={dateFilter}
+                  onChange={setDateFilter}
+                  compact
+                  ariaLabel="Filter store categories by date"
+                />
+                <span className="card-tag gold">SYNCED TO APP</span>
+              </div>
             </div>
 
-            {categories.length === 0 ? (
+            {categories.filter((cat: any) => matchesDateFilter(cat.createdAt || cat.updatedAt, dateFilter)).length === 0 ? (
               <p className="text-muted" style={{ padding: '1rem 0' }}>
-                No store categories found. Create one using the form.
+                {categories.length === 0 ? 'No store categories found. Create one using the form.' : 'No categories match the selected date filter.'}
               </p>
             ) : (
               <div className="table-responsive-wrapper" style={{ marginTop: '0.5rem' }}>
@@ -409,7 +426,9 @@ export const StoreCategoriesView: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {categories.map((cat) => {
+                    {categories
+                      .filter((cat: any) => matchesDateFilter(cat.createdAt || cat.updatedAt, dateFilter))
+                      .map((cat) => {
                       const isVisibleInApp = cat.showInApp !== false && cat.active !== false;
                       const isFocused = matchesFocusId(focusId, cat._id, cat.slug);
                       return (

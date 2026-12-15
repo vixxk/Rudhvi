@@ -5,6 +5,14 @@ import {
   runRevisionSeedOnce,
 } from '../api/client';
 import { Skeleton, MetricsCardsSkeleton } from './common/Skeleton';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  formatDateFilterLabel,
+  isDateFilterActive,
+  resolveDateBounds,
+} from '../utils/dateFilter';
 
 interface OverviewViewProps {
   onNavigate?: (tab: string, subView?: string) => void;
@@ -12,6 +20,7 @@ interface OverviewViewProps {
 
 export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [seedStatus, setSeedStatus] = useState<{
     seeded: boolean;
     seededAt?: string | null;
@@ -45,6 +54,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
       tab: string;
       subView?: string;
     }>,
+    paymentIntegrity: {
+      configured: true,
+      environment: 'sandbox',
+      paidGatewayCount: 0,
+      pendingGatewayCount: 0,
+      failedDroppedCount: 0,
+      totalGatewayRefunded: 0,
+      pendingPayoutsCount: 0,
+    },
   });
 
   const dailyTrendBars = metrics.dailyTrendBars;
@@ -116,8 +134,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
   useEffect(() => {
     async function load() {
       try {
+        const bounds = resolveDateBounds(dateFilter);
         const [res, seedRes] = await Promise.all([
-          getAdminOverviewMetrics(),
+          getAdminOverviewMetrics(
+            isDateFilterActive(dateFilter)
+              ? { from: bounds.fromIso, to: bounds.toIso }
+              : undefined
+          ),
           getRevisionSeedStatus().catch(() => null),
         ]);
         if (seedRes?.data) {
@@ -142,6 +165,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
             openPujaSlots: res.data.openPujaSlots ?? prev.openPujaSlots,
             dailyTrendBars: Array.isArray(res.data.dailyTrendBars) ? res.data.dailyTrendBars : prev.dailyTrendBars,
             serviceActivities: Array.isArray(res.data.serviceActivities) ? res.data.serviceActivities : prev.serviceActivities,
+            paymentIntegrity: res.data.paymentIntegrity
+              ? {
+                  ...prev.paymentIntegrity,
+                  ...res.data.paymentIntegrity,
+                }
+              : prev.paymentIntegrity,
           }));
         }
       } catch (err) {
@@ -151,7 +180,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
       }
     }
     load();
-  }, []);
+  }, [dateFilter]);
 
   const handleAction = (tab: string, subView?: string) => {
     if (onNavigate) {
@@ -252,31 +281,39 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
             A live view of commerce, consultation and service operations.
           </p>
         </div>
-        {seedStatus && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-            {seedStatus.seeded ? (
-              <span
-                className="status-pill active"
-                title={
-                  seedStatus.seededAt
-                    ? `Seeded once at ${new Date(seedStatus.seededAt).toLocaleString('en-IN')}`
-                    : 'Seeded once in MongoDB'
-                }
-              >
-                ✓ Revision Demo Seeded (Once)
-              </span>
-            ) : (
-              <button
-                type="button"
-                className="primary-action-btn"
-                disabled={isSeeding || seedStatus.databaseConnected === false}
-                onClick={handleSeedDemoOnce}
-              >
-                {isSeeding ? 'Seeding DB...' : '+ Seed Revision Demo Data (Once)'}
-              </button>
-            )}
-          </div>
-        )}
+        <div className="title-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+          <DateFilterControl
+            value={dateFilter}
+            onChange={setDateFilter}
+            allLabel="All Time (Default)"
+            ariaLabel="Filter dashboard metrics by date"
+          />
+          {seedStatus && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+              {seedStatus.seeded ? (
+                <span
+                  className="status-pill active"
+                  title={
+                    seedStatus.seededAt
+                      ? `Seeded once at ${new Date(seedStatus.seededAt).toLocaleString('en-IN')}`
+                      : 'Seeded once in MongoDB'
+                  }
+                >
+                  ✓ Revision Demo Seeded (Once)
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="primary-action-btn"
+                  disabled={isSeeding || seedStatus.databaseConnected === false}
+                  onClick={handleSeedDemoOnce}
+                >
+                  {isSeeding ? 'Seeding DB...' : '+ Seed Revision Demo Data (Once)'}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {seedNotice && (
@@ -303,7 +340,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
             {metrics.grossPaymentsToday}
           </div>
           <div className="font-semibold text-dark" style={{ fontSize: '0.88rem' }}>
-            Gross payments today
+            {isDateFilterActive(dateFilter)
+              ? `Gross payments (${formatDateFilterLabel(dateFilter)})`
+              : 'Gross payments today'}
           </div>
           <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '3px' }}>
             {metrics.grossPaymentsDelta}
@@ -339,7 +378,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
           <div className="dashboard-card">
             <div className="card-top-header">
               <h2 className="card-heading">Revenue & booking trends</h2>
-              <span className="card-tag gold">LAST 7 DAYS</span>
+              <span className="card-tag gold">
+                {isDateFilterActive(dateFilter)
+                  ? formatDateFilterLabel(dateFilter).toUpperCase()
+                  : 'LAST 7 DAYS'}
+              </span>
             </div>
 
             {/* Stat Row */}
@@ -363,7 +406,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
               </span>
             </div>
             <div className="text-muted" style={{ fontSize: '0.78rem', marginBottom: '1.25rem' }}>
-              7-day payment value
+              {isDateFilterActive(dateFilter)
+                ? `Payment value (${formatDateFilterLabel(dateFilter)})`
+                : '7-day payment value'}
             </div>
 
             {/* Bar Chart Visualization */}
@@ -437,7 +482,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
           <div className="dashboard-card" style={{ marginTop: '1.5rem' }}>
             <div className="card-top-header">
               <h2 className="card-heading">Service activity</h2>
-              <span className="card-tag gold">TODAY</span>
+              <span className="card-tag gold">
+                {isDateFilterActive(dateFilter)
+                  ? formatDateFilterLabel(dateFilter).toUpperCase()
+                  : 'TODAY'}
+              </span>
             </div>
 
             <div className="table-responsive-wrapper" style={{ marginTop: '0.5rem' }}>
@@ -532,47 +581,87 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
           </div>
 
           {/* Card 4: Payment Integrity */}
-          <div className="dashboard-card" style={{ marginTop: '1.5rem' }}>
-            <div className="card-top-header">
-              <h2 className="card-heading">Payment integrity</h2>
-              <span className="card-tag gold">BACKEND VERIFIED</span>
-            </div>
+          {(() => {
+            const integrity = metrics.paymentIntegrity;
+            const envLabel = String(integrity?.environment || 'sandbox').toUpperCase();
+            const isProd = envLabel === 'PRODUCTION';
+            const isConfigured = integrity?.configured !== false;
+            const paidCount = Number(integrity?.paidGatewayCount || 0);
+            const pendingCount = Number(integrity?.pendingGatewayCount || 0);
+            const refundedAmt = Number(integrity?.totalGatewayRefunded || 0);
+            const pendingPayouts = Number(integrity?.pendingPayoutsCount || 0);
+            const failedDropped = Number(integrity?.failedDroppedCount || 0);
 
-            <div
-              className="verified-gateway-banner"
-              style={{
-                marginTop: '0.75rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '0.85rem 1rem',
-                borderRadius: '8px',
-                backgroundColor: '#F0FDF4',
-                border: '1px solid #BBF7D0',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ color: '#16A34A', fontWeight: 800, fontSize: '1rem' }}>✓</span>
-                <span style={{ fontWeight: 600, color: '#15803D', fontSize: '0.85rem' }}>
-                  Server-side Cashfree &amp; Wallet verification active ({String(metrics?.paymentIntegrity?.environment || 'sandbox').toUpperCase()})
-                </span>
+            return (
+              <div className="dashboard-card" style={{ marginTop: '1.5rem' }}>
+                <div className="card-top-header">
+                  <h2 className="card-heading">Payment integrity</h2>
+                  <span className="card-tag gold">BACKEND VERIFIED</span>
+                </div>
+
+                <div className={`verified-gateway-banner${isConfigured ? '' : ' is-warning'}`}>
+                  <div className="payment-integrity-status-group">
+                    <span className="payment-integrity-icon" aria-hidden="true">
+                      {isConfigured ? '✓' : '!'}
+                    </span>
+                    <span className="payment-integrity-status-text">
+                      {isConfigured
+                        ? 'Server-side Cashfree & Wallet verification active'
+                        : 'Cashfree credentials missing — wallet verification active'}
+                    </span>
+                  </div>
+                  <span className={`payment-integrity-env-pill${isProd ? ' is-prod' : ''}`}>
+                    {envLabel}
+                  </span>
+                </div>
+
+                <div className="payment-integrity-metrics">
+                  <div className="payment-integrity-stat">
+                    <div className={`payment-integrity-stat-value${paidCount > 0 ? ' is-paid' : ''}`}>
+                      {paidCount}
+                    </div>
+                    <div className="payment-integrity-stat-label">Paid</div>
+                  </div>
+                  <div className="payment-integrity-stat">
+                    <div className={`payment-integrity-stat-value${pendingCount > 0 ? ' is-pending' : ''}`}>
+                      {pendingCount}
+                    </div>
+                    <div className="payment-integrity-stat-label">Pending</div>
+                  </div>
+                  <div className="payment-integrity-stat">
+                    <div className="payment-integrity-stat-value">
+                      ₹{refundedAmt.toLocaleString('en-IN')}
+                    </div>
+                    <div className="payment-integrity-stat-label">Refunded</div>
+                  </div>
+                  <div className="payment-integrity-stat">
+                    <div className={`payment-integrity-stat-value${pendingPayouts > 0 ? ' is-payout' : ''}`}>
+                      {pendingPayouts}
+                    </div>
+                    <div className="payment-integrity-stat-label">Payouts pending</div>
+                  </div>
+                </div>
+
+                <div className="payment-integrity-footer">
+                  <span className="payment-integrity-meta">
+                    {failedDropped > 0
+                      ? `${failedDropped} failed / dropped • Cashfree PG v3 synced`
+                      : 'Cashfree PG v3 • Webhook & wallet ledger synced'}
+                  </span>
+                  {onNavigate && (
+                    <button
+                      type="button"
+                      className="action-queue-btn"
+                      onClick={() => onNavigate('payments')}
+                    >
+                      <span>Payments Suite</span>
+                      <span className="btn-arrow-right">→</span>
+                    </button>
+                  )}
+                </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.78rem', color: '#64748B' }}>
-                  {metrics?.paymentIntegrity?.paidGatewayCount || 0} Paid • {metrics?.paymentIntegrity?.pendingGatewayCount || 0} Pending • ₹{Number(metrics?.paymentIntegrity?.totalGatewayRefunded || 0).toLocaleString('en-IN')} Refunded • {metrics?.paymentIntegrity?.pendingPayoutsCount || 0} Payouts Pending
-                </span>
-                {onNavigate && (
-                  <button
-                    className="table-link-btn"
-                    onClick={() => onNavigate('payments')}
-                    style={{ fontSize: '0.78rem' }}
-                  >
-                    Payments Suite →
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
+            );
+          })()}
         </div>
       </div>
     </div>

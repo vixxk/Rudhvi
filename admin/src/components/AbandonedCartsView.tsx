@@ -6,6 +6,13 @@ import {
   matchesFocusId,
   useAutoScrollToFocusedElement,
 } from '../utils/searchFocus';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  isDateFilterActive,
+  matchesDateFilter,
+} from '../utils/dateFilter';
 
 interface AbandonedCartItem {
   _id: string;
@@ -60,6 +67,7 @@ export const AbandonedCartsView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [storeFilter, setStoreFilter] = useState<'All' | 'puja_samagri' | 'spiritual_store' | 'mixed'>('All');
   const [statusFilter, setStatusFilter] = useState<'All' | 'abandoned' | 'active'>('All');
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [selectedCart, setSelectedCart] = useState<AbandonedCartItem | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [expandedCartIds, setExpandedCartIds] = useState<Record<string, boolean>>({});
@@ -166,8 +174,12 @@ export const AbandonedCartsView: React.FC = () => {
       (storeFilter === 'spiritual_store' && c.storeMode === 'mixed');
 
     const matchesStatus = statusFilter === 'All' || c.status === statusFilter;
+    const matchesDate = matchesDateFilter(
+      c.lastActiveAt || (c as any).updatedAt || (c as any).createdAt,
+      dateFilter
+    );
 
-    return matchesQuery && matchesStore && matchesStatus;
+    return matchesQuery && matchesStore && matchesStatus && matchesDate;
   });
 
   useEffect(() => {
@@ -179,6 +191,7 @@ export const AbandonedCartsView: React.FC = () => {
       setSearchQuery('');
       setStoreFilter('All');
       setStatusFilter('All');
+      setDateFilter(DEFAULT_DATE_FILTER);
     }
     const sig = `${focusId}:${focusTs}`;
     if (focusAppliedRef.current !== sig) {
@@ -333,7 +346,13 @@ export const AbandonedCartsView: React.FC = () => {
             <option value="mixed">Mixed Stores</option>
           </select>
 
-          {(searchQuery || storeFilter !== 'All' || statusFilter !== 'All') && (
+          <DateFilterControl
+            value={dateFilter}
+            onChange={setDateFilter}
+            ariaLabel="Filter abandoned carts by date"
+          />
+
+          {(searchQuery || storeFilter !== 'All' || statusFilter !== 'All' || isDateFilterActive(dateFilter)) && (
             <button
               className="secondary-outline-btn"
               style={{ padding: '0.45rem 0.8rem', fontSize: '0.8rem' }}
@@ -341,6 +360,7 @@ export const AbandonedCartsView: React.FC = () => {
                 setSearchQuery('');
                 setStoreFilter('All');
                 setStatusFilter('All');
+                setDateFilter(DEFAULT_DATE_FILTER);
               }}
             >
               Reset ✕

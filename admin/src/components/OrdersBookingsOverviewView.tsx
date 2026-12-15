@@ -6,6 +6,15 @@ import {
   matchesFocusId,
   useAutoScrollToFocusedElement,
 } from '../utils/searchFocus';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  formatDateFilterLabel,
+  isDateFilterActive,
+  matchesDateFilter,
+  resolveDateBounds,
+} from '../utils/dateFilter';
 
 interface OrdersBookingsOverviewProps {
   onSelectOrder?: (order: any) => void;
@@ -26,7 +35,7 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedType, setSelectedType] = useState('All');
-  const [selectedDate, setSelectedDate] = useState('All');
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [selectedPayment, setSelectedPayment] = useState('All');
   const [selectedFulfilment, setSelectedFulfilment] = useState('All');
   const [activeMetricFilter, setActiveMetricFilter] = useState<'today' | 'paid_today' | 'awaiting' | 'dispatches' | null>(null);
@@ -35,7 +44,12 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
   useEffect(() => {
     async function loadOrders() {
       try {
-        const res = await getAdminOrdersOverview();
+        const bounds = resolveDateBounds(dateFilter);
+        const res = await getAdminOrdersOverview(
+          isDateFilterActive(dateFilter)
+            ? { from: bounds.fromIso, to: bounds.toIso }
+            : undefined
+        );
         if (res?.data?.metrics) setMetrics(res.data.metrics);
         if (res?.data?.orders) setOrders(res.data.orders);
       } catch (err) {
@@ -45,7 +59,7 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
       }
     }
     loadOrders();
-  }, []);
+  }, [dateFilter]);
 
   const handleExportPDF = () => {
     const printWindow = window.open('', '_blank');
@@ -120,7 +134,7 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
         <div class="filter-bar">
           <strong>Applied Filters:</strong>
           Type: <em>${selectedType}</em> |
-          Date: <em>${selectedDate}</em> |
+          Date: <em>${formatDateFilterLabel(dateFilter)}</em> |
           Payment: <em>${selectedPayment}</em> |
           Fulfilment: <em>${selectedFulfilment}</em>
           ${searchQuery ? ` | Search: "<em>${searchQuery}</em>"` : ''}
@@ -172,6 +186,7 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
         selectedPayment === 'All' || o.payment.toLowerCase() === selectedPayment.toLowerCase();
       const matchesFulfilment =
         selectedFulfilment === 'All' || o.fulfilment.toLowerCase() === selectedFulfilment.toLowerCase();
+      const matchesDate = matchesDateFilter(o.raw?.createdAt || o.raw?.updatedAt || o.createdAt, dateFilter);
 
       // Metric Card Filter Logic
       let matchesMetric = true;
@@ -203,7 +218,7 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
           ful === 'out for delivery';
       }
 
-      return matchesQuery && matchesType && matchesPayment && matchesFulfilment && matchesMetric;
+      return matchesQuery && matchesType && matchesPayment && matchesFulfilment && matchesDate && matchesMetric;
     })
     .sort((a, b) => {
       const timeA = new Date(a.raw?.createdAt || a.raw?.updatedAt || 0).getTime();
@@ -218,7 +233,7 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
     if (existsInAll && !existsInFiltered) {
       setSearchQuery('');
       setSelectedType('All');
-      setSelectedDate('All');
+      setDateFilter(DEFAULT_DATE_FILTER);
       setSelectedPayment('All');
       setSelectedFulfilment('All');
       setActiveMetricFilter(null);
@@ -405,16 +420,11 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
             <option value="Product Order">Product Order</option>
           </select>
 
-          <select
-            className="filter-select-input"
-            value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
-          >
-            <option value="All">Date</option>
-            <option value="Today">Today</option>
-            <option value="Yesterday">Yesterday</option>
-            <option value="Last 7 Days">Last 7 Days</option>
-          </select>
+          <DateFilterControl
+            value={dateFilter}
+            onChange={setDateFilter}
+            ariaLabel="Filter orders and bookings by date"
+          />
 
           <select
             className="filter-select-input"

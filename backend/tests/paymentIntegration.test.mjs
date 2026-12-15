@@ -25,6 +25,7 @@ const {
 
 const {
   renderCashfreeCheckoutPage,
+  handlePaymentCallback,
   handleCashfreeWebhook,
   requestUserRefundOrCancel,
 } = require('../dist/controllers/payment.controller.js');
@@ -832,5 +833,68 @@ describe('Full End-to-End Business Payment Flows, Rollbacks, Refunds & Payouts',
     assert.equal(computeCustomRechargeBonus(1000), 250);
     assert.equal(computeCustomRechargeBonus(2500), 750);
     assert.equal(computeCustomRechargeBonus(5000), 2000);
+  });
+
+  test('Payment PAID callback page renders properly boxed Return to Rudhvi App link and preserves app_return_url', async () => {
+    const orderId = `CFR_CALLBACK_${Date.now()}`;
+    harness.db.paymentTransactions.push({
+      _id: new mongoose.Types.ObjectId(),
+      paymentOrderId: orderId,
+      userId: 'usr_cb_1',
+      purpose: 'wallet_recharge',
+      paymentMode: 'cashfree_gateway',
+      status: 'PAID',
+      fulfilled: true,
+      netPayableAmount: 500,
+      gatewayAmount: 500,
+      cfPaymentId: 'CFPAY_CB_1',
+      businessPayload: { rechargeAmount: 500, bonusAmount: 100 },
+    });
+
+    // Default rudhvi:// deep link
+    const defaultRes = createMockRes();
+    await handlePaymentCallback({ query: { order_id: orderId } }, defaultRes);
+    assert.equal(defaultRes.statusCode, 200);
+    assert.match(defaultRes.html, /box-sizing:\s*border-box/);
+    assert.match(defaultRes.html, /<h1>Payment PAID<\/h1>/);
+    assert.match(defaultRes.html, />Return to Rudhvi App<\/a>/);
+    assert.ok(defaultRes.html.includes(`rudhvi://payment/callback?order_id=${encodeURIComponent(orderId)}&amp;status=PAID`));
+
+    // Preserved Expo Go app_return_url stored during checkout render
+    const expoReturnBase = 'exp://192.168.1.25:8081/--/payment/callback';
+    const orderId2 = `CFR_CALLBACK_EXP_${Date.now()}`;
+    harness.db.paymentTransactions.push({
+      _id: new mongoose.Types.ObjectId(),
+      paymentOrderId: orderId2,
+      userId: 'usr_cb_1',
+      purpose: 'wallet_recharge',
+      paymentMode: 'cashfree_gateway',
+      status: 'PENDING',
+      fulfilled: false,
+      netPayableAmount: 250,
+      gatewayAmount: 250,
+      paymentSessionId: 'session_exp_test',
+      businessPayload: { rechargeAmount: 250, bonusAmount: 25 },
+    });
+
+    const checkoutRes = createMockRes();
+    await renderCashfreeCheckoutPage(
+      {
+        params: { paymentOrderId: orderId2 },
+        query: { app_return_url: expoReturnBase },
+        protocol: 'https',
+        get: (h) => (String(h).toLowerCase() === 'host' ? '43.204.219.64.sslip.io' : ''),
+      },
+      checkoutRes
+    );
+    assert.equal(checkoutRes.statusCode, 200);
+    assert.equal(harness.db.paymentTransactions[1].businessPayload.appReturnUrl, expoReturnBase);
+
+    harness.db.paymentTransactions[1].status = 'PAID';
+    harness.db.paymentTransactions[1].fulfilled = true;
+    const expoCbRes = createMockRes();
+    await handlePaymentCallback({ query: { order_id: orderId2 } }, expoCbRes);
+    assert.equal(expoCbRes.statusCode, 200);
+    assert.ok(expoCbRes.html.includes(`${expoReturnBase}?order_id=${encodeURIComponent(orderId2)}&amp;status=PAID`));
   });
 });

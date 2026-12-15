@@ -220,8 +220,21 @@ export function actionAdminAbandonedCart(id: string, action: string) {
   });
 }
 
-export function getAdminOverviewMetrics() {
-  return apiRequest<any>('/admin/overview');
+function appendDateQueryParams(
+  query: URLSearchParams,
+  params?: { from?: string; to?: string; fromYmd?: string; toYmd?: string }
+) {
+  if (params?.from) query.set('from', params.from);
+  if (params?.to) query.set('to', params.to);
+  if (params?.fromYmd) query.set('fromYmd', params.fromYmd);
+  if (params?.toYmd) query.set('toYmd', params.toYmd);
+}
+
+export function getAdminOverviewMetrics(params?: { from?: string; to?: string }) {
+  const query = new URLSearchParams();
+  appendDateQueryParams(query, params);
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return apiRequest<any>(`/admin/overview${qs}`);
 }
 
 export function getPanditDetails() {
@@ -299,8 +312,11 @@ export function getPanditsDirectory() {
   return apiRequest<any>('/admin/pandits');
 }
 
-export function getAdminOrdersOverview() {
-  return apiRequest<any>('/admin/orders');
+export function getAdminOrdersOverview(params?: { from?: string; to?: string }) {
+  const query = new URLSearchParams();
+  appendDateQueryParams(query, params);
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return apiRequest<any>(`/admin/orders${qs}`);
 }
 
 export function updateProductShippingStatus(data: { orderId?: string; status?: string; awbTracking?: string; courierPartner?: string; trackingLink?: string; isTrackingAlert?: boolean; isTrackingSave?: boolean }) {
@@ -409,6 +425,10 @@ export function getAdminDailyRashifalList(params?: {
   offset?: number | string;
   page?: number;
   limit?: number;
+  from?: string;
+  to?: string;
+  fromYmd?: string;
+  toYmd?: string;
 }) {
   const query = new URLSearchParams();
   if (params?.date) query.append('date', params.date);
@@ -416,6 +436,7 @@ export function getAdminDailyRashifalList(params?: {
   if (params?.offset !== undefined && params?.offset !== '') query.append('offset', String(params.offset));
   if (params?.page) query.append('page', String(params.page));
   if (params?.limit) query.append('limit', String(params.limit));
+  appendDateQueryParams(query, params);
   const qs = query.toString() ? `?${query.toString()}` : '';
   return apiRequest<any>(`/admin/astrology/rashifal/list${qs}`);
 }
@@ -427,11 +448,18 @@ export function triggerAdminRashifalCron() {
 }
 
 // User Personal Rashifal Requests Management
-export function getAdminUserRashifalList(params?: { search?: string; page?: number; limit?: number }) {
+export function getAdminUserRashifalList(params?: {
+  search?: string;
+  page?: number;
+  limit?: number;
+  from?: string;
+  to?: string;
+}) {
   const query = new URLSearchParams();
   if (params?.search) query.append('search', params.search);
   if (params?.page) query.append('page', String(params.page));
   if (params?.limit) query.append('limit', String(params.limit));
+  appendDateQueryParams(query, params);
   const qs = query.toString() ? `?${query.toString()}` : '';
   return apiRequest<any>(`/admin/astrology/rashifal/users${qs}`);
 }
@@ -443,9 +471,10 @@ export function deleteAdminUserRashifal(id: string) {
 }
 
 // User Kundli Match (Ashtakoot Milan) Management
-export function getAdminKundliMatchList(params?: { search?: string }) {
+export function getAdminKundliMatchList(params?: { search?: string; from?: string; to?: string }) {
   const query = new URLSearchParams();
   if (params?.search) query.append('search', params.search);
+  appendDateQueryParams(query, params);
   const qs = query.toString() ? `?${query.toString()}` : '';
   return apiRequest<any>(`/admin/astrology/kundli-matches${qs}`);
 }
@@ -461,11 +490,14 @@ export function getAdminAiChatsList(params?: {
   search?: string;
   status?: 'all' | 'unlocked' | 'trial';
   astrologer?: string;
+  from?: string;
+  to?: string;
 }) {
   const query = new URLSearchParams();
   if (params?.search) query.append('search', params.search);
   if (params?.status && params.status !== 'all') query.append('status', params.status);
   if (params?.astrologer && params.astrologer !== 'all') query.append('astrologer', params.astrologer);
+  appendDateQueryParams(query, params);
   const qs = query.toString() ? `?${query.toString()}` : '';
   return apiRequest<any>(`/admin/astrology/ai-chats${qs}`);
 }
@@ -484,10 +516,13 @@ export function deleteAdminAiChat(id: string) {
 export function getAdminPalmReadingsList(params?: {
   search?: string;
   handSide?: 'all' | 'left' | 'right';
+  from?: string;
+  to?: string;
 }) {
   const query = new URLSearchParams();
   if (params?.search) query.append('search', params.search);
   if (params?.handSide && params.handSide !== 'all') query.append('handSide', params.handSide);
+  appendDateQueryParams(query, params);
   const qs = query.toString() ? `?${query.toString()}` : '';
   return apiRequest<any>(`/admin/astrology/palm-readings${qs}`);
 }
@@ -503,11 +538,18 @@ export function deleteAdminPalmReading(id: string) {
 }
 
 // User Kundli Management
-export function getAdminKundliList(params?: { search?: string; page?: number; limit?: number }) {
+export function getAdminKundliList(params?: {
+  search?: string;
+  page?: number;
+  limit?: number;
+  from?: string;
+  to?: string;
+}) {
   const query = new URLSearchParams();
   if (params?.search) query.append('search', params.search);
   if (params?.page) query.append('page', String(params.page));
   if (params?.limit) query.append('limit', String(params.limit));
+  appendDateQueryParams(query, params);
   const qs = query.toString() ? `?${query.toString()}` : '';
   return apiRequest<any>(`/admin/astrology/kundli/list${qs}`);
 }
@@ -528,12 +570,15 @@ export function getAdminConsultations(params?: {
   status?: string;
   search?: string;
   astrologerName?: string;
+  from?: string;
+  to?: string;
 }) {
   const query = new URLSearchParams();
   if (params?.channel) query.append('channel', params.channel);
   if (params?.status) query.append('status', params.status);
   if (params?.search) query.append('search', params.search);
   if (params?.astrologerName) query.append('astrologerName', params.astrologerName);
+  appendDateQueryParams(query, params);
   const qs = query.toString() ? `?${query.toString()}` : '';
   return apiRequest<any>(`/consultations/admin/all${qs}`);
 }
@@ -566,6 +611,8 @@ export function getAdminFeedbacks(params?: {
   category?: string;
   role?: string;
   search?: string;
+  from?: string;
+  to?: string;
 }) {
   const query = new URLSearchParams();
   if (params?.type && params.type !== 'All') query.append('type', params.type);
@@ -573,6 +620,7 @@ export function getAdminFeedbacks(params?: {
   if (params?.category && params.category !== 'All') query.append('category', params.category);
   if (params?.role && params.role !== 'All') query.append('role', params.role);
   if (params?.search) query.append('search', params.search);
+  appendDateQueryParams(query, params);
   const qs = query.toString() ? `?${query.toString()}` : '';
   return apiRequest<any>(`/feedback/admin${qs}`);
 }
@@ -1021,6 +1069,8 @@ export async function getAdminPayments(params?: {
   search?: string;
   page?: number;
   limit?: number;
+  from?: string;
+  to?: string;
 }) {
   const qs = new URLSearchParams();
   if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
@@ -1028,6 +1078,7 @@ export async function getAdminPayments(params?: {
   if (params?.search) qs.set('search', params.search);
   if (params?.page) qs.set('page', String(params.page));
   if (params?.limit) qs.set('limit', String(params.limit));
+  appendDateQueryParams(qs, params);
   const query = qs.toString();
   return apiRequest<any>(`/admin/payments${query ? `?${query}` : ''}`);
 }
@@ -1100,9 +1151,17 @@ export async function deleteAdminWalletPlan(planId: string) {
   });
 }
 
-export async function getAdminAstrologerPayouts(status?: string) {
-  const qs = status && status !== 'ALL' ? `?status=${encodeURIComponent(status)}` : '';
-  return apiRequest<any>(`/admin/payouts${qs}`);
+export async function getAdminAstrologerPayouts(
+  statusOrParams?: string | { status?: string; from?: string; to?: string }
+) {
+  const qs = new URLSearchParams();
+  const status = typeof statusOrParams === 'string' ? statusOrParams : statusOrParams?.status;
+  if (status && status !== 'ALL') qs.set('status', status);
+  if (typeof statusOrParams === 'object' && statusOrParams) {
+    appendDateQueryParams(qs, statusOrParams);
+  }
+  const query = qs.toString();
+  return apiRequest<any>(`/admin/payouts${query ? `?${query}` : ''}`);
 }
 
 export async function processAdminAstrologerPayout(

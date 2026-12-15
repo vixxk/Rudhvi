@@ -12,6 +12,13 @@ import {
   matchesFocusId,
   useAutoScrollToFocusedElement,
 } from '../utils/searchFocus';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  isDateFilterActive,
+  resolveDateBounds,
+} from '../utils/dateFilter';
 
 export interface KundliItem {
   _id: string;
@@ -112,6 +119,7 @@ export const AdminKundliView: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [manglikFilter, setManglikFilter] = useState<'all' | 'manglik' | 'non_manglik'>('all');
   const [selectedRashi, setSelectedRashi] = useState('all');
+  const [kundliDateFilter, setKundliDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [selectedKundli, setSelectedKundli] = useState<KundliItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [modalLoading, setModalLoading] = useState(false);
@@ -121,6 +129,7 @@ export const AdminKundliView: React.FC = () => {
   const [matches, setMatches] = useState<KundliMatchItem[]>([]);
   const [matchesLoading, setMatchesLoading] = useState(false);
   const [matchSearch, setMatchSearch] = useState('');
+  const [matchDateFilter, setMatchDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [selectedMatch, setSelectedMatch] = useState<KundliMatchItem | null>(null);
   const [deleteMatchTarget, setDeleteMatchTarget] = useState<KundliMatchItem | null>(null);
   const { focusId, focusSubType, focusTs } = useSearchFocusTarget();
@@ -129,9 +138,13 @@ export const AdminKundliView: React.FC = () => {
   const fetchKundlis = async () => {
     try {
       setLoading(true);
+      const bounds = resolveDateBounds(kundliDateFilter);
       const res = await getAdminKundliList({
         search: searchTerm.trim() || undefined,
         limit: 100,
+        ...(isDateFilterActive(kundliDateFilter)
+          ? { from: bounds.fromIso, to: bounds.toIso }
+          : {}),
       });
       const rawList: KundliItem[] = Array.isArray(res?.data?.kundlis)
         ? res.data.kundlis
@@ -153,8 +166,12 @@ export const AdminKundliView: React.FC = () => {
   const fetchMatches = async () => {
     try {
       setMatchesLoading(true);
+      const bounds = resolveDateBounds(matchDateFilter);
       const res = await getAdminKundliMatchList({
         search: matchSearch.trim() || undefined,
+        ...(isDateFilterActive(matchDateFilter)
+          ? { from: bounds.fromIso, to: bounds.toIso }
+          : {}),
       });
       const list = Array.isArray(res?.data?.matches) ? res.data.matches : [];
       setMatches(list);
@@ -170,7 +187,7 @@ export const AdminKundliView: React.FC = () => {
       fetchKundlis();
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchTerm]);
+  }, [searchTerm, kundliDateFilter]);
 
   useEffect(() => {
     if (activeTab === 'matches') {
@@ -179,7 +196,7 @@ export const AdminKundliView: React.FC = () => {
       }, 250);
       return () => clearTimeout(timer);
     }
-  }, [activeTab, matchSearch]);
+  }, [activeTab, matchSearch, matchDateFilter]);
 
   useEffect(() => {
     if (!focusId) return;
@@ -196,7 +213,10 @@ export const AdminKundliView: React.FC = () => {
       if (matchesLoading) return;
       const mMatch = matches.find((m) => matchesFocusId(focusId, m._id, m.userId));
       if (!mMatch) {
-        if (matchSearch) setMatchSearch('');
+        if (matchSearch || isDateFilterActive(matchDateFilter)) {
+          setMatchSearch('');
+          setMatchDateFilter(DEFAULT_DATE_FILTER);
+        }
         return;
       }
       const sig = `match:${focusId}:${focusTs}`;
@@ -208,10 +228,11 @@ export const AdminKundliView: React.FC = () => {
     }
     const kMatch = kundlis.find((k) => matchesFocusId(focusId, k._id, k.userId));
     if (!kMatch) {
-      if (searchTerm || manglikFilter !== 'all' || selectedRashi !== 'all') {
+      if (searchTerm || manglikFilter !== 'all' || selectedRashi !== 'all' || isDateFilterActive(kundliDateFilter)) {
         setSearchTerm('');
         setManglikFilter('all');
         setSelectedRashi('all');
+        setKundliDateFilter(DEFAULT_DATE_FILTER);
       }
       return;
     }
@@ -596,6 +617,12 @@ export const AdminKundliView: React.FC = () => {
               <option value="Pisces">Meena (Pisces)</option>
             </select>
           </div>
+
+          <DateFilterControl
+            value={kundliDateFilter}
+            onChange={setKundliDateFilter}
+            ariaLabel="Filter user kundlis by date"
+          />
         </div>
       </div>
 
@@ -817,6 +844,11 @@ export const AdminKundliView: React.FC = () => {
                 fontSize: '13px',
                 outline: 'none',
               }}
+            />
+            <DateFilterControl
+              value={matchDateFilter}
+              onChange={setMatchDateFilter}
+              ariaLabel="Filter kundli matches by date"
             />
             <div style={{ fontSize: '13px', color: '#7E6B65' }}>
               Showing <strong>{matches.length}</strong> Ashtakoot Milan compatibility reports

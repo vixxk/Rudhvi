@@ -18,6 +18,12 @@ import {
   matchesFocusId,
   useAutoScrollToFocusedElement,
 } from '../utils/searchFocus';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  matchesDateFilter,
+} from '../utils/dateFilter';
 
 const DISCOUNT_TYPE_LABELS: Record<CouponDiscountType, string> = {
   percentage: 'Percentage (%)',
@@ -83,6 +89,7 @@ export const CouponsView: React.FC = () => {
   const [userEligibility, setUserEligibility] = useState<CouponUserEligibility>('all');
   const [eligibleUsersText, setEligibleUsersText] = useState('');
   const [active, setActive] = useState(true);
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [resetSeq, setResetSeq] = useState(0);
   const { focusId, focusTs } = useSearchFocusTarget();
   const focusAppliedRef = React.useRef<string>('');
@@ -656,17 +663,27 @@ export const CouponsView: React.FC = () => {
         {/* Right: Coupons List */}
         <div className="grid-column">
           <div className="dashboard-card">
-            <div className="card-top-header">
-              <h2 className="card-heading">All Coupons ({coupons.length})</h2>
+            <div className="card-top-header" style={{ flexWrap: 'wrap', gap: '0.6rem' }}>
+              <h2 className="card-heading">
+                All Coupons ({coupons.filter((c: any) => matchesDateFilter(c.createdAt || c.validFrom || c.validTo || c.updatedAt, dateFilter)).length})
+              </h2>
+              <DateFilterControl
+                value={dateFilter}
+                onChange={setDateFilter}
+                compact
+                ariaLabel="Filter coupons by date"
+              />
             </div>
 
-            {coupons.length === 0 ? (
+            {coupons.filter((c: any) => matchesDateFilter(c.createdAt || c.validFrom || c.validTo || c.updatedAt, dateFilter)).length === 0 ? (
               <p className="text-muted" style={{ padding: '1rem 0' }}>
-                No coupons configured yet.
+                {coupons.length === 0 ? 'No coupons configured yet.' : 'No coupons match the selected date filter.'}
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem', marginTop: '0.75rem' }}>
-                {coupons.map((c) => {
+                {coupons
+                  .filter((c: any) => matchesDateFilter(c.createdAt || c.validFrom || c.validTo || c.updatedAt, dateFilter))
+                  .map((c) => {
                   const isFocused = matchesFocusId(focusId, c._id, c.code);
                   return (
                   <div

@@ -10,6 +10,13 @@ import {
   matchesFocusId,
   useAutoScrollToFocusedElement,
 } from '../utils/searchFocus';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  isDateFilterActive,
+  resolveDateBounds,
+} from '../utils/dateFilter';
 
 export const AdminFeedbackView: React.FC = () => {
   const [loading, setLoading] = useState(true);
@@ -27,6 +34,7 @@ export const AdminFeedbackView: React.FC = () => {
   const [typeFilter, setTypeFilter] = useState<'All' | 'suggestion' | 'feedback'>('All');
   const [statusFilter, setStatusFilter] = useState<'All' | 'New' | 'Reviewed' | 'Resolved'>('All');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
 
   // Modal / action state
   const [selectedItemForNote, setSelectedItemForNote] = useState<AdminFeedbackItem | null>(null);
@@ -44,12 +52,16 @@ export const AdminFeedbackView: React.FC = () => {
   const fetchFeedbacks = async () => {
     try {
       setLoading(true);
+      const bounds = resolveDateBounds(dateFilter);
       const res = await getAdminFeedbacks({
         role: roleFilter !== 'All' ? roleFilter : undefined,
         type: typeFilter !== 'All' ? typeFilter : undefined,
         status: statusFilter !== 'All' ? statusFilter : undefined,
         category: categoryFilter !== 'All' ? categoryFilter : undefined,
         search: searchQuery.trim() || undefined,
+        ...(isDateFilterActive(dateFilter)
+          ? { from: bounds.fromIso, to: bounds.toIso }
+          : {}),
       });
 
       const data = res?.data || res;
@@ -85,17 +97,18 @@ export const AdminFeedbackView: React.FC = () => {
 
   useEffect(() => {
     fetchFeedbacks();
-  }, [roleFilter, typeFilter, statusFilter, categoryFilter]);
+  }, [roleFilter, typeFilter, statusFilter, categoryFilter, dateFilter]);
 
   useEffect(() => {
     if (loading || !focusId) return;
     const match = feedbacks.some((f) => matchesFocusId(focusId, f.id, (f as any)._id));
-    if (!match && (roleFilter !== 'All' || typeFilter !== 'All' || statusFilter !== 'All' || categoryFilter !== 'All' || searchQuery)) {
+    if (!match && (roleFilter !== 'All' || typeFilter !== 'All' || statusFilter !== 'All' || categoryFilter !== 'All' || searchQuery || isDateFilterActive(dateFilter))) {
       setRoleFilter('All');
       setTypeFilter('All');
       setStatusFilter('All');
       setCategoryFilter('All');
       setSearchQuery('');
+      setDateFilter(DEFAULT_DATE_FILTER);
     }
   }, [loading, focusId, focusTs, feedbacks]);
 
@@ -569,6 +582,12 @@ export const AdminFeedbackView: React.FC = () => {
               ))}
             </select>
           </div>
+
+          <DateFilterControl
+            value={dateFilter}
+            onChange={setDateFilter}
+            ariaLabel="Filter feedback submissions by date"
+          />
         </div>
       </div>
 

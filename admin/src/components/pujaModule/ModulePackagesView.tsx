@@ -17,6 +17,12 @@ import {
   matchesFocusId,
   useAutoScrollToFocusedElement,
 } from '../../utils/searchFocus';
+import DateFilterControl from '../common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  matchesDateFilter,
+} from '../../utils/dateFilter';
 
 interface ModulePackagesViewProps {
   moduleType: PujaModuleType;
@@ -33,6 +39,7 @@ export const ModulePackagesView: React.FC<ModulePackagesViewProps> = ({ moduleTy
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
 
   // Spec 1.4 + 2.2 fields
   const [packageName, setPackageName] = useState('');
@@ -475,17 +482,29 @@ export const ModulePackagesView: React.FC<ModulePackagesViewProps> = ({ moduleTy
 
         <div className="grid-column">
           <div className="dashboard-card">
-            <div className="card-top-header">
-              <h2 className="card-heading">Reusable Packages ({packages.length})</h2>
+            <div className="card-top-header" style={{ flexWrap: 'wrap', gap: '0.6rem' }}>
+              <h2 className="card-heading">
+                Reusable Packages ({packages.filter((pkg: any) => matchesDateFilter(pkg.createdAt || pkg.updatedAt, dateFilter)).length})
+              </h2>
+              <DateFilterControl
+                value={dateFilter}
+                onChange={setDateFilter}
+                compact
+                ariaLabel={`Filter ${label.toLowerCase()} packages by date`}
+              />
             </div>
 
-            {packages.length === 0 ? (
+            {packages.filter((pkg: any) => matchesDateFilter(pkg.createdAt || pkg.updatedAt, dateFilter)).length === 0 ? (
               <p className="text-muted" style={{ padding: '1rem 0' }}>
-                No reusable packages created yet.
+                {packages.length === 0
+                  ? 'No reusable packages created yet.'
+                  : 'No packages match the selected date filter.'}
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.75rem' }}>
-                {packages.map((pkg) => {
+                {packages
+                  .filter((pkg: any) => matchesDateFilter(pkg.createdAt || pkg.updatedAt, dateFilter))
+                  .map((pkg) => {
                   const isFocused = matchesFocusId(focusId, pkg._id, pkg.packageName);
                   return (
                   <div

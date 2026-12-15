@@ -7,6 +7,12 @@ import {
   matchesFocusId,
   useAutoScrollToFocusedElement,
 } from '../utils/searchFocus';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  matchesDateFilter,
+} from '../utils/dateFilter';
 
 interface ProductInventoryProps {
   storeType?: 'puja_samagri' | 'spiritual_store' | 'all';
@@ -39,6 +45,7 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
   const [selectedStockLevel, setSelectedStockLevel] = useState('All');
   const [selectedListingStatus, setSelectedListingStatus] = useState('All');
   const [selectedDiscounts, setSelectedDiscounts] = useState('All');
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [storeCategories, setStoreCategories] = useState<IStoreCategoryRecord[]>([]);
   const { focusId, focusTs } = useSearchFocusTarget();
 
@@ -166,7 +173,8 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
     const matchesDiscount =
       selectedDiscounts === 'All' ||
       (selectedDiscounts === 'Discounted Only' && item.discount !== '0%');
-    return matchesSearch && matchesCat && matchesStock && matchesListing && matchesDiscount;
+    const matchesDate = matchesDateFilter(item.createdAt || item.updatedAt, dateFilter);
+    return matchesSearch && matchesCat && matchesStock && matchesListing && matchesDiscount && matchesDate;
   }).sort((a: any, b: any) => {
     const timeA = new Date(a.createdAt || 0).getTime();
     const timeB = new Date(b.createdAt || 0).getTime();
@@ -187,6 +195,7 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
       setSelectedStockLevel('All');
       setSelectedListingStatus('All');
       setSelectedDiscounts('All');
+      setDateFilter(DEFAULT_DATE_FILTER);
     }
   }, [focusId, focusTs, isLoading, data.items]);
 
@@ -332,6 +341,12 @@ export const ProductInventoryView: React.FC<ProductInventoryProps> = ({
             <option value="All">Discounts</option>
             <option value="Discounted Only">Discounted Only</option>
           </select>
+
+          <DateFilterControl
+            value={dateFilter}
+            onChange={setDateFilter}
+            ariaLabel="Filter products by creation date"
+          />
         </div>
 
         {/* Products Table */}

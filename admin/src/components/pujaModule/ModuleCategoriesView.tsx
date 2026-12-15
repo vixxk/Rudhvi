@@ -14,6 +14,12 @@ import {
   matchesFocusId,
   useAutoScrollToFocusedElement,
 } from '../../utils/searchFocus';
+import DateFilterControl from '../common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  matchesDateFilter,
+} from '../../utils/dateFilter';
 
 interface ModuleCategoriesViewProps {
   moduleType: PujaModuleType;
@@ -28,6 +34,7 @@ export const ModuleCategoriesView: React.FC<ModuleCategoriesViewProps> = ({ modu
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [resetSeq, setResetSeq] = useState(0);
   const { focusId, focusTs } = useSearchFocusTarget();
   const focusAppliedRef = React.useRef<string>('');
@@ -216,13 +223,23 @@ export const ModuleCategoriesView: React.FC<ModuleCategoriesViewProps> = ({ modu
 
         <div className="grid-column">
           <div className="dashboard-card">
-            <div className="card-top-header">
-              <h2 className="card-heading">Existing Categories ({categories.length})</h2>
+            <div className="card-top-header" style={{ flexWrap: 'wrap', gap: '0.6rem' }}>
+              <h2 className="card-heading">
+                Existing Categories ({categories.filter((cat: any) => matchesDateFilter(cat.createdAt || cat.updatedAt, dateFilter)).length})
+              </h2>
+              <DateFilterControl
+                value={dateFilter}
+                onChange={setDateFilter}
+                compact
+                ariaLabel={`Filter ${label.toLowerCase()} categories by date`}
+              />
             </div>
 
-            {categories.length === 0 ? (
+            {categories.filter((cat: any) => matchesDateFilter(cat.createdAt || cat.updatedAt, dateFilter)).length === 0 ? (
               <p className="text-muted" style={{ padding: '1rem 0' }}>
-                No categories created yet. Add one using the form.
+                {categories.length === 0
+                  ? 'No categories created yet. Add one using the form.'
+                  : 'No categories match the selected date filter.'}
               </p>
             ) : (
               <div style={{ overflowX: 'auto', marginTop: '0.5rem' }}>
@@ -236,7 +253,9 @@ export const ModuleCategoriesView: React.FC<ModuleCategoriesViewProps> = ({ modu
                     </tr>
                   </thead>
                   <tbody>
-                    {categories.map((cat) => {
+                    {categories
+                      .filter((cat: any) => matchesDateFilter(cat.createdAt || cat.updatedAt, dateFilter))
+                      .map((cat) => {
                       const isFocused = matchesFocusId(focusId, cat._id, cat.slug, cat.name);
                       return (
                       <tr

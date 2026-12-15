@@ -23,6 +23,7 @@ import Notification from '../models/notification.model';
 import { HomepageSection, Coupon } from '../models/campaign.model';
 import sseService from '../services/sseService';
 import PushService from '../services/pushService';
+import { buildDateFieldFilter, parseDateRangeQuery, toLocalYmd } from '../utils/dateQuery';
 import mongoose from 'mongoose';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 
@@ -1145,9 +1146,13 @@ export async function getAdminOrdersOverview(req: Request, res: Response): Promi
       return;
     }
 
+    const dateRange = parseDateRangeQuery(req.query);
+    const createdAtFilter = buildDateFieldFilter(dateRange);
+    const baseQuery = createdAtFilter ? { createdAt: createdAtFilter } : {};
+
     const [pujaBookings, productOrders] = await Promise.all([
-      PujaBooking.find().sort({ createdAt: -1 }).limit(100).lean(),
-      Order.find().sort({ createdAt: -1 }).limit(100).lean(),
+      PujaBooking.find(baseQuery).sort({ createdAt: -1 }).limit(100).lean(),
+      Order.find(baseQuery).sort({ createdAt: -1 }).limit(100).lean(),
     ]);
 
     const todayDate = new Date().toDateString();
@@ -2081,6 +2086,10 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const last24hDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
     const dayNames = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+    const dateRange = parseDateRangeQuery(req.query);
+    const createdAtFilter = buildDateFieldFilter(dateRange);
+    const txDateQuery = createdAtFilter ? { createdAt: createdAtFilter } : {};
+    const cartDateQuery = createdAtFilter ? { lastActiveAt: createdAtFilter } : {};
 
     const [
       pujaBookings,
@@ -2104,26 +2113,29 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
       gatewayTxns,
       pendingPayoutsCount,
     ] = await Promise.all([
-      PujaBooking.find({}, 'totalAmount status paymentStatus refundedAmount createdAt').lean(),
-      Order.find({}, 'totalAmount fulfilmentStatus paymentStatus refundedAmount createdAt').lean(),
-      ConsultationSession.find({}, 'totalBilled status channel createdAt').lean(),
+      PujaBooking.find(txDateQuery, 'totalAmount status paymentStatus refundedAmount createdAt').lean(),
+      Order.find(txDateQuery, 'totalAmount fulfilmentStatus paymentStatus refundedAmount createdAt').lean(),
+      ConsultationSession.find(txDateQuery, 'totalBilled status channel createdAt').lean(),
       AstrologerAccount.countDocuments({ status: { $in: ['approved', 'active'] } }),
       AstrologerAccount.countDocuments({ status: { $in: ['submitted', 'pending', 'pending_verification'] } }),
       Pandit.countDocuments({ allowedToReceiveBooking: false }),
       Product.countDocuments(),
       Product.countDocuments({ stockCount: { $lte: 10 } }),
-      UserProfile.countDocuments(),
-      Cart.countDocuments({ convertedToOrder: false, itemCount: { $gt: 0 } }),
+      UserProfile.countDocuments(txDateQuery),
+      Cart.countDocuments({ convertedToOrder: false, itemCount: { $gt: 0 }, ...cartDateQuery }),
       Cart.countDocuments({ convertedToOrder: false, itemCount: { $gt: 0 }, lastActiveAt: { $gte: last24hDate } }),
       Coupon.countDocuments({ campaignActive: true }),
       PujaConfig.find({}, 'slots').lean(),
-      AiChatSession.countDocuments({ isUnlocked: true }),
-      AiChatSession.countDocuments(),
-      PalmReading.countDocuments(),
-      Kundli.countDocuments(),
-      Rashifal.countDocuments(),
-      PaymentTransaction.find({}, 'status netPayableAmount refundedAmount gatewayAmount walletUsedAmount').lean(),
-      AstrologerPayout.countDocuments({ status: { $in: ['REQUESTED', 'PROCESSING'] } }),
+      AiChatSession.countDocuments({ isUnlocked: true, ...txDateQuery }),
+      AiChatSession.countDocuments(txDateQuery),
+      PalmReading.countDocuments(txDateQuery),
+      Kundli.countDocuments(txDateQuery),
+      Rashifal.countDocuments(txDateQuery),
+      PaymentTransaction.find(
+        txDateQuery,
+        'status netPayableAmount refundedAmount gatewayAmount walletUsedAmount createdAt'
+      ).lean(),
+      AstrologerPayout.countDocuments({ status: { $in: ['REQUESTED', 'PROCESSING'] }, ...txDateQuery }),
     ]);
 
     const bookingsCount = pujaBookings.length;
@@ -2155,13 +2167,32 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
     );
     const cashfreeSummary = CashfreeService.getConfigSummary();
 
-    // 7-day trend aggregation (real DB data)
+    // Daily trend aggregation (default 7d, or spanning the active custom date/range up to 14 bars)
     const dayBuckets: Array<{ dateKey: string; day: string; count: number; amount: number }> = [];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(startOfToday);
-      d.setDate(startOfToday.getDate() - i);
-      const dateKey = d.toISOString().slice(0, 10);
-      dayBuckets.push({ dateKey, day: dayNames[d.getDay()], count: 0, amount: 0 });
+    const endCal = dateRange.to
+      ? new Date(dateRange.to.getFullYear(), dateRange.to.getMonth(), dateRange.to.getDate())
+      : new Date(startOfToday);
+    const defaultStartCal = new Date(endCal);
+    defaultStartCal.setDate(endCal.getDate() - 6);
+    const rawStartCal = dateRange.from
+      ? new Date(dateRange.from.getFullYear(), dateRange.from.getMonth(), dateRange.from.getDate())
+      : defaultStartCal;
+    const totalDaySpan = Math.max(1, Math.round((endCal.getTime() - rawStartCal.getTime()) / 86400000) + 1);
+    const clampedSpan = Math.min(14, totalDaySpan);
+    const loopStartCal = new Date(endCal);
+    loopStartCal.setDate(endCal.getDate() - (clampedSpan - 1));
+
+    for (let i = 0; i < clampedSpan; i++) {
+      const d = new Date(loopStartCal);
+      d.setDate(loopStartCal.getDate() + i);
+      const dateKey = toLocalYmd(d);
+      const label =
+        clampedSpan > 7
+          ? `${d.getDate()}/${d.getMonth() + 1}`
+          : clampedSpan === 1
+          ? `${d.getDate()} ${d.toLocaleDateString('en-IN', { month: 'short' })}`
+          : dayNames[d.getDay()];
+      dayBuckets.push({ dateKey, day: label, count: 0, amount: 0 });
     }
     const bucketMap = new Map(dayBuckets.map((b) => [b.dateKey, b]));
 
@@ -2169,7 +2200,7 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
       if (!createdAt) return;
       const d = new Date(createdAt);
       if (isNaN(d.getTime())) return;
-      const key = new Date(d.getFullYear(), d.getMonth(), d.getDate()).toISOString().slice(0, 10);
+      const key = toLocalYmd(d);
       const bucket = bucketMap.get(key);
       if (bucket) {
         bucket.count += 1;
@@ -2189,7 +2220,9 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
 
     const maxBucketCount = Math.max(1, ...dayBuckets.map((b) => b.count));
     const maxBucketAmount = Math.max(1, ...dayBuckets.map((b) => b.amount));
-    const weeklyRevenueTotal = dayBuckets.reduce((acc, b) => acc + b.amount, 0);
+    const weeklyRevenueTotal = dateRange.hasFilter
+      ? totalRevenue
+      : dayBuckets.reduce((acc, b) => acc + b.amount, 0);
     const todayRevenueTotal = dayBuckets[dayBuckets.length - 1]?.amount || 0;
 
     const dailyTrendBars = dayBuckets.map((b) => ({
@@ -2286,7 +2319,9 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
       dailyTransactions,
       totalRevenue,
       grossPaymentsToday: formatCompactRupees(totalRevenue),
-      grossPaymentsDelta: `${formatCompactRupees(todayRevenueTotal)} recorded today`,
+      grossPaymentsDelta: dateRange.hasFilter
+        ? `${dailyTransactions} transactions in selected period`
+        : `${formatCompactRupees(todayRevenueTotal)} recorded today`,
       paidOrdersBookings: dailyTransactions,
       ordersBreakdown: `${ordersCount} orders • ${bookingsCount} pujas • ${consultationsCount} consultations`,
       kycReviewsAwaiting: pendingAstrologersCount + pendingPanditsCount,
@@ -2294,7 +2329,9 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
       activeShipments: String(shippedCount + unshippedOrders),
       activeShipmentsBreakdown: `${shippedCount} shipped • ${unshippedOrders} open orders`,
       weeklyRevenue: formatCompactRupees(weeklyRevenueTotal),
-      weeklyGrowth: `${dayBuckets.reduce((s, b) => s + b.count, 0)} sessions/orders (7d)`,
+      weeklyGrowth: dateRange.hasFilter
+        ? `${dayBuckets.reduce((s, b) => s + b.count, 0)} sessions/orders (${clampedSpan}d view)`
+        : `${dayBuckets.reduce((s, b) => s + b.count, 0)} sessions/orders (7d)`,
       consultationsCount,
       abandonedCartsCount,
       abandonedCartsLast24h,

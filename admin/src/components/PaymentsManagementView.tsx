@@ -15,6 +15,13 @@ import {
   getAdminAstrologerPayouts,
   processAdminAstrologerPayout,
 } from '../api/client';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  isDateFilterActive,
+  resolveDateBounds,
+} from '../utils/dateFilter';
 
 type SubTab = 'transactions' | 'payouts' | 'plans' | 'settings';
 
@@ -38,11 +45,11 @@ export const PaymentsManagementView: React.FC = () => {
   // Gateway Transactions state
   const [payments, setPayments] = useState<any[]>([]);
   const [summary, setSummary] = useState<any>({});
-  const [gatewayConfig, setGatewayConfig] = useState<any>({});
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [purposeFilter, setPurposeFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [gatewayPingResult, setGatewayPingResult] = useState<any>(null);
+  const [ledgerDateFilter, setLedgerDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
+  const [payoutDateFilter, setPayoutDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [testingGateway, setTestingGateway] = useState(false);
 
   // Detail & Refund Modals
@@ -106,31 +113,40 @@ export const PaymentsManagementView: React.FC = () => {
   const loadPaymentsData = useCallback(async () => {
     setLoading(true);
     try {
+      const bounds = resolveDateBounds(ledgerDateFilter);
       const res = await getAdminPayments({
         status: statusFilter,
         purpose: purposeFilter,
         search: searchQuery.trim() || undefined,
+        ...(isDateFilterActive(ledgerDateFilter)
+          ? { from: bounds.fromIso, to: bounds.toIso }
+          : {}),
       });
       if (res?.success && res?.data) {
         setPayments(Array.isArray(res.data.payments) ? res.data.payments : []);
         setSummary(res.data.summary || {});
-        setGatewayConfig(res.data.gatewayConfig || {});
       }
     } catch (err: any) {
       showToast('error', err?.message || 'Failed to load payments ledger');
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, purposeFilter, searchQuery]);
+  }, [statusFilter, purposeFilter, searchQuery, ledgerDateFilter]);
 
   const loadPayouts = useCallback(async () => {
     try {
-      const res = await getAdminAstrologerPayouts(payoutStatusFilter);
+      const bounds = resolveDateBounds(payoutDateFilter);
+      const res = await getAdminAstrologerPayouts({
+        status: payoutStatusFilter,
+        ...(isDateFilterActive(payoutDateFilter)
+          ? { from: bounds.fromIso, to: bounds.toIso }
+          : {}),
+      });
       if (res?.success && Array.isArray(res.data)) {
         setPayouts(res.data);
       }
     } catch {}
-  }, [payoutStatusFilter]);
+  }, [payoutStatusFilter, payoutDateFilter]);
 
   const loadPlans = useCallback(async () => {
     try {
@@ -146,7 +162,6 @@ export const PaymentsManagementView: React.FC = () => {
       const res = await getAdminPaymentSettings();
       if (res?.success && res?.data?.settings) {
         setSettingsForm((prev: any) => ({ ...prev, ...res.data.settings }));
-        if (res.data.gateway) setGatewayConfig(res.data.gateway);
       }
     } catch {}
   }, []);
@@ -165,7 +180,6 @@ export const PaymentsManagementView: React.FC = () => {
     setTestingGateway(true);
     try {
       const res = await testCashfreeGatewayConnection();
-      setGatewayPingResult(res?.data || null);
       if (res?.success) {
         showToast(
           'success',
@@ -365,15 +379,24 @@ export const PaymentsManagementView: React.FC = () => {
           </p>
         </div>
 
-        <div className="title-actions" style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+        <div className="title-actions">
           <button
+            type="button"
             className="secondary-outline-btn"
             onClick={handleTestGateway}
             disabled={testingGateway}
           >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+            </svg>
             {testingGateway ? 'Pinging Cashfree...' : 'Test Cashfree Connection'}
           </button>
-          <button className="primary-btn" onClick={loadPaymentsData}>
+          <button type="button" className="primary-publish-btn" onClick={loadPaymentsData}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="23 4 23 10 17 10" />
+              <polyline points="1 20 1 14 7 14" />
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+            </svg>
             Refresh Ledger
           </button>
         </div>
@@ -395,58 +418,38 @@ export const PaymentsManagementView: React.FC = () => {
         </div>
       )}
 
-      {/* Gateway Status Strip */}
-      <div
-        className="dashboard-card"
-        style={{
-          marginBottom: '1.25rem',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '0.75rem',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <span className={`status-pill ${gatewayConfig.configured ? 'status-ready' : 'status-review'}`}>
-            {gatewayConfig.configured ? 'Cashfree PG Configured' : 'Credentials Missing'}
-          </span>
-          <span
-            className="status-pill"
-            style={{
-              backgroundColor: gatewayConfig.environment === 'sandbox' ? '#FEF3C7' : '#DCFCE7',
-              color: gatewayConfig.environment === 'sandbox' ? '#92400E' : '#166534',
-              fontWeight: 700,
-            }}
-          >
-            {String(gatewayConfig.environment || 'sandbox').toUpperCase()} MODE
-          </span>
-          <span className="text-muted" style={{ fontSize: '0.82rem' }}>
-            App ID: <code>{gatewayConfig.clientIdMasked || 'Not set'}</code> • API v{gatewayConfig.apiVersion || '2025-01-01'}
-          </span>
-        </div>
-        {gatewayPingResult && (
-          <span style={{ fontSize: '0.82rem', color: '#15803D', fontWeight: 600 }}>
-            Live Health: {gatewayPingResult.status || 'HEALTHY'} ({gatewayPingResult.latencyMs}ms)
-          </span>
-        )}
-      </div>
-
       {/* Sub-Tabs */}
-      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
+      <div className="admin-tabs-bar" role="tablist" aria-label="Payment and gateway categories">
         {[
-          { id: 'transactions', label: `Gateway Ledger (${summary.totalTransactions || payments.length})` },
-          { id: 'payouts', label: `Astrologer Payouts (${summary.pendingPayoutsCount || 0} Pending)` },
-          { id: 'plans', label: 'Wallet Recharge Plans' },
-          { id: 'settings', label: 'Gateway & Fee Settings' },
+          {
+            id: 'transactions',
+            label: 'Gateway Ledger',
+            count: `${summary.totalTransactions || payments.length}`,
+          },
+          {
+            id: 'payouts',
+            label: 'Astrologer Payouts',
+            count: `${summary.pendingPayoutsCount || 0} Pending`,
+          },
+          {
+            id: 'plans',
+            label: 'Wallet Recharge Plans',
+          },
+          {
+            id: 'settings',
+            label: 'Gateway & Fee Settings',
+          },
         ].map((tab) => (
           <button
             key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === tab.id}
             onClick={() => setActiveSubTab(tab.id as SubTab)}
-            className={activeSubTab === tab.id ? 'primary-btn' : 'secondary-outline-btn'}
-            style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}
+            className={`admin-tab-pill ${activeSubTab === tab.id ? 'active' : ''}`}
           >
-            {tab.label}
+            <span>{tab.label}</span>
+            {tab.count !== undefined && <span className="admin-tab-count">{tab.count}</span>}
           </button>
         ))}
       </div>
@@ -525,6 +528,12 @@ export const PaymentsManagementView: React.FC = () => {
                 <option value="chadhava_subscription">Chadhava Subscription</option>
                 <option value="ai_chat_unlock">AI Chat Top-up</option>
               </select>
+
+              <DateFilterControl
+                value={ledgerDateFilter}
+                onChange={setLedgerDateFilter}
+                ariaLabel="Filter payment transactions by date"
+              />
             </div>
 
             {loading ? (
@@ -637,13 +646,20 @@ export const PaymentsManagementView: React.FC = () => {
         <div className="dashboard-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
             <h2 className="card-heading" style={{ margin: 0 }}>Astrologer Withdrawal Settlement Queue</h2>
-            <select className="filter-select-input" value={payoutStatusFilter} onChange={(e) => setPayoutStatusFilter(e.target.value)}>
-              <option value="ALL">All Statuses</option>
-              <option value="REQUESTED">Requested</option>
-              <option value="PROCESSING">Processing</option>
-              <option value="PAID">Paid</option>
-              <option value="REJECTED">Rejected</option>
-            </select>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <select className="filter-select-input" value={payoutStatusFilter} onChange={(e) => setPayoutStatusFilter(e.target.value)}>
+                <option value="ALL">All Statuses</option>
+                <option value="REQUESTED">Requested</option>
+                <option value="PROCESSING">Processing</option>
+                <option value="PAID">Paid</option>
+                <option value="REJECTED">Rejected</option>
+              </select>
+              <DateFilterControl
+                value={payoutDateFilter}
+                onChange={setPayoutDateFilter}
+                ariaLabel="Filter astrologer payouts by date"
+              />
+            </div>
           </div>
 
           <div className="table-responsive-wrapper">
@@ -868,7 +884,7 @@ export const PaymentsManagementView: React.FC = () => {
                 Active in Mobile Recharge Screen
               </label>
               <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button type="submit" className="primary-btn" style={{ flex: 1 }}>
+                <button type="submit" className="primary-publish-btn" style={{ flex: 1 }}>
                   {editingPlan ? 'Save Changes' : 'Add Pack'}
                 </button>
                 {editingPlan && (
@@ -963,7 +979,7 @@ export const PaymentsManagementView: React.FC = () => {
           </div>
 
           <div style={{ marginTop: '1.25rem' }}>
-            <button type="submit" className="primary-btn" disabled={savingSettings}>
+            <button type="submit" className="primary-publish-btn" disabled={savingSettings}>
               {savingSettings ? 'Saving Settings...' : 'Save Payment Settings'}
             </button>
           </div>
@@ -1106,7 +1122,7 @@ export const PaymentsManagementView: React.FC = () => {
                 <button type="button" className="secondary-outline-btn" onClick={() => setRefundModalTx(null)}>
                   Cancel
                 </button>
-                <button type="submit" className="primary-btn" disabled={actionBusyId === refundModalTx.paymentOrderId}>
+                <button type="submit" className="primary-publish-btn" disabled={actionBusyId === refundModalTx.paymentOrderId}>
                   {actionBusyId === refundModalTx.paymentOrderId ? 'Processing...' : 'Confirm Refund'}
                 </button>
               </div>
@@ -1158,7 +1174,8 @@ export const PaymentsManagementView: React.FC = () => {
                   Cancel
                 </button>
                 <button
-                  className="primary-btn"
+                  type="button"
+                  className="primary-publish-btn"
                   disabled={actionBusyId === payoutActionTarget.payout.payoutId}
                   onClick={() =>
                     handleProcessPayout(

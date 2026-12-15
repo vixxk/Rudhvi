@@ -10,6 +10,13 @@ import {
   matchesFocusId,
   useAutoScrollToFocusedElement,
 } from '../utils/searchFocus';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  isDateFilterActive,
+  resolveDateBounds,
+} from '../utils/dateFilter';
 
 export interface PalmReadingItem {
   _id: string;
@@ -97,6 +104,7 @@ const AdminPalmReadingsView: React.FC = () => {
   const [error, setError] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [handFilter, setHandFilter] = useState<'all' | 'left' | 'right'>('all');
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
 
   const [selectedReading, setSelectedReading] = useState<PalmReadingItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PalmReadingItem | null>(null);
@@ -108,9 +116,13 @@ const AdminPalmReadingsView: React.FC = () => {
     setLoading(true);
     setError('');
     try {
+      const bounds = resolveDateBounds(dateFilter);
       const res = await getAdminPalmReadingsList({
         search: searchQuery.trim() || undefined,
         handSide: handFilter,
+        ...(isDateFilterActive(dateFilter)
+          ? { from: bounds.fromIso, to: bounds.toIso }
+          : {}),
       });
       const payload = res?.data || res;
       if (payload) {
@@ -124,7 +136,7 @@ const AdminPalmReadingsView: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, handFilter]);
+  }, [searchQuery, handFilter, dateFilter]);
 
   useEffect(() => {
     loadReadings();
@@ -134,9 +146,10 @@ const AdminPalmReadingsView: React.FC = () => {
     if (loading || !focusId) return;
     const match = readings.find((r) => matchesFocusId(focusId, r._id, r.externalPalmId, r.userId));
     if (!match) {
-      if (searchQuery || handFilter !== 'all') {
+      if (searchQuery || handFilter !== 'all' || isDateFilterActive(dateFilter)) {
         setSearchQuery('');
         setHandFilter('all');
+        setDateFilter(DEFAULT_DATE_FILTER);
       }
       return;
     }
@@ -357,6 +370,12 @@ const AdminPalmReadingsView: React.FC = () => {
             );
           })}
         </div>
+
+        <DateFilterControl
+          value={dateFilter}
+          onChange={setDateFilter}
+          ariaLabel="Filter palm readings by date"
+        />
       </div>
 
       {error && (

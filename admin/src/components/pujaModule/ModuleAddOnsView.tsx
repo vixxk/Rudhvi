@@ -20,6 +20,12 @@ import {
   matchesFocusId,
   useAutoScrollToFocusedElement,
 } from '../../utils/searchFocus';
+import DateFilterControl from '../common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  matchesDateFilter,
+} from '../../utils/dateFilter';
 
 interface ModuleAddOnsViewProps {
   moduleType: PujaModuleType;
@@ -30,6 +36,8 @@ export const ModuleAddOnsView: React.FC<ModuleAddOnsViewProps> = ({ moduleType }
   const [loading, setLoading] = useState(true);
   const [addOns, setAddOns] = useState<IModuleAddOn[]>([]);
   const [groups, setGroups] = useState<IModuleAddOnGroup[]>([]);
+  const [addOnDateFilter, setAddOnDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
+  const [groupDateFilter, setGroupDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [toast, setToast] = useState<string | null>(null);
 
   // Single Add-On Form
@@ -387,14 +395,28 @@ export const ModuleAddOnsView: React.FC<ModuleAddOnsViewProps> = ({ moduleType }
           </form>
 
           <div className="dashboard-card">
-            <div className="card-top-header">
-              <h2 className="card-heading">Single Add-Ons ({addOns.length})</h2>
+            <div className="card-top-header" style={{ flexWrap: 'wrap', gap: '0.6rem' }}>
+              <h2 className="card-heading">
+                Single Add-Ons ({addOns.filter((a: any) => matchesDateFilter(a.createdAt || a.updatedAt, addOnDateFilter)).length})
+              </h2>
+              <DateFilterControl
+                value={addOnDateFilter}
+                onChange={setAddOnDateFilter}
+                compact
+                ariaLabel={`Filter ${label.toLowerCase()} add-ons by date`}
+              />
             </div>
-            {addOns.length === 0 ? (
-              <p className="text-muted">No single add-ons created yet.</p>
+            {addOns.filter((a: any) => matchesDateFilter(a.createdAt || a.updatedAt, addOnDateFilter)).length === 0 ? (
+              <p className="text-muted">
+                {addOns.length === 0
+                  ? 'No single add-ons created yet.'
+                  : 'No add-ons match the selected date filter.'}
+              </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginTop: '0.65rem' }}>
-                {addOns.map((a) => {
+                {addOns
+                  .filter((a: any) => matchesDateFilter(a.createdAt || a.updatedAt, addOnDateFilter))
+                  .map((a) => {
                   const isFocused = matchesFocusId(focusId, a._id, a.name);
                   return (
                   <div
@@ -623,14 +645,28 @@ export const ModuleAddOnsView: React.FC<ModuleAddOnsViewProps> = ({ moduleType }
           </form>
 
           <div className="dashboard-card">
-            <div className="card-top-header">
-              <h2 className="card-heading">Add-On Groups ({groups.length})</h2>
+            <div className="card-top-header" style={{ flexWrap: 'wrap', gap: '0.6rem' }}>
+              <h2 className="card-heading">
+                Add-On Groups ({groups.filter((grp: any) => matchesDateFilter(grp.createdAt || grp.updatedAt, groupDateFilter)).length})
+              </h2>
+              <DateFilterControl
+                value={groupDateFilter}
+                onChange={setGroupDateFilter}
+                compact
+                ariaLabel={`Filter ${label.toLowerCase()} add-on groups by date`}
+              />
             </div>
-            {groups.length === 0 ? (
-              <p className="text-muted">No Add-On Groups created yet.</p>
+            {groups.filter((grp: any) => matchesDateFilter(grp.createdAt || grp.updatedAt, groupDateFilter)).length === 0 ? (
+              <p className="text-muted">
+                {groups.length === 0
+                  ? 'No Add-On Groups created yet.'
+                  : 'No add-on groups match the selected date filter.'}
+              </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginTop: '0.65rem' }}>
-                {groups.map((grp) => {
+                {groups
+                  .filter((grp: any) => matchesDateFilter(grp.createdAt || grp.updatedAt, groupDateFilter))
+                  .map((grp) => {
                   const grpPreview = computeGroupPricingPreview(
                     (grp.addOnIds || []).map(String),
                     Boolean(grp.comboDiscountEnabled),

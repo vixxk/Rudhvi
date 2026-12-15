@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import NotificationBell from './NotificationBell';
 import SunLogo from './SunLogo';
+import HeaderWalletBadge from '../../common/HeaderWalletBadge';
 import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
@@ -55,19 +56,11 @@ export default function Header({
 
       {/* Right Actions: Purse / Wallet Pill + Notification Bell */}
       <View style={styles.rightActionsRow}>
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel="Rudhvi Wallet Recharge"
-          activeOpacity={0.75}
+        <HeaderWalletBadge
+          balance={walletBalance}
           onPress={onWalletPress}
-          style={[styles.walletPill, { paddingHorizontal: scaleWidth(8), paddingVertical: 4, marginRight: scaleWidth(6) }]}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Ionicons name="wallet-outline" size={scaleFont(15)} color={colors.primary} />
-          <Text style={[styles.walletBalanceText, { fontSize: scaleFont(12), marginLeft: scaleWidth(4) }]}>
-            ₹{walletBalance}
-          </Text>
-        </TouchableOpacity>
+          style={{ marginRight: scaleWidth(6) }}
+        />
 
         {/* Notification Bell */}
         <NotificationBell onPress={onNotificationPress} hasUnread={unreadCount > 0} />
@@ -104,18 +97,6 @@ const styles = StyleSheet.create({
   rightActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  walletPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFF1F2',
-    borderWidth: 1,
-    borderColor: '#F8D7DA',
-    borderRadius: 16,
-  },
-  walletBalanceText: {
-    fontFamily: typography.sansBold,
-    color: colors.primary,
   },
   badgeDot: {
     position: 'absolute',

@@ -3,6 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import AstrologerKycDecisionView, { AstrologerApplicant } from './AstrologerKycDecisionView';
 import { getAdminAstrologers, verifyAdminAstrologer, deleteAdminAstrologer } from '../api/client';
 import { Skeleton, MetricsCardsSkeleton, TableSkeleton } from './common/Skeleton';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  formatDateFilterLabel,
+  matchesDateFilter,
+} from '../utils/dateFilter';
 
 export const AstrologersView: React.FC = () => {
   const navigate = useNavigate();
@@ -10,6 +17,7 @@ export const AstrologersView: React.FC = () => {
   const [selectedApplicant, setSelectedApplicant] = useState<AstrologerApplicant | null>(null);
   const [activeFilter, setActiveFilter] = useState<'All' | 'Pending' | 'Approved' | 'Suspended' | 'Banned'>('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [banConfirmApplicant, setBanConfirmApplicant] = useState<AstrologerApplicant | null>(null);
@@ -281,6 +289,7 @@ export const AstrologersView: React.FC = () => {
 
         <div class="filter-bar">
           <strong>Applied Filter:</strong> Status: <em>${activeFilter}</em>
+          | Date: <em>${formatDateFilterLabel(dateFilter)}</em>
           ${searchQuery ? ` | Search: "<em>${searchQuery}</em>"` : ''}
         </div>
 
@@ -325,6 +334,9 @@ export const AstrologersView: React.FC = () => {
       (app.specialisation && app.specialisation.toLowerCase().includes(q));
 
     if (!matchesSearch) return false;
+    if (!matchesDateFilter((app as any).createdAt || (app as any).submittedAt || (app as any).updatedAt, dateFilter)) {
+      return false;
+    }
 
     const s = (app.applicationStatus || '').trim().toLowerCase();
     const raw = ((app as any).status || '').trim().toLowerCase();
@@ -581,6 +593,11 @@ export const AstrologersView: React.FC = () => {
                 </button>
               );
             })}
+            <DateFilterControl
+              value={dateFilter}
+              onChange={setDateFilter}
+              ariaLabel="Filter astrologer applications by date"
+            />
           </div>
         </div>
 

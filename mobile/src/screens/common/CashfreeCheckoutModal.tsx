@@ -32,6 +32,31 @@ interface CashfreeCheckoutModalProps {
 
 type ModalStatus = 'waiting' | 'verifying' | 'paid' | 'failed' | 'cancelled' | 'pending';
 
+function getAppCallbackDeepLinkBase(): string {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const Constants = require('expo-constants')?.default || require('expo-constants');
+    const isExpoGo =
+      Constants?.appOwnership === 'expo' || Constants?.executionEnvironment === 'storeClient';
+    if (isExpoGo) {
+      const rawLinkingUri = String(Constants?.linkingUri || '').trim();
+      if (/^exps?:\/\//i.test(rawLinkingUri)) {
+        const cleaned = rawLinkingUri.replace(/\/+$/, '');
+        return cleaned.endsWith('/--')
+          ? `${cleaned}/payment/callback`
+          : `${cleaned}/--/payment/callback`;
+      }
+      const hostUri = String(
+        Constants?.expoConfig?.hostUri || Constants?.expoGoConfig?.debuggerHost || ''
+      ).trim();
+      if (hostUri) {
+        return `exp://${hostUri.replace(/\/+$/, '')}/--/payment/callback`;
+      }
+    }
+  } catch {}
+  return 'rudhvi://payment/callback';
+}
+
 export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
   visible,
   paymentOrderId,
@@ -56,12 +81,45 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
 
   const openedOrderRef = useRef<string | null>(null);
   const isCheckingRef = useRef(false);
+  const pendingExplicitCheckRef = useRef(false);
   const completedRef = useRef(false);
+  const hasNotifiedSuccessRef = useRef(false);
+  const autoContinueOnPaidRef = useRef(false);
+  const verifiedDataRef = useRef<any>(null);
+  const onSuccessRef = useRef(onSuccess);
+  onSuccessRef.current = onSuccess;
+
+  const effectiveCheckoutUrl = useMemo(() => {
+    if (!checkoutUrl) return null;
+    const base = getAppCallbackDeepLinkBase();
+    const sep = checkoutUrl.includes('?') ? '&' : '?';
+    return `${checkoutUrl}${sep}app_return_url=${encodeURIComponent(base)}`;
+  }, [checkoutUrl]);
+
+  const handleContinueSuccess = useCallback(
+    (dataOverride?: any) => {
+      if (hasNotifiedSuccessRef.current) return;
+      hasNotifiedSuccessRef.current = true;
+      onSuccessRef.current(
+        dataOverride || verifiedDataRef.current || { paymentOrderId, status: 'PAID' }
+      );
+    },
+    [paymentOrderId]
+  );
 
   const checkPaymentNow = useCallback(
-    async (explicit = false) => {
-      if (!paymentOrderId || completedRef.current || isCheckingRef.current) return;
+    async (explicit = false, allowRetry = true) => {
+      if (!paymentOrderId || completedRef.current) return;
+      if (isCheckingRef.current) {
+        if (explicit) {
+          pendingExplicitCheckRef.current = true;
+          setIsChecking(true);
+        }
+        return;
+      }
+
       isCheckingRef.current = true;
+      let scheduledRetry = false;
       if (explicit) {
         setIsChecking(true);
         setStatus('verifying');
@@ -72,10 +130,15 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
         const data = res?.data;
         if (data?.status === 'PAID' || data?.fulfilled) {
           completedRef.current = true;
+          pendingExplicitCheckRef.current = false;
+          verifiedDataRef.current = data;
           setVerifiedData(data);
           setStatus('paid');
           setErrorMsg('');
           await refreshBalance().catch(() => {});
+          if (autoContinueOnPaidRef.current) {
+            setTimeout(() => handleContinueSuccess(data), 120);
+          }
           return;
         }
 
@@ -85,6 +148,9 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
           data?.status === 'USER_DROPPED'
         ) {
           completedRef.current = true;
+          pendingExplicitCheckRef.current = false;
+          autoContinueOnPaidRef.current = false;
+          verifiedDataRef.current = data;
           setVerifiedData(data);
           setStatus('failed');
           setErrorMsg(data?.failureReason || res?.message || pt.cfFailedTitle);
@@ -94,6 +160,8 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
 
         if (data?.status === 'CANCELLED') {
           completedRef.current = true;
+          pendingExplicitCheckRef.current = false;
+          autoContinueOnPaidRef.current = false;
           setStatus('cancelled');
           setErrorMsg(data?.failureReason || pt.cfCancelledTitle);
           await refreshBalance().catch(() => {});
@@ -104,16 +172,31 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
           setStatus('pending');
         }
       } catch (err: any) {
+        if (explicit && allowRetry) {
+          scheduledRetry = true;
+          setTimeout(() => {
+            isCheckingRef.current = false;
+            checkPaymentNow(true, false);
+          }, 600);
+          return;
+        }
         if (explicit) {
           setStatus('pending');
           setErrorMsg(err?.message || '');
         }
       } finally {
-        isCheckingRef.current = false;
-        setIsChecking(false);
+        if (!scheduledRetry) {
+          isCheckingRef.current = false;
+          if (pendingExplicitCheckRef.current && !completedRef.current) {
+            pendingExplicitCheckRef.current = false;
+            checkPaymentNow(true, true);
+          } else {
+            setIsChecking(false);
+          }
+        }
       }
     },
-    [paymentOrderId, pt.cfCancelledTitle, pt.cfFailedTitle, refreshBalance]
+    [handleContinueSuccess, paymentOrderId, pt.cfCancelledTitle, pt.cfFailedTitle, refreshBalance]
   );
 
   // Reset state whenever a new order opens & launch hosted Cashfree checkout
@@ -121,6 +204,10 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
     if (!visible || !paymentOrderId) {
       openedOrderRef.current = null;
       completedRef.current = false;
+      pendingExplicitCheckRef.current = false;
+      hasNotifiedSuccessRef.current = false;
+      autoContinueOnPaidRef.current = false;
+      verifiedDataRef.current = null;
       setStatus('waiting');
       setErrorMsg('');
       setVerifiedData(null);
@@ -128,15 +215,19 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
     }
 
     completedRef.current = false;
+    pendingExplicitCheckRef.current = false;
+    hasNotifiedSuccessRef.current = false;
+    autoContinueOnPaidRef.current = false;
+    verifiedDataRef.current = null;
     setStatus('waiting');
     setErrorMsg('');
     setVerifiedData(null);
 
-    if (checkoutUrl && openedOrderRef.current !== paymentOrderId) {
+    if (effectiveCheckoutUrl && openedOrderRef.current !== paymentOrderId) {
       openedOrderRef.current = paymentOrderId;
-      Linking.openURL(checkoutUrl).catch(() => {});
+      Linking.openURL(effectiveCheckoutUrl).catch(() => {});
     }
-  }, [visible, paymentOrderId, checkoutUrl]);
+  }, [visible, paymentOrderId, effectiveCheckoutUrl]);
 
   // Listen for app return, deep link callback, SSE push & periodic background polling
   useEffect(() => {
@@ -150,6 +241,18 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
 
     const eventSub = DeviceEventEmitter.addListener('RUDHVI_PAYMENT_CALLBACK', (payload: any) => {
       if (!payload?.paymentOrderId || payload.paymentOrderId === paymentOrderId) {
+        if (payload?.source === 'deep_link') {
+          autoContinueOnPaidRef.current = true;
+        }
+        if (
+          completedRef.current &&
+          (verifiedDataRef.current?.status === 'PAID' || verifiedDataRef.current?.fulfilled)
+        ) {
+          if (autoContinueOnPaidRef.current) {
+            setTimeout(() => handleContinueSuccess(verifiedDataRef.current), 120);
+          }
+          return;
+        }
         checkPaymentNow(true);
       }
     });
@@ -165,11 +268,11 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
       eventSub.remove();
       clearInterval(interval);
     };
-  }, [visible, paymentOrderId, checkPaymentNow]);
+  }, [visible, paymentOrderId, checkPaymentNow, handleContinueSuccess]);
 
   const handleOpenGateway = () => {
-    if (!checkoutUrl) return;
-    Linking.openURL(checkoutUrl).catch(() => {});
+    if (!effectiveCheckoutUrl) return;
+    Linking.openURL(effectiveCheckoutUrl).catch(() => {});
   };
 
   const handleCancelOrder = async () => {
@@ -185,10 +288,6 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
     completedRef.current = true;
     setIsChecking(false);
     onCancelOrClose('Cancelled');
-  };
-
-  const handleContinueSuccess = () => {
-    onSuccess(verifiedData || { paymentOrderId, status: 'PAID' });
   };
 
   const isTerminalFail = status === 'failed' || status === 'cancelled';
@@ -359,7 +458,7 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
           {status === 'paid' ? (
             <TouchableOpacity
               style={[styles.primaryBtn, { paddingVertical: scaleHeight(13), borderRadius: scaleWidth(12) }]}
-              onPress={handleContinueSuccess}
+              onPress={() => handleContinueSuccess()}
             >
               <Text style={[styles.primaryBtnText, { fontSize: scaleFont(14.5) }]}>
                 {pt.cfDoneContinue}

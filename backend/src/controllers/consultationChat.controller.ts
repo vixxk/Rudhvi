@@ -10,6 +10,7 @@ import { sendSuccess, sendError } from '../utils/apiResponse';
 import sseService from '../services/sseService';
 import PushService from '../services/pushService';
 import { formatISTTime, getISTDateKey } from '../utils/timeUtils';
+import { buildDateFieldFilter, matchesDateRange, parseDateRangeQuery } from '../utils/dateQuery';
 
 const ACTIVE_CHAT_VIEWER_TTL_MS = 12_000;
 const activeChatViewers = new Map<string, { userLastActiveAt?: number; astroLastActiveAt?: number }>();
@@ -1347,6 +1348,8 @@ export async function endConsultation(req: Request, res: Response): Promise<void
 export async function getAllConsultationsAdmin(req: Request, res: Response): Promise<void> {
   try {
     const { channel, status, search, astrologerName } = req.query;
+    const dateRange = parseDateRangeQuery(req.query);
+    const createdAtFilter = buildDateFieldFilter(dateRange);
     let list: any[] = [];
 
     if (mongoose.connection.readyState === 1) {
@@ -1360,6 +1363,9 @@ export async function getAllConsultationsAdmin(req: Request, res: Response): Pro
       if (astrologerName) {
         query.astrologerName = new RegExp(String(astrologerName), 'i');
       }
+      if (createdAtFilter) {
+        query.$or = [{ startedAt: createdAtFilter }, { createdAt: createdAtFilter }];
+      }
       list = await ConsultationSession.find(query).sort({ createdAt: -1 }).lean();
     } else {
       sendError(res, 503, 'Database unavailable');
@@ -1367,6 +1373,9 @@ export async function getAllConsultationsAdmin(req: Request, res: Response): Pro
     }
 
     // Apply in-memory filters
+    if (dateRange.hasFilter) {
+      list = list.filter((it) => matchesDateRange(it.startedAt || it.createdAt, dateRange));
+    }
     if (channel && channel !== 'all') {
       list = list.filter((it) => it.channel === channel);
     }

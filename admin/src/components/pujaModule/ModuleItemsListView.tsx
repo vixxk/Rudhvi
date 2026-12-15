@@ -11,6 +11,12 @@ import {
   matchesFocusId,
   useAutoScrollToFocusedElement,
 } from '../../utils/searchFocus';
+import DateFilterControl from '../common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  matchesDateFilter,
+} from '../../utils/dateFilter';
 
 interface ModuleItemsListViewProps {
   moduleType: PujaModuleType;
@@ -32,6 +38,7 @@ export const ModuleItemsListView: React.FC<ModuleItemsListViewProps> = ({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [featuredOnly, setFeaturedOnly] = useState(false);
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [toast, setToast] = useState<string | null>(null);
   const { focusId, focusTs } = useSearchFocusTarget();
 
@@ -89,6 +96,7 @@ export const ModuleItemsListView: React.FC<ModuleItemsListViewProps> = ({
   const filtered = items.filter((item) => {
     if (featuredOnly && !item.featuredOnHome) return false;
     if (statusFilter !== 'All' && (item.visibility || 'Published') !== statusFilter) return false;
+    if (!matchesDateFilter(item.createdAt || item.updatedAt, dateFilter)) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       const match =
@@ -113,6 +121,7 @@ export const ModuleItemsListView: React.FC<ModuleItemsListViewProps> = ({
       setSearch('');
       setStatusFilter('All');
       setFeaturedOnly(false);
+      setDateFilter(DEFAULT_DATE_FILTER);
     }
   }, [focusId, focusTs, loading, items]);
 
@@ -199,6 +208,12 @@ export const ModuleItemsListView: React.FC<ModuleItemsListViewProps> = ({
                 />
                 Featured only
               </label>
+              <DateFilterControl
+                value={dateFilter}
+                onChange={setDateFilter}
+                allLabel="All Dates"
+                ariaLabel={`Filter ${plural.toLowerCase()} by date`}
+              />
             </div>
 
             {filtered.length === 0 ? (

@@ -12,6 +12,12 @@ import {
   matchesFocusId,
   useAutoScrollToFocusedElement,
 } from '../utils/searchFocus';
+import DateFilterControl from './common/DateFilterControl';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  matchesDateFilter,
+} from '../utils/dateFilter';
 
 interface DevoteeUser {
   id: string;
@@ -56,6 +62,7 @@ export const UserManagementView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [activityFilter, setActivityFilter] = useState('All');
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(DEFAULT_DATE_FILTER);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const { focusId, focusTs, state: focusState } = useSearchFocusTarget();
   const focusRawId = String(focusState?.focusRawId || '');
@@ -343,7 +350,9 @@ export const UserManagementView: React.FC = () => {
       matchesActivity = u.isOnline || Date.now() - new Date(u.lastActiveAt).getTime() < 86400000;
     }
 
-    return matchesSearch && matchesStatus && matchesActivity;
+    const matchesDate = matchesDateFilter(u.registeredAt || u.lastActiveAt, dateFilter);
+
+    return matchesSearch && matchesStatus && matchesActivity && matchesDate;
   });
 
   useEffect(() => {
@@ -356,6 +365,7 @@ export const UserManagementView: React.FC = () => {
       setSearchQuery('');
       setStatusFilter('All');
       setActivityFilter('All');
+      setDateFilter(DEFAULT_DATE_FILTER);
     }
   }, [focusId, focusTs, loading, users]);
 
@@ -485,6 +495,13 @@ export const UserManagementView: React.FC = () => {
             <option value="Online">Online now</option>
             <option value="Active Today">Active today</option>
           </select>
+
+          <DateFilterControl
+            value={dateFilter}
+            onChange={setDateFilter}
+            allLabel="Registered: All Dates"
+            ariaLabel="Filter devotees by registration date"
+          />
         </div>
 
         {/* Devotees Table */}

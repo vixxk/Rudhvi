@@ -16,6 +16,7 @@ import {
   reconcilePaymentWithCashfree,
 } from '../services/paymentFulfillment.service';
 import { sendError, sendSuccess } from '../utils/apiResponse';
+import { buildDateFieldFilter, parseDateRangeQuery } from '../utils/dateQuery';
 
 export async function getAdminPayments(req: Request, res: Response): Promise<void> {
   try {
@@ -25,7 +26,14 @@ export async function getAdminPayments(req: Request, res: Response): Promise<voi
     }
 
     const { status, purpose, paymentMode, search } = req.query;
+    const dateRange = parseDateRangeQuery(req.query);
+    const createdAtFilter = buildDateFieldFilter(dateRange);
     const query: Record<string, any> = {};
+    const statsQuery: Record<string, any> = {};
+    if (createdAtFilter) {
+      query.createdAt = createdAtFilter;
+      statsQuery.createdAt = createdAtFilter;
+    }
 
     if (status && status !== 'ALL') {
       query.status = String(status).toUpperCase();
@@ -51,7 +59,10 @@ export async function getAdminPayments(req: Request, res: Response): Promise<voi
 
     const [payments, allStats] = await Promise.all([
       PaymentTransaction.find(query).sort({ createdAt: -1 }).limit(250).lean(),
-      PaymentTransaction.find({}, 'status paymentMode netPayableAmount gatewayAmount walletUsedAmount refundedAmount createdAt').lean(),
+      PaymentTransaction.find(
+        statsQuery,
+        'status paymentMode netPayableAmount gatewayAmount walletUsedAmount refundedAmount createdAt'
+      ).lean(),
     ]);
 
     const startOfToday = new Date();
@@ -85,6 +96,7 @@ export async function getAdminPayments(req: Request, res: Response): Promise<voi
 
     const pendingPayoutsCount = await AstrologerPayout.countDocuments({
       status: { $in: ['REQUESTED', 'PROCESSING'] },
+      ...(createdAtFilter ? { createdAt: createdAtFilter } : {}),
     }).catch(() => 0);
 
     sendSuccess(res, 200, 'Admin payments fetched', {
@@ -358,7 +370,10 @@ export async function deleteAdminWalletPlan(req: Request, res: Response): Promis
 export async function listAdminPayouts(req: Request, res: Response): Promise<void> {
   try {
     const status = String(req.query.status || 'ALL').toUpperCase();
-    const filter = status !== 'ALL' ? { status } : {};
+    const dateRange = parseDateRangeQuery(req.query);
+    const createdAtFilter = buildDateFieldFilter(dateRange);
+    const filter: Record<string, any> = status !== 'ALL' ? { status } : {};
+    if (createdAtFilter) filter.createdAt = createdAtFilter;
     const payouts = await AstrologerPayout.find(filter).sort({ createdAt: -1 }).limit(200).lean();
     sendSuccess(res, 200, 'Astrologer payouts fetched', payouts);
   } catch (err: any) {
