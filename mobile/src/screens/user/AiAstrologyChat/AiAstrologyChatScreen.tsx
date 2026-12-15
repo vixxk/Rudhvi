@@ -34,6 +34,8 @@ import { getTranslation } from '../../../i18n/translations';
 import { getAiFeatureTranslation } from '../../../i18n/aiFeatureTranslations';
 import { useAuth } from '../../../context/AuthContext';
 import { useWallet } from '../../../context/WalletContext';
+import { initiatePaymentApi } from '../../../api/apiClient';
+import CashfreeCheckoutModal from '../../common/CashfreeCheckoutModal';
 import { formatLocalTime } from '../../../utils/timeUtils';
 import { formatDateInput } from '../../../utils/dateValidationUtils';
 import {
@@ -80,6 +82,39 @@ export default function AiAstrologyChatScreen({
   const aiStrings = useMemo(() => getAiFeatureTranslation(currentLanguage), [currentLanguage]);
   const { user, updateUser } = useAuth();
   const { balance, refreshBalance } = useWallet();
+  const [cfSession, setCfSession] = useState<{
+    visible: boolean;
+    paymentOrderId: string | null;
+    checkoutUrl?: string | null;
+    environment?: 'sandbox' | 'production';
+    gatewayAmount: number;
+  }>({ visible: false, paymentOrderId: null, gatewayAmount: 0 });
+
+  const handleQuickCashfreeTopup = async (amountRs: number) => {
+    setIsLowBalanceModalVisible(false);
+    setIsPaidConfirmModalVisible(false);
+    try {
+      const res = await initiatePaymentApi({
+        purpose: 'ai_chat_unlock',
+        userId,
+        amount: amountRs,
+        astrologerName,
+        paymentMode: 'cashfree_gateway',
+        customerName: birthName || user?.fullName || 'Devotee',
+        customerPhone: user?.mobileNumber || '9999999999',
+        customerEmail: user?.email || undefined,
+      });
+      if (res?.success && res?.data?.paymentOrderId) {
+        setCfSession({
+          visible: true,
+          paymentOrderId: res.data.paymentOrderId,
+          checkoutUrl: res.data.checkoutUrl,
+          environment: res.data.environment || 'sandbox',
+          gatewayAmount: res.data.gatewayAmount || amountRs,
+        });
+      }
+    } catch {}
+  };
 
   const userId = user?.userId || 'default_user';
 
@@ -1006,6 +1041,26 @@ export default function AiAstrologyChatScreen({
         iconColor={colors.primary}
         iconBg="#FFF1F2"
         badgeText={`WALLET: ₹${balance}`}
+        extraContent={
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => handleQuickCashfreeTopup(Math.max(50, effectiveRatePerMin * 5))}
+            style={{
+              marginTop: scaleHeight(10),
+              width: '100%',
+              backgroundColor: '#FFF5EB',
+              borderWidth: 1,
+              borderColor: '#D99426',
+              borderRadius: scaleWidth(10),
+              paddingVertical: scaleHeight(10),
+              alignItems: 'center',
+            }}
+          >
+            <Text style={{ fontSize: scaleFont(12.5), fontWeight: '700', color: '#8B5A00' }}>
+              Instant Cashfree Top-up • ₹{Math.max(50, effectiveRatePerMin * 5)}
+            </Text>
+          </TouchableOpacity>
+        }
       />
 
       {/* Exit Session Popup Modal */}
@@ -1082,6 +1137,25 @@ export default function AiAstrologyChatScreen({
           setProfileIncompleteModal(false);
           if (onBackPress) onBackPress();
         }}
+      />
+
+      <CashfreeCheckoutModal
+        visible={cfSession.visible}
+        paymentOrderId={cfSession.paymentOrderId}
+        checkoutUrl={cfSession.checkoutUrl}
+        environment={cfSession.environment}
+        totalAmount={cfSession.gatewayAmount}
+        gatewayAmount={cfSession.gatewayAmount}
+        currentLanguage={currentLanguage}
+        onSuccess={async () => {
+          setCfSession((prev) => ({ ...prev, visible: false }));
+          await refreshBalance().catch(() => {});
+          setIsLowBalancePaused(false);
+          setIsLowBalanceModalVisible(false);
+          hasConfirmedRef.current = true;
+          setHasConfirmedPaidSession(true);
+        }}
+        onCancelOrClose={() => setCfSession((prev) => ({ ...prev, visible: false }))}
       />
     </View>
   );

@@ -22,6 +22,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useResponsive } from '../../../theme/useResponsive';
 import { useAuth } from '../../../context/AuthContext';
 import { getAstrologerPortalTranslation } from '../../../i18n/astrologerPortalTranslations';
+import { getPaymentTranslation } from '../../../i18n/paymentTranslations';
 import AstrologerSignOutModal from '../common/AstrologerSignOutModal';
 import VedicPopupModal from '../../common/VedicPopupModal';
 import AstrologerSettingsScreen from '../settings/AstrologerSettingsScreen';
@@ -42,6 +43,8 @@ import {
   uploadMediaFile,
   fetchAstrologerApplicationStatusApi,
   fetchNotificationsApi,
+  fetchAstrologerPayoutsApi,
+  requestAstrologerPayoutApi,
 } from '../../../api/apiClient';
 import { getScheduleWindow, formatScheduledDisplay } from '../../../utils/timeUtils';
 import { isPortableImageUri } from '../../../utils/astrologerImageUtils';
@@ -88,6 +91,7 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
   const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
   const strings = getAstrologerPortalTranslation(currentLanguage);
+  const pt = useMemo(() => getPaymentTranslation(currentLanguage), [currentLanguage]);
 
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<'home' | 'sessions' | 'earnings' | 'profile'>(initialTab || 'home');
@@ -134,7 +138,35 @@ export const AstrologerDashboardScreen: React.FC<AstrologerDashboardScreenProps>
     requests: 0,
     completed: 0,
     earnings: 0,
+    withdrawableBalance: 0,
   });
+
+  const [payoutHistory, setPayoutHistory] = useState<any[]>([]);
+  const [payoutModalVisible, setPayoutModalVisible] = useState(false);
+  const [payoutSubmitting, setPayoutSubmitting] = useState(false);
+  const [payoutAmountInput, setPayoutAmountInput] = useState('');
+  const [payoutMode, setPayoutMode] = useState<'UPI' | 'BANK'>('UPI');
+  const [payoutUpiInput, setPayoutUpiInput] = useState(astrologerData?.payoutUpiId || '');
+  const [bankAccountInput, setBankAccountInput] = useState(astrologerData?.bankAccountNumber || '');
+  const [bankIfscInput, setBankIfscInput] = useState(astrologerData?.bankIfscCode || '');
+
+  const loadPayoutHistory = useCallback(async () => {
+    try {
+      const res = await fetchAstrologerPayoutsApi({
+        astrologerId: astrologerData?._id ? String(astrologerData._id) : undefined,
+        astrologerName: astrologerData?.displayName || astrologerData?.name || astrologerName,
+      });
+      if (res?.success && Array.isArray(res.data)) {
+        setPayoutHistory(res.data);
+      }
+    } catch {}
+  }, [astrologerData?._id, astrologerData?.displayName, astrologerData?.name, astrologerName]);
+
+  useEffect(() => {
+    if (activeTab === 'earnings') {
+      loadPayoutHistory();
+    }
+  }, [activeTab, loadPayoutHistory]);
 
   const now = new Date();
   const todayWeekday = now.toLocaleDateString('en-US', { weekday: 'long' });
@@ -609,7 +641,12 @@ function sortAstrologerSessions(list: any[]): any[] {
         requests: overallRequests,
         completed: overallCompleted,
         earnings: overallEarnings,
+        withdrawableBalance:
+          liveOverview?.walletBalance !== undefined && liveOverview?.walletBalance !== null
+            ? Number(liveOverview.walletBalance)
+            : overallEarnings,
       });
+      loadPayoutHistory();
 
       if (
         liveAstro &&
@@ -2222,7 +2259,7 @@ function sortAstrologerSessions(list: any[]): any[] {
                 ]}
               >
                 <Text style={{ fontSize: scaleFont(12.5), color: '#FDE68A', fontWeight: '600' }}>
-                  Available Consultation Balance
+                  {pt.availableBalanceLabel}
                 </Text>
                 <Text
                   style={{
@@ -2232,10 +2269,10 @@ function sortAstrologerSessions(list: any[]): any[] {
                     marginTop: scaleHeight(4),
                   }}
                 >
-                  ₹{overviewMetrics.earnings.toLocaleString('en-IN')}
+                  ₹{(overviewMetrics.withdrawableBalance ?? overviewMetrics.earnings).toLocaleString('en-IN')}
                 </Text>
                 <Text style={{ fontSize: scaleFont(11.5), color: 'rgba(255,255,255,0.8)', marginTop: scaleHeight(4) }}>
-                  Payout Account: {astrologerData?.payoutUpiId || 'Linked UPI ID'}
+                  Payout Account: {astrologerData?.payoutUpiId || profileData.payoutUpiId || 'Configure UPI / Bank'}
                 </Text>
 
                 <TouchableOpacity
@@ -2245,34 +2282,302 @@ function sortAstrologerSessions(list: any[]): any[] {
                       marginTop: scaleHeight(14),
                       paddingVertical: scaleHeight(10),
                       borderRadius: scaleWidth(8),
-                      opacity: overviewMetrics.earnings > 0 ? 1 : 0.6,
+                      opacity: (overviewMetrics.withdrawableBalance ?? overviewMetrics.earnings) > 0 ? 1 : 0.6,
                     },
                   ]}
                   onPress={() => {
-                    if (overviewMetrics.earnings <= 0) {
+                    const avail = overviewMetrics.withdrawableBalance ?? overviewMetrics.earnings;
+                    if (avail <= 0) {
                       showDashboardPopup({
                         type: 'info',
                         title: 'No Balance Available',
                         badgeText: 'Payout Wallet',
-                        message: 'You currently have ₹0 available consultation balance. Earnings from completed devotee sessions will credit here.',
+                        message: 'You currently have ₹0 withdrawable consultation balance. Earnings from completed devotee sessions will credit here.',
                       });
                       return;
                     }
-                    showDashboardPopup({
-                      type: 'success',
-                      title: 'Instant Payout Initiated',
-                      badgeText: `₹${overviewMetrics.earnings.toLocaleString('en-IN')} Transfer`,
-                      subBadgeText: astrologerData?.payoutUpiId || 'Linked UPI ID',
-                      message: `Your instant payout of ₹${overviewMetrics.earnings.toLocaleString('en-IN')} has been submitted to ${astrologerData?.payoutUpiId || 'your registered UPI account'}. Transfer will credit within 15 minutes.`,
-                    });
+                    setPayoutAmountInput(String(avail));
+                    setPayoutUpiInput(astrologerData?.payoutUpiId || profileData.payoutUpiId || '');
+                    setPayoutModalVisible(true);
                   }}
                   activeOpacity={0.85}
                 >
                   <Text style={{ color: '#800000', fontWeight: '700', fontSize: scaleFont(13.5) }}>
-                    Request Instant Payout →
+                    {pt.requestPayoutBtn} →
                   </Text>
                 </TouchableOpacity>
               </View>
+
+              {/* Settlement History Card */}
+              <View
+                style={[
+                  styles.card,
+                  { padding: scaleWidth(16), borderRadius: scaleWidth(12), marginBottom: scaleHeight(14) },
+                ]}
+              >
+                <Text style={[styles.cardTitle, { fontSize: scaleFont(15), marginBottom: scaleHeight(10) }]}>
+                  {pt.payoutHistoryTitle}
+                </Text>
+                {payoutHistory.length === 0 ? (
+                  <Text style={{ fontSize: scaleFont(12.5), color: '#64748B' }}>{pt.payoutNoHistory}</Text>
+                ) : (
+                  payoutHistory.slice(0, 8).map((po: any, idx: number) => {
+                    const st = String(po.status || 'REQUESTED').toUpperCase();
+                    const statusLabel =
+                      st === 'PAID'
+                        ? pt.payoutStatusPaid
+                        : st === 'PROCESSING'
+                        ? pt.payoutStatusProcessing
+                        : st === 'REJECTED' || st === 'FAILED'
+                        ? pt.payoutStatusRejected
+                        : pt.payoutStatusRequested;
+                    const badgeBg =
+                      st === 'PAID'
+                        ? '#DCFCE7'
+                        : st === 'REJECTED' || st === 'FAILED'
+                        ? '#FEE2E2'
+                        : '#FEF3C7';
+                    const badgeColor =
+                      st === 'PAID'
+                        ? '#15803D'
+                        : st === 'REJECTED' || st === 'FAILED'
+                        ? '#B91C1C'
+                        : '#B45309';
+
+                    return (
+                      <View
+                        key={po.payoutId || idx}
+                        style={[
+                          styles.breakdownRow,
+                          idx === Math.min(payoutHistory.length, 8) - 1 && { borderBottomWidth: 0 },
+                        ]}
+                      >
+                        <View style={{ flex: 1, marginRight: scaleWidth(8) }}>
+                          <Text style={{ fontSize: scaleFont(13), fontWeight: '700', color: '#1E293B' }}>
+                            ₹{Number(po.requestedAmount || 0).toLocaleString('en-IN')} ({po.payoutMode || 'UPI'})
+                          </Text>
+                          <Text style={{ fontSize: scaleFont(11), color: '#64748B', marginTop: 2 }}>
+                            Net ₹{Number(po.netPayoutAmount || 0).toLocaleString('en-IN')} •{' '}
+                            {po.payoutUpiId || (po.bankAccountNumber ? `Bank ••••${String(po.bankAccountNumber).slice(-4)}` : '')}
+                            {(po.utrReference || po.utrNumber) ? ` • ${pt.utrRefLabel}: ${po.utrReference || po.utrNumber}` : ''}
+                          </Text>
+                        </View>
+                        <View
+                          style={{
+                            backgroundColor: badgeBg,
+                            paddingHorizontal: scaleWidth(8),
+                            paddingVertical: scaleHeight(3),
+                            borderRadius: scaleWidth(8),
+                          }}
+                        >
+                          <Text style={{ fontSize: scaleFont(10.5), fontWeight: '700', color: badgeColor }}>
+                            {statusLabel}
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  })
+                )}
+              </View>
+
+              {/* Withdrawal Request Modal */}
+              <Modal
+                visible={payoutModalVisible}
+                transparent
+                animationType="fade"
+                onRequestClose={() => (payoutSubmitting ? undefined : setPayoutModalVisible(false))}
+              >
+                <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center', paddingHorizontal: scaleWidth(18) }}>
+                  <View style={{ backgroundColor: '#FCFAF7', borderRadius: scaleWidth(18), padding: scaleWidth(18), width: '100%', maxWidth: 420, borderWidth: 1, borderColor: '#EADCCF' }}>
+                    <Text style={{ fontSize: scaleFont(16), fontWeight: '800', color: '#800000' }}>
+                      {pt.payoutSectionTitle}
+                    </Text>
+                    <Text style={{ fontSize: scaleFont(12), color: '#64748B', marginTop: scaleHeight(4) }}>
+                      {pt.availableBalanceLabel}: ₹{(overviewMetrics.withdrawableBalance ?? overviewMetrics.earnings).toLocaleString('en-IN')}
+                    </Text>
+
+                    <View style={{ flexDirection: 'row', gap: scaleWidth(8), marginTop: scaleHeight(12) }}>
+                      {(['UPI', 'BANK'] as const).map((m) => (
+                        <TouchableOpacity
+                          key={m}
+                          onPress={() => setPayoutMode(m)}
+                          style={{
+                            flex: 1,
+                            paddingVertical: scaleHeight(8),
+                            borderRadius: scaleWidth(10),
+                            borderWidth: 1.2,
+                            borderColor: payoutMode === m ? '#9E1B22' : '#E2E8F0',
+                            backgroundColor: payoutMode === m ? '#FFF5F5' : '#FFFFFF',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <Text style={{ fontSize: scaleFont(12.5), fontWeight: '700', color: payoutMode === m ? '#9E1B22' : '#475569' }}>
+                            {m === 'UPI' ? pt.payoutModeUpi : pt.payoutModeBank}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+
+                    <TextInput
+                      value={payoutAmountInput}
+                      onChangeText={(t) => setPayoutAmountInput(t.replace(/[^0-9]/g, ''))}
+                      placeholder={pt.payoutAmountPlaceholder}
+                      keyboardType="number-pad"
+                      style={{
+                        marginTop: scaleHeight(10),
+                        borderWidth: 1,
+                        borderColor: '#CBD5E1',
+                        borderRadius: scaleWidth(10),
+                        paddingHorizontal: scaleWidth(12),
+                        height: scaleHeight(42),
+                        backgroundColor: '#FFFFFF',
+                        fontSize: scaleFont(14),
+                      }}
+                    />
+
+                    {payoutMode === 'UPI' ? (
+                      <TextInput
+                        value={payoutUpiInput}
+                        onChangeText={setPayoutUpiInput}
+                        placeholder="UPI ID (e.g. acharya@okicici)"
+                        autoCapitalize="none"
+                        style={{
+                          marginTop: scaleHeight(8),
+                          borderWidth: 1,
+                          borderColor: '#CBD5E1',
+                          borderRadius: scaleWidth(10),
+                          paddingHorizontal: scaleWidth(12),
+                          height: scaleHeight(42),
+                          backgroundColor: '#FFFFFF',
+                          fontSize: scaleFont(13.5),
+                        }}
+                      />
+                    ) : (
+                      <>
+                        <TextInput
+                          value={bankAccountInput}
+                          onChangeText={setBankAccountInput}
+                          placeholder="Bank Account Number"
+                          keyboardType="number-pad"
+                          style={{
+                            marginTop: scaleHeight(8),
+                            borderWidth: 1,
+                            borderColor: '#CBD5E1',
+                            borderRadius: scaleWidth(10),
+                            paddingHorizontal: scaleWidth(12),
+                            height: scaleHeight(42),
+                            backgroundColor: '#FFFFFF',
+                            fontSize: scaleFont(13.5),
+                          }}
+                        />
+                        <TextInput
+                          value={bankIfscInput}
+                          onChangeText={(t) => setBankIfscInput(t.toUpperCase())}
+                          placeholder="IFSC Code (e.g. HDFC0001234)"
+                          autoCapitalize="characters"
+                          style={{
+                            marginTop: scaleHeight(8),
+                            borderWidth: 1,
+                            borderColor: '#CBD5E1',
+                            borderRadius: scaleWidth(10),
+                            paddingHorizontal: scaleWidth(12),
+                            height: scaleHeight(42),
+                            backgroundColor: '#FFFFFF',
+                            fontSize: scaleFont(13.5),
+                          }}
+                        />
+                      </>
+                    )}
+
+                    <View style={{ flexDirection: 'row', gap: scaleWidth(8), marginTop: scaleHeight(14) }}>
+                      <TouchableOpacity
+                        disabled={payoutSubmitting}
+                        onPress={() => setPayoutModalVisible(false)}
+                        style={{
+                          flex: 1,
+                          height: scaleHeight(42),
+                          borderRadius: scaleWidth(10),
+                          backgroundColor: '#F1F5F9',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Text style={{ fontWeight: '600', color: '#475569', fontSize: scaleFont(13) }}>{pt.cfCloseModal}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        disabled={payoutSubmitting}
+                        onPress={async () => {
+                          const reqAmt = Number(payoutAmountInput);
+                          const astroId = String(astrologerData?._id || astrologerData?.id || '');
+                          if (!astroId) {
+                            setPayoutModalVisible(false);
+                            showDashboardPopup({
+                              type: 'info',
+                              title: 'Session Required',
+                              message: 'Please re-login as an approved Astrologer to submit payout requests.',
+                            });
+                            return;
+                          }
+                          setPayoutSubmitting(true);
+                          try {
+                            const res = await requestAstrologerPayoutApi({
+                              astrologerId: astroId,
+                              astrologerName: resolvedName,
+                              amount: reqAmt,
+                              payoutMode,
+                              payoutUpiId: payoutMode === 'UPI' ? payoutUpiInput.trim() : undefined,
+                              bankAccountNumber: payoutMode === 'BANK' ? bankAccountInput.trim() : undefined,
+                              bankIfscCode: payoutMode === 'BANK' ? bankIfscInput.trim() : undefined,
+                              accountHolder: resolvedName,
+                            });
+                            setPayoutModalVisible(false);
+                            if (res?.success) {
+                              const nextBal = Number(res.data?.newBalance ?? Math.max(0, (overviewMetrics.withdrawableBalance ?? overviewMetrics.earnings) - reqAmt));
+                              setOverviewMetrics((prev) => ({ ...prev, withdrawableBalance: nextBal }));
+                              loadPayoutHistory();
+                              showDashboardPopup({
+                                type: 'success',
+                                title: pt.payoutStatusRequested,
+                                badgeText: `₹${reqAmt.toLocaleString('en-IN')}`,
+                                message: pt.payoutRequestedMsg,
+                              });
+                            } else {
+                              showDashboardPopup({
+                                type: 'info',
+                                title: pt.cfFailedTitle,
+                                message: res?.message || 'Unable to submit payout request.',
+                              });
+                            }
+                          } catch (err: any) {
+                            setPayoutModalVisible(false);
+                            showDashboardPopup({
+                              type: 'info',
+                              title: pt.cfFailedTitle,
+                              message: err?.message || 'Unable to submit payout request.',
+                            });
+                          } finally {
+                            setPayoutSubmitting(false);
+                          }
+                        }}
+                        style={{
+                          flex: 1.5,
+                          height: scaleHeight(42),
+                          borderRadius: scaleWidth(10),
+                          backgroundColor: '#9E1B22',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        {payoutSubmitting ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <Text style={{ fontWeight: '700', color: '#FFFFFF', fontSize: scaleFont(13) }}>{pt.payoutSubmitBtn}</Text>
+                        )}
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                </View>
+              </Modal>
 
               {/* Revenue Breakdown */}
               <View

@@ -1216,5 +1216,189 @@ export async function registerCallPushTokenApi(payload: {
   return res.json();
 }
 
+// =========================================================================
+// CASHFREE PAYMENTS, WALLET SPLIT, REFUNDS, SUBSCRIPTIONS & PAYOUTS
+// =========================================================================
+
+export type MobilePaymentMode = 'cashfree_gateway' | 'wallet' | 'wallet_plus_cashfree';
+export type MobilePaymentPurpose =
+  | 'wallet_recharge'
+  | 'product_order'
+  | 'puja_booking'
+  | 'chadhava_booking'
+  | 'chadhava_subscription'
+  | 'ai_chat_unlock';
+
+export interface PaymentGatewayConfigResponse {
+  gateway: string;
+  configured: boolean;
+  environment: 'sandbox' | 'production';
+  cashfreeEnabled: boolean;
+  walletEnabled: boolean;
+  hybridSplitEnabled: boolean;
+  upiEnabled: boolean;
+  cardsEnabled: boolean;
+  netbankingEnabled: boolean;
+  walletsEnabled: boolean;
+  minRechargeAmount: number;
+  maxRechargeAmount: number;
+  freeShippingThreshold: number;
+  flatShippingFee: number;
+  aiUnlockPrice: number;
+}
+
+export interface InitiatePaymentResponseData {
+  paymentOrderId: string;
+  cfOrderId?: string;
+  paymentSessionId?: string;
+  checkoutUrl?: string;
+  environment: 'sandbox' | 'production';
+  status: 'CREATED' | 'PENDING' | 'PAID' | 'FAILED' | 'USER_DROPPED' | 'CANCELLED' | 'EXPIRED';
+  paymentMode: MobilePaymentMode;
+  requiresGatewayCheckout: boolean;
+  grossAmount: number;
+  couponDiscount: number;
+  comboDiscount: number;
+  deliveryFee: number;
+  walletUsedAmount: number;
+  gatewayAmount: number;
+  netPayableAmount: number;
+  bonusAmount: number;
+  newWalletBalance?: number;
+  fulfillment?: Record<string, any>;
+}
+
+export async function fetchPaymentConfigApi(): Promise<any> {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/payments/config`, {
+    headers: { Accept: 'application/json' },
+  });
+  return res.json();
+}
+
+export async function initiatePaymentApi(payload: Record<string, any>): Promise<any> {
+  const res = await fetchWithTimeout(
+    `${API_BASE_URL}/payments/initiate`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    20000
+  );
+  return res.json();
+}
+
+export async function verifyPaymentApi(paymentOrderId: string): Promise<any> {
+  const res = await fetchWithTimeout(
+    `${API_BASE_URL}/payments/verify`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ paymentOrderId }),
+    },
+    18000
+  );
+  return res.json();
+}
+
+export async function fetchPaymentStatusApi(paymentOrderId: string, sync = true): Promise<any> {
+  const res = await fetchWithTimeout(
+    `${API_BASE_URL}/payments/status/${encodeURIComponent(paymentOrderId)}?sync=${sync ? '1' : '0'}`,
+    { headers: { Accept: 'application/json' } },
+    15000
+  );
+  return res.json();
+}
+
+export async function cancelPaymentApi(paymentOrderId: string, reason?: string): Promise<any> {
+  const res = await fetchWithTimeout(
+    `${API_BASE_URL}/payments/cancel/${encodeURIComponent(paymentOrderId)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ reason: reason || 'Cancelled by user' }),
+    },
+    15000
+  );
+  return res.json();
+}
+
+export async function fetchUserPaymentHistoryApi(userId: string): Promise<any> {
+  const res = await fetchWithTimeout(
+    `${API_BASE_URL}/payments/user-history?userId=${encodeURIComponent(userId)}`,
+    { headers: { Accept: 'application/json' } }
+  );
+  return res.json();
+}
+
+export async function requestRefundOrCancelApi(payload: {
+  userId: string;
+  referenceType: 'Order' | 'PujaBooking';
+  referenceId: string;
+  reason?: string;
+  refundTo?: 'gateway' | 'wallet';
+}): Promise<any> {
+  const res = await fetchWithTimeout(
+    `${API_BASE_URL}/payments/refund-request`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    20000
+  );
+  return res.json();
+}
+
+export async function renewSubscriptionApi(subscriptionId: string, userId: string): Promise<any> {
+  const res = await fetchWithTimeout(
+    `${API_BASE_URL}/subscriptions/${encodeURIComponent(subscriptionId)}/renew`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ paymentMode: 'wallet', userId }),
+    },
+    15000
+  );
+  return res.json();
+}
+
+export async function fetchAstrologerPayoutsApi(params: {
+  astrologerId?: string;
+  astrologerName?: string;
+}): Promise<any> {
+  const qs = new URLSearchParams();
+  if (params.astrologerId) qs.set('astrologerId', params.astrologerId);
+  if (params.astrologerName) qs.set('astrologerName', params.astrologerName);
+  const res = await fetchWithTimeout(
+    `${API_BASE_URL}/astrologer-auth/payouts?${qs.toString()}`,
+    { headers: { Accept: 'application/json' } }
+  );
+  return res.json();
+}
+
+export async function requestAstrologerPayoutApi(payload: {
+  astrologerId: string;
+  astrologerName?: string;
+  amount: number;
+  payoutMode?: 'UPI' | 'BANK';
+  payoutUpiId?: string;
+  bankAccountNumber?: string;
+  bankIfscCode?: string;
+  accountHolder?: string;
+}): Promise<any> {
+  const res = await fetchWithTimeout(
+    `${API_BASE_URL}/astrologer-auth/payouts/request`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    15000
+  );
+  return res.json();
+}
+
+
 
 

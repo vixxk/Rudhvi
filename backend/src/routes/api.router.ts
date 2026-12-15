@@ -27,6 +27,7 @@ import palmReadingRoutes from './palmReading.routes';
 import agoraRoutes from './agora.routes';
 import feedbackRoutes from './feedback.routes';
 import callRoutes from './call.routes';
+import paymentRoutes from './payment.routes';
 
 const router = Router();
 
@@ -61,5 +62,6 @@ router.use('/agora', agoraRoutes);
 router.use('/calls', callRoutes);
 router.use('/media', mediaRoutes);
 router.use('/feedback', feedbackRoutes);
+router.use('/payments', paymentRoutes);
 
 export default router;

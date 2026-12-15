@@ -15,10 +15,13 @@ import { useResponsive } from '../../../theme/useResponsive';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { useAuth } from '../../../context/AuthContext';
+import { useWallet } from '../../../context/WalletContext';
 import { getRevisionTranslation } from '../../../i18n/revisionTranslations';
+import { getPaymentTranslation } from '../../../i18n/paymentTranslations';
 import {
   fetchUserSubscriptionsApi,
   cancelSubscriptionApi,
+  renewSubscriptionApi,
 } from '../../../api/apiClient';
 import { ChadhavaSubscriptionRecord } from '../../../types/pujaBooking';
 import { RitualImage } from '../PujaBooking/components/PujaDetailsView';
@@ -41,13 +44,18 @@ export default function SubscriptionsScreen({
   const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding, width } = useResponsive();
   const { user } = useAuth();
+  const { refreshBalance } = useWallet();
   const revStrings = useMemo(() => getRevisionTranslation(currentLanguage), [currentLanguage]);
+  const pt = useMemo(() => getPaymentTranslation(currentLanguage), [currentLanguage]);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [subscriptions, setSubscriptions] = useState<ChadhavaSubscriptionRecord[]>([]);
   const [cancelTarget, setCancelTarget] = useState<ChadhavaSubscriptionRecord | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [renewTarget, setRenewTarget] = useState<ChadhavaSubscriptionRecord | null>(null);
+  const [renewingId, setRenewingId] = useState<string | null>(null);
+  const [renewFeedback, setRenewFeedback] = useState<{ title: string; message: string; isError?: boolean } | null>(null);
   const [highlightedSubKey, setHighlightedSubKey] = useState<string>('');
   const scrollViewRef = useRef<React.ElementRef<typeof ScrollView> | null>(null);
   const cardOffsetsRef = useRef<Record<string, number>>({});
@@ -125,8 +133,46 @@ export default function SubscriptionsScreen({
     }
   };
 
-  const activeSubs = subscriptions.filter((s) => s.status === 'active');
-  const pastSubs = subscriptions.filter((s) => s.status !== 'active');
+  const handleConfirmRenew = async () => {
+    if (!renewTarget) return;
+    const id = renewTarget.subscriptionId || renewTarget._id;
+    try {
+      setRenewingId(id);
+      const res = await renewSubscriptionApi(id, user?.userId || renewTarget.userId);
+      setRenewTarget(null);
+      if (res?.success) {
+        const updatedSub = res?.data?.subscription;
+        if (updatedSub) {
+          setSubscriptions((prev) =>
+            prev.map((s) => ((s.subscriptionId || s._id) === id ? updatedSub : s))
+          );
+        }
+        await refreshBalance().catch(() => {});
+        setRenewFeedback({
+          title: pt.cfSuccessTitle,
+          message: pt.renewSuccessMsg,
+        });
+      } else {
+        setRenewFeedback({
+          title: pt.cfFailedTitle,
+          message: res?.message || 'Unable to renew cycle. Check wallet balance.',
+          isError: true,
+        });
+      }
+    } catch (err: any) {
+      setRenewTarget(null);
+      setRenewFeedback({
+        title: pt.cfFailedTitle,
+        message: err?.message || 'Unable to renew subscription right now.',
+        isError: true,
+      });
+    } finally {
+      setRenewingId(null);
+    }
+  };
+
+  const activeSubs = subscriptions.filter((s) => s.status === 'active' || s.status === 'past_due');
+  const pastSubs = subscriptions.filter((s) => s.status !== 'active' && s.status !== 'past_due');
 
   const renderSubCard = (sub: ChadhavaSubscriptionRecord) => {
     const isActive = sub.status === 'active';
@@ -210,24 +256,45 @@ export default function SubscriptionsScreen({
           </View>
         </View>
 
-        {isActive && (
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => setCancelTarget(sub)}
-            style={[
-              styles.cancelBtn,
-              {
-                marginTop: scaleHeight(12),
-                height: scaleHeight(38),
-                borderRadius: scaleWidth(10),
-              },
-            ]}
-          >
-            <Ionicons name="close-circle-outline" size={scaleFont(16)} color="#DC2626" style={{ marginRight: 6 }} />
-            <Text style={[styles.cancelBtnText, { fontSize: scaleFont(12.5) }]}>
-              {revStrings.cancelSubscription}
-            </Text>
-          </TouchableOpacity>
+        {(isActive || sub.status === 'past_due') && (
+          <View style={{ flexDirection: 'row', gap: scaleWidth(8), marginTop: scaleHeight(12) }}>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => setRenewTarget(sub)}
+              style={[
+                styles.cancelBtn,
+                {
+                  flex: 1,
+                  height: scaleHeight(38),
+                  borderRadius: scaleWidth(10),
+                  borderColor: '#15803D',
+                  backgroundColor: '#F0FDF4',
+                },
+              ]}
+            >
+              <Ionicons name="refresh-outline" size={scaleFont(15)} color="#15803D" style={{ marginRight: 5 }} />
+              <Text style={[styles.cancelBtnText, { fontSize: scaleFont(12), color: '#15803D' }]}>
+                {pt.renewNowBtn}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => setCancelTarget(sub)}
+              style={[
+                styles.cancelBtn,
+                {
+                  flex: 1,
+                  height: scaleHeight(38),
+                  borderRadius: scaleWidth(10),
+                },
+              ]}
+            >
+              <Ionicons name="close-circle-outline" size={scaleFont(16)} color="#DC2626" style={{ marginRight: 5 }} />
+              <Text style={[styles.cancelBtnText, { fontSize: scaleFont(12) }]}>
+                {revStrings.cancelSubscription}
+              </Text>
+            </TouchableOpacity>
+          </View>
         )}
       </View>
     );
@@ -331,6 +398,34 @@ export default function SubscriptionsScreen({
         iconName="alert-circle-outline"
         iconColor="#DC2626"
         iconBg="#FEF2F2"
+      />
+
+      <DivineConfirmModal
+        visible={Boolean(renewTarget)}
+        onClose={() => (renewingId ? undefined : setRenewTarget(null))}
+        onConfirm={handleConfirmRenew}
+        title={pt.renewNowBtn}
+        message={`${renewTarget?.chadhavaTitle || 'Seva'} • ₹${Number(
+          renewTarget?.totalPerCycle || renewTarget?.unitPrice || 0
+        ).toLocaleString('en-IN')}`}
+        confirmText={pt.renewNowBtn}
+        cancelText={pt.cfCloseModal}
+        iconName="repeat-outline"
+        iconColor="#15803D"
+        iconBg="#F0FDF4"
+      />
+
+      <DivineConfirmModal
+        visible={Boolean(renewFeedback)}
+        onClose={() => setRenewFeedback(null)}
+        onConfirm={() => setRenewFeedback(null)}
+        title={renewFeedback?.title || pt.cfSuccessTitle}
+        message={renewFeedback?.message || ''}
+        iconName={renewFeedback?.isError ? 'alert-circle-outline' : 'checkmark-circle-outline'}
+        iconColor={renewFeedback?.isError ? '#C62828' : '#2E7D32'}
+        iconBg={renewFeedback?.isError ? '#FFEBEE' : '#E8F5E9'}
+        confirmText={pt.cfDoneContinue}
+        singleButton
       />
     </View>
   );

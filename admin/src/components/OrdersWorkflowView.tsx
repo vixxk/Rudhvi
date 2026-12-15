@@ -5,6 +5,8 @@ import {
   getProductOrderShipping,
   updateOperationalPujaBookingStatus,
   updateProductShippingStatus,
+  reconcileAdminPayment,
+  issueAdminPaymentRefund,
 } from '../api/client';
 import { uploadMediaToS3 } from '../utils/s3';
 import {
@@ -68,6 +70,62 @@ export const OrdersWorkflowView: React.FC = () => {
     confirmLabel: string;
     onConfirm: () => Promise<void> | void;
   } | null>(null);
+
+  const handleWorkflowReconcile = async (paymentOrderId: string, scope: 'puja' | 'product') => {
+    if (!paymentOrderId) return;
+    try {
+      setIsUpdatingStatus(true);
+      const res = await reconcileAdminPayment(paymentOrderId);
+      setToastMessage(
+        res?.success
+          ? `Payment ${paymentOrderId} reconciled (${res?.data?.payment?.status || 'Synced'})`
+          : res?.message || 'Reconciliation failed'
+      );
+      if (scope === 'puja') {
+        const fresh = await getOperationalPujaBooking(pujaBooking?._id || undefined, pujaBooking?.moduleType).catch(() => null);
+        if (fresh?.data) setPujaBooking(fresh.data);
+      } else {
+        const fresh = await getProductOrderShipping(productOrder?.orderId || selectedOrderFromNav?.id).catch(() => null);
+        if (fresh?.data) setProductOrder(fresh.data);
+      }
+    } catch (err: any) {
+      setToastMessage(err?.message || 'Reconciliation failed');
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  };
+
+  const handleWorkflowRefund = (paymentOrderId: string, maxAmount: number, scope: 'puja' | 'product') => {
+    if (!paymentOrderId || maxAmount <= 0) return;
+    setConfirmModal({
+      title: 'Issue Full Refund',
+      message: `Issue refund of ₹${maxAmount.toLocaleString('en-IN')} for Cashfree order ${paymentOrderId}? This will also cancel the booking/order.`,
+      confirmLabel: `Refund ₹${maxAmount.toLocaleString('en-IN')}`,
+      onConfirm: async () => {
+        setConfirmModal(null);
+        try {
+          setIsUpdatingStatus(true);
+          const res = await issueAdminPaymentRefund(paymentOrderId, {
+            amount: maxAmount,
+            reason: `Admin refund from ${scope} workflow`,
+            refundTo: 'gateway',
+          });
+          setToastMessage(res?.success ? `Refund of ₹${maxAmount} initiated` : res?.message || 'Refund failed');
+          if (scope === 'puja') {
+            const fresh = await getOperationalPujaBooking(pujaBooking?._id || undefined, pujaBooking?.moduleType).catch(() => null);
+            if (fresh?.data) setPujaBooking(fresh.data);
+          } else {
+            const fresh = await getProductOrderShipping(productOrder?.orderId || selectedOrderFromNav?.id).catch(() => null);
+            if (fresh?.data) setProductOrder(fresh.data);
+          }
+        } catch (err: any) {
+          setToastMessage(err?.message || 'Refund failed');
+        } finally {
+          setIsUpdatingStatus(false);
+        }
+      },
+    });
+  };
 
   const formatAuditNow = () =>
     new Date().toLocaleString('en-IN', {
@@ -478,6 +536,58 @@ export const OrdersWorkflowView: React.FC = () => {
                     <span className="control-label">Gateway reference</span>
                     <span className="font-mono text-dark">{pujaBooking?.payment?.gatewayRef || '—'}</span>
                   </div>
+                  <div className="control-row">
+                    <span className="control-label">Payment status &amp; mode</span>
+                    <span className="text-dark font-medium">
+                      {pujaBooking?.payment?.paymentStatus || 'Paid'} • {pujaBooking?.payment?.paymentMethod || 'Online'}
+                      {Number(pujaBooking?.payment?.walletPaidAmount || 0) > 0
+                        ? ` (W: ₹${pujaBooking.payment.walletPaidAmount} / GW: ₹${pujaBooking.payment.gatewayPaidAmount || 0})`
+                        : ''}
+                    </span>
+                  </div>
+                  {Number(pujaBooking?.payment?.refundedAmount || 0) > 0 && (
+                    <div className="control-row">
+                      <span className="control-label">Refunded</span>
+                      <span className="font-semibold" style={{ color: '#DC2626' }}>
+                        ₹{Number(pujaBooking.payment.refundedAmount).toLocaleString('en-IN')} ({pujaBooking.payment.refundStatus || 'PARTIAL'})
+                      </span>
+                    </div>
+                  )}
+                  {pujaBooking?.payment?.paymentOrderId && (
+                    <div className="control-row" style={{ gap: '0.5rem', justifyContent: 'flex-end' }}>
+                      <button
+                        className="secondary-outline-btn"
+                        style={{ padding: '0.3rem 0.65rem', fontSize: '0.75rem' }}
+                        disabled={isUpdatingStatus}
+                        onClick={() => handleWorkflowReconcile(pujaBooking.payment.paymentOrderId, 'puja')}
+                      >
+                        Reconcile
+                      </button>
+                      {pujaBooking?.payment?.paymentStatus !== 'Refunded' && (
+                        <button
+                          className="secondary-outline-btn"
+                          style={{ padding: '0.3rem 0.65rem', fontSize: '0.75rem', borderColor: '#DC2626', color: '#DC2626' }}
+                          disabled={isUpdatingStatus}
+                          onClick={() =>
+                            handleWorkflowRefund(
+                              pujaBooking.payment.paymentOrderId,
+                              Math.max(
+                                0,
+                                Number(
+                                  pujaBooking.payment.walletPaidAmount || 0
+                                ) +
+                                  Number(pujaBooking.payment.gatewayPaidAmount || 0) -
+                                  Number(pujaBooking.payment.refundedAmount || 0)
+                              ) || Number(String(pujaBooking?.billing?.grandTotal || '0').replace(/[^0-9]/g, '')),
+                              'puja'
+                            )
+                          }
+                        >
+                          Issue Refund
+                        </button>
+                      )}
+                    </div>
+                  )}
                   <div className="control-row">
                     <span className="control-label">Payment time</span>
                     <span className="text-dark font-medium">{pujaBooking?.payment?.paymentTime || '—'}</span>
@@ -930,6 +1040,58 @@ export const OrdersWorkflowView: React.FC = () => {
                     <span className="control-label">Gateway reference</span>
                     <span className="font-mono text-dark">{pujaBooking?.payment?.gatewayRef || '—'}</span>
                   </div>
+                  <div className="control-row">
+                    <span className="control-label">Payment status &amp; mode</span>
+                    <span className="text-dark font-medium">
+                      {pujaBooking?.payment?.paymentStatus || 'Paid'} • {pujaBooking?.payment?.paymentMethod || 'Online'}
+                      {Number(pujaBooking?.payment?.walletPaidAmount || 0) > 0
+                        ? ` (W: ₹${pujaBooking.payment.walletPaidAmount} / GW: ₹${pujaBooking.payment.gatewayPaidAmount || 0})`
+                        : ''}
+                    </span>
+                  </div>
+                  {Number(pujaBooking?.payment?.refundedAmount || 0) > 0 && (
+                    <div className="control-row">
+                      <span className="control-label">Refunded</span>
+                      <span className="font-semibold" style={{ color: '#DC2626' }}>
+                        ₹{Number(pujaBooking.payment.refundedAmount).toLocaleString('en-IN')} ({pujaBooking.payment.refundStatus || 'PARTIAL'})
+                      </span>
+                    </div>
+                  )}
+                  {pujaBooking?.payment?.paymentOrderId && (
+                    <div className="control-row" style={{ gap: '0.5rem', justifyContent: 'flex-end' }}>
+                      <button
+                        className="secondary-outline-btn"
+                        style={{ padding: '0.3rem 0.65rem', fontSize: '0.75rem' }}
+                        disabled={isUpdatingStatus}
+                        onClick={() => handleWorkflowReconcile(pujaBooking.payment.paymentOrderId, 'puja')}
+                      >
+                        Reconcile
+                      </button>
+                      {pujaBooking?.payment?.paymentStatus !== 'Refunded' && (
+                        <button
+                          className="secondary-outline-btn"
+                          style={{ padding: '0.3rem 0.65rem', fontSize: '0.75rem', borderColor: '#DC2626', color: '#DC2626' }}
+                          disabled={isUpdatingStatus}
+                          onClick={() =>
+                            handleWorkflowRefund(
+                              pujaBooking.payment.paymentOrderId,
+                              Math.max(
+                                0,
+                                Number(
+                                  pujaBooking.payment.walletPaidAmount || 0
+                                ) +
+                                  Number(pujaBooking.payment.gatewayPaidAmount || 0) -
+                                  Number(pujaBooking.payment.refundedAmount || 0)
+                              ) || Number(String(pujaBooking?.billing?.grandTotal || '0').replace(/[^0-9]/g, '')),
+                              'puja'
+                            )
+                          }
+                        >
+                          Issue Refund
+                        </button>
+                      )}
+                    </div>
+                  )}
                   <div className="control-row">
                     <span className="control-label">Payment time</span>
                     <span className="text-dark font-medium">{pujaBooking?.payment?.paymentTime || '—'}</span>
@@ -1518,6 +1680,60 @@ export const OrdersWorkflowView: React.FC = () => {
                     <span className="control-label">Shipping</span>
                     <span className="text-dark font-medium">{productOrder?.payments?.shipping || '₹0'}</span>
                   </div>
+                  <div className="control-row">
+                    <span className="control-label">Gateway reference</span>
+                    <span className="font-mono text-dark">{productOrder?.payments?.gatewayRef || '—'}</span>
+                  </div>
+                  <div className="control-row">
+                    <span className="control-label">Payment status &amp; mode</span>
+                    <span className="text-dark font-medium">
+                      {productOrder?.payments?.paymentStatus || productOrder?.paymentStatus || 'Paid'} • {productOrder?.payments?.paymentMethod || productOrder?.paymentMethod || 'Online'}
+                      {Number(productOrder?.payments?.walletPaidAmount || 0) > 0
+                        ? ` (W: ₹${productOrder.payments.walletPaidAmount} / GW: ₹${productOrder.payments.gatewayPaidAmount || 0})`
+                        : ''}
+                    </span>
+                  </div>
+                  {Number(productOrder?.payments?.refundedAmount || 0) > 0 && (
+                    <div className="control-row">
+                      <span className="control-label">Refunded</span>
+                      <span className="font-semibold" style={{ color: '#DC2626' }}>
+                        ₹{Number(productOrder.payments.refundedAmount).toLocaleString('en-IN')} ({productOrder.payments.refundStatus || 'PARTIAL'})
+                      </span>
+                    </div>
+                  )}
+                  {productOrder?.payments?.paymentOrderId && (
+                    <div className="control-row" style={{ gap: '0.5rem', justifyContent: 'flex-end' }}>
+                      <button
+                        className="secondary-outline-btn"
+                        style={{ padding: '0.3rem 0.65rem', fontSize: '0.75rem' }}
+                        disabled={isUpdatingStatus}
+                        onClick={() => handleWorkflowReconcile(productOrder.payments.paymentOrderId, 'product')}
+                      >
+                        Reconcile
+                      </button>
+                      {productOrder?.payments?.paymentStatus !== 'Refunded' && (
+                        <button
+                          className="secondary-outline-btn"
+                          style={{ padding: '0.3rem 0.65rem', fontSize: '0.75rem', borderColor: '#DC2626', color: '#DC2626' }}
+                          disabled={isUpdatingStatus}
+                          onClick={() =>
+                            handleWorkflowRefund(
+                              productOrder.payments.paymentOrderId,
+                              Math.max(
+                                0,
+                                Number(productOrder.payments.walletPaidAmount || 0) +
+                                  Number(productOrder.payments.gatewayPaidAmount || 0) -
+                                  Number(productOrder.payments.refundedAmount || 0)
+                              ) || Number(String(productOrder?.payments?.totalPaid || '0').replace(/[^0-9]/g, '')),
+                              'product'
+                            )
+                          }
+                        >
+                          Issue Refund
+                        </button>
+                      )}
+                    </div>
+                  )}
                   <div className="control-row" style={{ borderBottom: 'none' }}>
                     <span className="control-label font-bold" style={{ fontSize: '1rem' }}>Total paid</span>
                     <span className="font-bold text-dark" style={{ fontSize: '1.05rem' }}>

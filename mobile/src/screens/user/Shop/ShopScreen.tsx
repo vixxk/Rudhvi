@@ -45,11 +45,18 @@ import {
   fetchProducts,
   fetchStoreCategoriesApi,
   createOrderApi,
+  fetchPaymentConfigApi,
+  initiatePaymentApi,
+  MobilePaymentMode,
+  PaymentGatewayConfigResponse,
   syncCartApi,
   fetchCartApi,
 } from '../../../api/apiClient';
 import { useNotifications } from '../../../context/NotificationContext';
 import { useAuth } from '../../../context/AuthContext';
+import { useWallet } from '../../../context/WalletContext';
+import { getPaymentTranslation } from '../../../i18n/paymentTranslations';
+import CashfreeCheckoutModal from '../../common/CashfreeCheckoutModal';
 import { ProductGridCardSkeleton } from '../common/Skeleton';
 import DivineConfirmModal from '../common/DivineConfirmModal';
 import CheckoutConfirmationModal from './components/CheckoutConfirmationModal';
@@ -123,6 +130,28 @@ export default function ShopScreen({
     },
   ]);
   const [appliedCoupon, setAppliedCoupon] = useState<CouponValidationResult | null>(null);
+  const { balance, refreshBalance } = useWallet();
+  const pt = useMemo(() => getPaymentTranslation(currentLanguage), [currentLanguage]);
+  const [selectedPaymentMode, setSelectedPaymentMode] = useState<MobilePaymentMode>('cashfree_gateway');
+  const [paymentConfig, setPaymentConfig] = useState<PaymentGatewayConfigResponse | null>(null);
+  const [gatewaySession, setGatewaySession] = useState<{
+    visible: boolean;
+    paymentOrderId: string | null;
+    checkoutUrl?: string | null;
+    environment?: 'sandbox' | 'production';
+    totalAmount: number;
+    walletUsedAmount: number;
+    gatewayAmount: number;
+  }>({ visible: false, paymentOrderId: null, totalAmount: 0, walletUsedAmount: 0, gatewayAmount: 0 });
+  const [paymentErrorMessage, setPaymentErrorMessage] = useState<string>('');
+
+  useEffect(() => {
+    fetchPaymentConfigApi()
+      .then((res) => {
+        if (res?.success && res?.data) setPaymentConfig(res.data);
+      })
+      .catch(() => {});
+  }, []);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const isInitialMountRef = useRef(true);
 
@@ -865,23 +894,52 @@ export default function ShopScreen({
         deliveryFee,
         totalAmount,
       };
-      let placedOrderId = `ORD-${Date.now()}`;
-      let placedRawOrderId = '';
-      const res = await createOrderApi(orderPayload);
+      const initRes = await initiatePaymentApi({
+        purpose: 'product_order',
+        paymentMode: totalAmount <= 0 ? 'wallet' : selectedPaymentMode,
+        ...orderPayload,
+      });
+
+      if (!initRes?.success || !initRes?.data) {
+        setShowCheckoutModal(false);
+        setPaymentErrorMessage(initRes?.message || 'Unable to place order. Please check payment details and try again.');
+        return;
+      }
+
+      const initData = initRes.data;
+      if (initData.requiresGatewayCheckout && initData.paymentOrderId) {
+        setShowCheckoutModal(false);
+        setGatewaySession({
+          visible: true,
+          paymentOrderId: initData.paymentOrderId,
+          checkoutUrl: initData.checkoutUrl,
+          environment: initData.environment || 'sandbox',
+          totalAmount,
+          walletUsedAmount: Number(initData.walletUsedAmount || 0),
+          gatewayAmount: Number(initData.gatewayAmount || totalAmount),
+        });
+        return;
+      }
+
+      const fulfillment = initData.fulfillment || {};
+      let placedOrderId = fulfillment.orderId || `ORD-${Date.now()}`;
+      let placedRawOrderId = fulfillment.referenceMongoId ? String(fulfillment.referenceMongoId) : '';
+      await refreshBalance().catch(() => {});
       setAppliedCoupon(null);
       // Clear local cart immediately so converted items cannot be re-synced as abandoned
       cartItemsRef.current = [];
       setCartItems([]);
       AsyncStorage.setItem(cartStorageKey, JSON.stringify([])).catch(() => {});
       try {
-        const savedOrder = res?.data || {
+        const savedOrder = {
+          _id: placedRawOrderId || undefined,
           orderId: placedOrderId,
           ...orderPayload,
+          paymentStatus: 'Paid',
+          paymentMethod: initData.paymentMode === 'wallet' ? 'Rudhvi Wallet' : 'Online',
           status: 'confirmed',
           createdAt: new Date().toISOString(),
         };
-        placedOrderId = savedOrder.orderId || placedOrderId;
-        placedRawOrderId = savedOrder._id ? String(savedOrder._id) : '';
         const uId = effectiveUserId;
         const key = `@rudhvi_orders_${uId}`;
         const existingStr = await AsyncStorage.getItem(key);
@@ -908,20 +966,20 @@ export default function ShopScreen({
         },
         { skipRemoteCreate: true }
       ).catch(() => {});
-    } catch (err) {
-      console.warn('Order sync fallback:', err);
+
+      setShowCheckoutModal(false);
+      setLastPlacedOrderInfo({
+        itemsCount: count,
+        totalAmount,
+        deliveryAddress: addr,
+      });
+      setShowOrderSuccessModal(true);
+    } catch (err: any) {
+      setShowCheckoutModal(false);
+      setPaymentErrorMessage(err?.message || 'Unable to process payment. Please try again.');
     } finally {
       setIsPlacingOrder(false);
-      setShowCheckoutModal(false);
     }
-
-    // Open Celebratory Order Success Modal
-    setLastPlacedOrderInfo({
-      itemsCount: count,
-      totalAmount,
-      deliveryAddress: addr,
-    });
-    setShowOrderSuccessModal(true);
   };
 
   const handleCloseOrderSuccess = () => {
@@ -983,6 +1041,10 @@ export default function ShopScreen({
         visible={showCheckoutModal}
         onClose={() => setShowCheckoutModal(false)}
         onConfirm={handleConfirmOrder}
+        selectedPaymentMode={selectedPaymentMode}
+        onSelectPaymentMode={setSelectedPaymentMode}
+        walletBalance={balance}
+        paymentConfig={paymentConfig}
         itemsCount={totalCartCount}
         subtotal={cartSubtotal}
         deliveryFee={cartDeliveryFee}
@@ -1003,6 +1065,56 @@ export default function ShopScreen({
         totalAmount={lastPlacedOrderInfo?.totalAmount || cartTotalPayable}
         deliveryAddress={lastPlacedOrderInfo?.deliveryAddress || selectedAddress}
         currentLanguage={currentLanguage}
+      />
+
+      {/* Shop Payment Error Modal */}
+      <DivineConfirmModal
+        visible={Boolean(paymentErrorMessage)}
+        onClose={() => setPaymentErrorMessage('')}
+        onConfirm={() => setPaymentErrorMessage('')}
+        title={pt.cfFailedTitle}
+        message={paymentErrorMessage}
+        iconName="alert-circle-outline"
+        iconColor="#C62828"
+        iconBg="#FFEBEE"
+        confirmText={pt.cfCloseModal}
+        singleButton
+      />
+
+      {/* Cashfree Hosted Checkout Modal */}
+      <CashfreeCheckoutModal
+        visible={gatewaySession.visible}
+        paymentOrderId={gatewaySession.paymentOrderId}
+        checkoutUrl={gatewaySession.checkoutUrl}
+        environment={gatewaySession.environment}
+        totalAmount={gatewaySession.totalAmount}
+        walletUsedAmount={gatewaySession.walletUsedAmount}
+        gatewayAmount={gatewaySession.gatewayAmount}
+        currentLanguage={currentLanguage}
+        onSuccess={async () => {
+          setGatewaySession((prev) => ({ ...prev, visible: false }));
+          await refreshBalance().catch(() => {});
+          setAppliedCoupon(null);
+          cartItemsRef.current = [];
+          setCartItems([]);
+          AsyncStorage.setItem(cartStorageKey, JSON.stringify([])).catch(() => {});
+          setLastPlacedOrderInfo({
+            itemsCount: totalCartCount,
+            totalAmount: gatewaySession.totalAmount,
+            deliveryAddress: selectedAddress,
+          });
+          setShowOrderSuccessModal(true);
+        }}
+        onCancelOrClose={(reason) => {
+          setGatewaySession((prev) => ({ ...prev, visible: false }));
+          if (reason && reason !== 'Cancelled') {
+            setPaymentErrorMessage(reason);
+          }
+        }}
+        onRetry={() => {
+          setGatewaySession((prev) => ({ ...prev, visible: false }));
+          handleConfirmOrder();
+        }}
       />
 
       {/* Shop Notice Modal */}

@@ -424,6 +424,10 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
             <option value="All">Payment</option>
             <option value="Paid">Paid</option>
             <option value="Pending">Pending</option>
+            <option value="Partially Refunded">Partially Refunded</option>
+            <option value="Refunded">Refunded</option>
+            <option value="Failed">Failed</option>
+            <option value="Cancelled">Cancelled</option>
           </select>
 
           <select
@@ -476,6 +480,12 @@ export const OrdersBookingsOverviewView: React.FC<OrdersBookingsOverviewProps> =
                     <span className={`status-pill ${o.paymentClass}`}>
                       {o.payment}
                     </span>
+                    {o.paymentMethod && (
+                      <div className="text-muted" style={{ fontSize: '0.7rem', marginTop: '2px' }}>
+                        {o.paymentMethod}
+                        {Number(o.refundedAmount || 0) > 0 ? ` • Ref ₹${o.refundedAmount}` : ''}
+                      </div>
+                    )}
                   </td>
                   <td>
                     <span className={`status-pill ${o.fulfilmentClass}`}>

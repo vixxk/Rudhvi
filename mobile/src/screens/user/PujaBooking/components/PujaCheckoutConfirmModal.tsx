@@ -22,11 +22,17 @@ import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
 import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 import { SavedAddress } from '../../Shop/components/CartView';
 import { RitualImage } from './PujaDetailsView';
+import PaymentMethodSelector from '../../../common/PaymentMethodSelector';
+import { MobilePaymentMode, PaymentGatewayConfigResponse } from '../../../../api/apiClient';
 
 export interface PujaCheckoutConfirmModalProps {
   visible: boolean;
   onClose: () => void;
   onConfirm: () => void;
+  selectedPaymentMode?: MobilePaymentMode;
+  onSelectPaymentMode?: (mode: MobilePaymentMode) => void;
+  walletBalance?: number;
+  paymentConfig?: Partial<PaymentGatewayConfigResponse> | null;
   isSubmitting?: boolean;
   moduleType?: 'puja' | 'chadhava';
   currentLanguage?: string;
@@ -53,6 +59,10 @@ export default function PujaCheckoutConfirmModal({
   visible,
   onClose,
   onConfirm,
+  selectedPaymentMode = 'cashfree_gateway',
+  onSelectPaymentMode,
+  walletBalance = 0,
+  paymentConfig,
   isSubmitting = false,
   moduleType = 'puja',
   currentLanguage = 'English',
@@ -410,6 +420,18 @@ export default function PujaCheckoutConfirmModal({
                   ₹{totalAmount.toLocaleString('en-IN')}
                 </Text>
               </View>
+
+              {/* Payment Method Selection */}
+              {onSelectPaymentMode && (
+                <PaymentMethodSelector
+                  totalPayable={totalAmount}
+                  walletBalance={walletBalance}
+                  selectedMode={selectedPaymentMode}
+                  onSelectMode={onSelectPaymentMode}
+                  config={paymentConfig}
+                  currentLanguage={currentLanguage}
+                />
+              )}
 
               {/* 100% Secured Guarantee */}
               {Boolean(trustBannerText) && (

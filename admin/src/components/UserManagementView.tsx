@@ -921,6 +921,37 @@ export const UserManagementView: React.FC = () => {
                   <div style={{ fontSize: '0.8rem', color: '#94A3B8', marginBottom: '1rem' }}>No AI astrology chat sessions yet.</div>
                 )}
 
+                {/* Cashfree Gateway & Payment Records */}
+                <h4 style={{ margin: '0.75rem 0 0.5rem 0', color: '#8B0D18', fontSize: '0.92rem' }}>
+                  Cashfree Gateway Payments ({activityData.paymentTransactions?.length || 0})
+                </h4>
+                {activityData.paymentTransactions && activityData.paymentTransactions.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1rem' }}>
+                    {activityData.paymentTransactions.map((gp: any) => (
+                      <div key={gp.paymentOrderId || gp._id} style={{ padding: '0.65rem', border: '1px solid #E8DFD5', backgroundColor: '#FFFDF9', borderRadius: '6px', fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div>
+                          <strong>{gp.businessPayload?.planTitle || gp.businessPayload?.pujaTitle || gp.purpose}</strong> • <span className="font-mono">{gp.paymentOrderId}</span>
+                          <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
+                            GW: ₹{gp.gatewayAmount || 0} | Wallet: ₹{gp.walletUsedAmount || 0}
+                            {gp.cfPaymentId ? ` • CF Ref: ${gp.cfPaymentId}` : ''}
+                            {Number(gp.refundedAmount || 0) > 0 ? ` • Refunded: ₹${gp.refundedAmount}` : ''}
+                          </div>
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                          <div style={{ fontWeight: 700, color: gp.status === 'PAID' ? '#15803D' : gp.status === 'PENDING' ? '#B45309' : '#B91C1C' }}>
+                            ₹{gp.netPayableAmount || 0} • {gp.status}
+                          </div>
+                          <div style={{ fontSize: '0.7rem', color: '#64748B' }}>
+                            {gp.createdAt ? new Date(gp.createdAt).toLocaleDateString('en-IN') : ''}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '0.8rem', color: '#94A3B8', marginBottom: '1rem' }}>No Cashfree gateway transactions yet.</div>
+                )}
+
                 {/* Palm Readings */}
                 <h4 style={{ margin: '0.75rem 0 0.5rem 0', color: '#8B0D18', fontSize: '0.92rem' }}>
                   Hastarekha Palm Scans ({activityData.palmReadings?.length || 0})

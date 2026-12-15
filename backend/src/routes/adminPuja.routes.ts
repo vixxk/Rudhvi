@@ -84,6 +84,22 @@ import {
   deleteStoreCategory,
 } from '../controllers/storeCategory.controller';
 import { globalSearchAdmin } from '../controllers/adminSearch.controller';
+import {
+  getAdminPayments,
+  getAdminPaymentDetail,
+  reconcileAdminPayment,
+  refundAdminPayment,
+  syncAdminRefundStatus,
+  getAdminPaymentSettings,
+  updateAdminPaymentSettings,
+  testCashfreeGateway,
+  listAdminWalletPlans,
+  createAdminWalletPlan,
+  updateAdminWalletPlan,
+  deleteAdminWalletPlan,
+  listAdminPayouts,
+  processAdminPayout,
+} from '../controllers/adminPayment.controller';
 
 const router = Router();
 
@@ -207,5 +223,23 @@ router.delete('/coupons/:id', deleteAdminCoupon);
 // One-time Revision Spec Demo Seed (safe, idempotent)
 router.get('/seed-revision-demo/status', getRevisionSeedStatusEndpoint);
 router.post('/seed-revision-demo', runRevisionSeedOnceEndpoint);
+
+// Payment Gateway, Reconciliation, Refunds, Settings, Wallet Plans & Astrologer Payouts
+router.get('/payments/settings', getAdminPaymentSettings);
+router.put('/payments/settings', updateAdminPaymentSettings);
+router.post('/payments/test-gateway', testCashfreeGateway);
+router.get('/payments', getAdminPayments);
+router.get('/payments/:paymentOrderId', getAdminPaymentDetail);
+router.post('/payments/:paymentOrderId/reconcile', reconcileAdminPayment);
+router.post('/payments/:paymentOrderId/refund', refundAdminPayment);
+router.post('/payments/:paymentOrderId/refunds/:refundId/sync', syncAdminRefundStatus);
+
+router.get('/wallet-plans', listAdminWalletPlans);
+router.post('/wallet-plans', createAdminWalletPlan);
+router.put('/wallet-plans/:id', updateAdminWalletPlan);
+router.delete('/wallet-plans/:id', deleteAdminWalletPlan);
+
+router.get('/payouts', listAdminPayouts);
+router.put('/payouts/:payoutId/process', processAdminPayout);
 
 export default router;

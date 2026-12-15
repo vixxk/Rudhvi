@@ -7,6 +7,10 @@ import {
 import { ChadhavaBillingCycle } from '../models/pujaCatalog.model';
 import Notification from '../models/notification.model';
 import PushService from '../services/pushService';
+import CashfreeService from '../services/cashfree.service';
+import UserProfile from '../models/userProfile.model';
+import WalletTransaction from '../models/walletTransaction.model';
+import PaymentTransaction from '../models/paymentTransaction.model';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 
 export async function getUserSubscriptions(req: Request, res: Response): Promise<void> {
@@ -112,9 +116,14 @@ export async function cancelSubscription(req: Request, res: Response): Promise<v
     }
 
     sub.status = 'cancelled';
+    sub.mandateStatus = 'cancelled';
     sub.cancelledAt = new Date();
     sub.cancelReason = String(req.body?.reason || 'Cancelled by user');
     await sub.save();
+
+    if (sub.cfSubscriptionId) {
+      await CashfreeService.manageSubscription(sub.cfSubscriptionId, 'CANCEL').catch(() => null);
+    }
 
     if (sub.userId && sub.userId !== 'default_user') {
       await Notification.create({
@@ -157,6 +166,92 @@ export async function listAdminSubscriptions(_req: Request, res: Response): Prom
     sendSuccess(res, 200, 'All Chadhava subscriptions retrieved', subs);
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to list subscriptions');
+  }
+}
+
+export async function renewSubscription(req: Request, res: Response): Promise<void> {
+  try {
+    const id = String(req.params.id || '').trim();
+    const { paymentMode = 'wallet', userId } = req.body || {};
+    const isObjId = mongoose.isValidObjectId(id);
+    const sub = await ChadhavaSubscription.findOne({
+      $or: [{ subscriptionId: id }, ...(isObjId ? [{ _id: id }] : [])],
+    });
+    if (!sub) {
+      sendError(res, 404, 'Subscription not found');
+      return;
+    }
+    if (sub.status === 'cancelled') {
+      sendError(res, 400, 'Cannot renew a cancelled subscription');
+      return;
+    }
+
+    const amount = Number(sub.totalPerCycle || sub.unitPrice || 0);
+    const ownerUserId = String(userId || sub.userId || 'default_user');
+
+    if (paymentMode === 'wallet' && amount > 0) {
+      const updatedUser = await UserProfile.findOneAndUpdate(
+        { userId: ownerUserId, walletBalance: { $gte: amount } },
+        { $inc: { walletBalance: -amount } },
+        { new: true }
+      ).lean();
+
+      if (!updatedUser) {
+        sendError(res, 402, `Insufficient Rudhvi Wallet balance (Required: ₹${amount}) to renew subscription`);
+        return;
+      }
+
+      const paymentOrderId = `CFS_REN_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
+      await WalletTransaction.create({
+        transactionId: `TXN_SUB_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`,
+        userId: ownerUserId,
+        type: 'debit',
+        amount,
+        balanceAfter: Number(updatedUser.walletBalance || 0),
+        title: `Chadhava Renewal: ${sub.chadhavaTitle}`,
+        description: `${sub.billingCycle} renewal for ${sub.packageName}`,
+        category: 'chadhava',
+        paymentMethod: 'Rudhvi Wallet',
+        paymentOrderId,
+        status: 'completed',
+      }).catch(() => null);
+
+      await PaymentTransaction.create({
+        paymentOrderId,
+        purpose: 'chadhava_subscription',
+        userId: ownerUserId,
+        customerName: sub.customerName || 'Devotee',
+        customerPhone: sub.customerPhone || '',
+        grossAmount: amount,
+        netPayableAmount: amount,
+        walletUsedAmount: amount,
+        gatewayAmount: 0,
+        paymentMode: 'wallet',
+        status: 'PAID',
+        cashfreeOrderStatus: 'PAID',
+        paymentMethod: 'Rudhvi Wallet',
+        referenceType: 'ChadhavaSubscription',
+        referenceId: sub.subscriptionId,
+        referenceMongoId: String(sub._id),
+        fulfilled: true,
+        fulfilledAt: new Date(),
+        walletDebited: true,
+        paidAt: new Date(),
+      }).catch(() => null);
+    }
+
+    const baseDate =
+      sub.nextBillingDate && new Date(sub.nextBillingDate) > new Date()
+        ? new Date(sub.nextBillingDate)
+        : new Date();
+    sub.lastPaymentAt = new Date();
+    sub.nextBillingDate = computeNextBillingDate(sub.billingCycle, baseDate);
+    sub.paymentMethod = paymentMode === 'wallet' ? 'Rudhvi Wallet' : 'Cashfree';
+    await sub.save();
+
+    sendSuccess(res, 200, 'Chadhava subscription cycle renewed', sub);
+  } catch (error: any) {
+    sendError(res, 500, error.message || 'Failed to renew subscription');
   }
 }
 

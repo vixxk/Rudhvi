@@ -42,6 +42,7 @@ import AdminPalmReadingsView from './components/AdminPalmReadingsView';
 import OverviewView from './components/OverviewView';
 import GenericSectionView from './components/GenericSectionView';
 import DailyTransactionsView from './components/DailyTransactionsView';
+import PaymentsManagementView from './components/PaymentsManagementView';
 import AbandonedCartsView from './components/AbandonedCartsView';
 import UserManagementView from './components/UserManagementView';
 import AdminFeedbackView from './components/AdminFeedbackView';
@@ -248,6 +249,7 @@ export function App(): React.JSX.Element {
     if (pathname.startsWith('/orders/workflow')) return 'Fulfilment Workflow';
     if (pathname.startsWith('/orders')) return 'Orders & Bookings';
     if (pathname.startsWith('/transactions')) return 'Daily Transactions';
+    if (pathname.startsWith('/payments')) return 'Payments & Gateway';
     if (pathname.startsWith('/abandoned-carts')) return 'Abandoned Carts';
     if (pathname.startsWith('/promotions/sections')) return 'Homepage Sections & Coupons';
     if (pathname.startsWith('/promotions')) return 'Promotional Banners';
@@ -327,6 +329,9 @@ export function App(): React.JSX.Element {
         break;
       case 'transactions':
         navigate('/transactions');
+        break;
+      case 'payments':
+        navigate('/payments');
         break;
       case 'abandoned_carts':
       case 'abandoned-carts':
@@ -599,6 +604,11 @@ export function App(): React.JSX.Element {
             <Route
               path="/transactions"
               element={<DailyTransactionsView />}
+            />
+
+            <Route
+              path="/payments"
+              element={<PaymentsManagementView />}
             />
 
             <Route

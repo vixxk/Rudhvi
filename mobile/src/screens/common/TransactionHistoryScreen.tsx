@@ -17,8 +17,13 @@ import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { useWallet, WalletTransaction } from '../../context/WalletContext';
 import { getTranslation } from '../../i18n/translations';
+import { getPaymentTranslation } from '../../i18n/paymentTranslations';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { fetchWalletBalance } from '../../api/apiClient';
+import {
+  fetchWalletBalance,
+  fetchUserPaymentHistoryApi,
+  verifyPaymentApi,
+} from '../../api/apiClient';
 
 export interface TransactionHistoryScreenProps {
   onBackPress: () => void;
@@ -62,6 +67,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
   const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
   const strings = getTranslation(currentLanguage);
+  const pt = getPaymentTranslation(currentLanguage);
   const { balance: devoteeBalance, transactions: devoteeTransactions, refreshBalance } = useWallet();
 
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
@@ -70,6 +76,8 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [copiedTxId, setCopiedTxId] = useState<string | null>(null);
+  const [gatewayRecords, setGatewayRecords] = useState<any[]>([]);
+  const [verifyingOrderId, setVerifyingOrderId] = useState<string | null>(null);
 
   // Dedicated astrologer transactions state
   const [astroTransactions, setAstroTransactions] = useState<WalletTransaction[]>([]);
@@ -163,39 +171,80 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
     };
   }, [isAstrologer, userId]);
 
-  // Source list of transactions
-  const rawList: WalletTransaction[] = isAstrologer
+  useEffect(() => {
+    if (isAstrologer || !userId) return;
+    let active = true;
+    fetchUserPaymentHistoryApi(userId)
+      .then((res) => {
+        if (active && res?.success && Array.isArray(res?.data?.payments)) {
+          setGatewayRecords(res.data.payments);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isAstrologer, userId]);
+
+  const handleVerifyGatewayOrder = async (paymentOrderId: string) => {
+    if (!paymentOrderId || verifyingOrderId) return;
+    setVerifyingOrderId(paymentOrderId);
+    try {
+      await verifyPaymentApi(paymentOrderId);
+      await refreshBalance().catch(() => {});
+      const hist = await fetchUserPaymentHistoryApi(userId).catch(() => null);
+      if (hist?.success && Array.isArray(hist?.data?.payments)) {
+        setGatewayRecords(hist.data.payments);
+      }
+    } finally {
+      setVerifyingOrderId(null);
+    }
+  };
+
+  // Source list of transactions (merge non-wallet Cashfree gateway attempts like PENDING / FAILED / REFUNDED)
+  const devoteeCombinedList: Array<WalletTransaction & { paymentOrderId?: string; gatewayStatus?: string }> = useMemo(() => {
+    const base = [...devoteeTransactions];
+    const seenOrders = new Set(
+      base.map((t: any) => String(t.paymentOrderId || t.gatewayRef || '')).filter(Boolean)
+    );
+    for (const gp of gatewayRecords) {
+      if (!gp?.paymentOrderId || seenOrders.has(gp.paymentOrderId)) continue;
+      if (gp.fulfilled && gp.status === 'PAID') continue;
+      base.push({
+        transactionId: gp.paymentOrderId,
+        userId,
+        type: gp.status === 'REFUNDED' || gp.status === 'PARTIALLY_REFUNDED' ? 'credit' : 'debit',
+        amount: Number(gp.netPayableAmount || gp.gatewayAmount || 0),
+        balanceAfter: devoteeBalance,
+        title:
+          gp.businessPayload?.planTitle ||
+          gp.businessPayload?.pujaTitle ||
+          gp.purpose ||
+          'Cashfree Checkout',
+        description:
+          gp.failureReason ||
+          `${gp.paymentMethod || gp.paymentMode || 'Cashfree'} • ${gp.status}${
+            gp.cfPaymentId ? ` • Ref ${gp.cfPaymentId}` : ''
+          }`,
+        category: gp.status === 'REFUNDED' || gp.status === 'PARTIALLY_REFUNDED' ? 'refund' : 'recharge',
+        paymentMethod: gp.paymentMethod || gp.paymentMode,
+        status:
+          gp.status === 'PAID' || gp.status === 'REFUNDED'
+            ? 'completed'
+            : gp.status === 'PENDING' || gp.status === 'CREATED'
+            ? 'pending'
+            : 'failed',
+        createdAt: gp.createdAt || new Date().toISOString(),
+        paymentOrderId: gp.paymentOrderId,
+        gatewayStatus: gp.status,
+      });
+    }
+    return base;
+  }, [devoteeTransactions, gatewayRecords, userId, devoteeBalance]);
+
+  const rawList: Array<WalletTransaction & { paymentOrderId?: string; gatewayStatus?: string }> = isAstrologer
     ? astroTransactions
-    : devoteeTransactions.length > 0
-    ? devoteeTransactions
-    : [
-        // Realistic sample transactions for devotee if none yet in DB
-        {
-          transactionId: 'TXN_REC_98124',
-          userId,
-          type: 'credit',
-          amount: 600,
-          bonusAmount: 100,
-          balanceAfter: 600,
-          title: 'Wallet Recharge - Vedic Seeker',
-          description: 'Recharge ₹500 + Bonus ₹100 via UPI',
-          category: 'recharge',
-          status: 'completed',
-          createdAt: new Date(Date.now() - 1000 * 60 * 120).toISOString(),
-        },
-        {
-          transactionId: 'TXN_CHAT_98125',
-          userId,
-          type: 'debit',
-          amount: 50,
-          balanceAfter: 550,
-          title: 'Consultation: Acharya Arjun',
-          description: 'Chat consultation • 2 min @ ₹25/min',
-          category: 'consultation',
-          status: 'completed',
-          createdAt: new Date(Date.now() - 1000 * 60 * 45).toISOString(),
-        },
-      ];
+    : devoteeCombinedList;
 
   const activeBalance = isAstrologer ? astroBalance : devoteeBalance;
 
@@ -215,6 +264,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
         { id: 'video_call', label: 'Video Call' },
         { id: 'puja', label: 'Puja Bookings' },
         { id: 'shop', label: 'Divine Shop' },
+        { id: 'refund', label: 'Refunds' },
       ];
 
   // Filtered transactions
@@ -250,8 +300,9 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
             title.includes('video')
           );
         }
-        if (selectedCategory === 'puja') return cat === 'puja' || title.includes('puja');
+        if (selectedCategory === 'puja') return cat === 'puja' || cat === 'chadhava' || title.includes('puja');
         if (selectedCategory === 'shop') return cat === 'shop' || title.includes('shop');
+        if (selectedCategory === 'refund') return cat === 'refund' || title.includes('refund');
         return true;
       });
     }
@@ -505,10 +556,12 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
             </View>
           </View>
         }
-        renderItem={({ item }) => {
+        renderItem={({ item }: { item: WalletTransaction & { paymentOrderId?: string; gatewayStatus?: string } }) => {
           const isCredit = item.type === 'credit';
           const isCopied = copiedTxId === item.transactionId;
           const displayAmount = getDisplayTxAmount(item);
+          const isFailed = item.status === 'failed';
+          const isPending = item.status === 'pending';
 
           return (
             <View style={styles.transactionCard}>
@@ -531,17 +584,17 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
                       styles.txAmount,
                       {
                         fontSize: scaleFont(15),
-                        color: isCredit ? '#2E7D32' : '#C62828',
+                        color: isFailed ? '#991B1B' : isCredit ? '#2E7D32' : '#C62828',
                       },
                     ]}
                   >
-                    {isCredit ? `+₹${displayAmount}` : `-₹${displayAmount}`}
+                    {isCredit ? `+₹${displayAmount}` : `₹${displayAmount}`}
                   </Text>
                   <View
                     style={[
                       styles.statusBadge,
                       {
-                        backgroundColor: item.status === 'completed' ? '#E8F5E9' : '#FFF3E0',
+                        backgroundColor: isFailed ? '#FEE2E2' : isPending ? '#FFF3E0' : '#E8F5E9',
                       },
                     ]}
                   >
@@ -550,11 +603,11 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
                         styles.statusText,
                         {
                           fontSize: scaleFont(9.5),
-                          color: item.status === 'completed' ? '#2E7D32' : '#E65100',
+                          color: isFailed ? '#B91C1C' : isPending ? '#E65100' : '#2E7D32',
                         },
                       ]}
                     >
-                      {item.status === 'completed' ? 'Success' : 'Pending'}
+                      {item.gatewayStatus || (isFailed ? pt.statusFailed : isPending ? pt.statusPending : pt.statusPaid)}
                     </Text>
                   </View>
                 </View>
@@ -578,13 +631,32 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
                   </Text>
                 </TouchableOpacity>
 
-                <Text
-                  style={[styles.balanceAfterText, { fontSize: scaleFont(11) }]}
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                >
-                  Balance: ₹{Number(item.balanceAfter ?? 0).toLocaleString('en-IN')}
-                </Text>
+                {isPending && (item.paymentOrderId || item.transactionId.startsWith('CF') || item.transactionId.startsWith('RUD_')) ? (
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => handleVerifyGatewayOrder(item.paymentOrderId || item.transactionId)}
+                    style={{
+                      paddingHorizontal: scaleWidth(8),
+                      paddingVertical: scaleHeight(3),
+                      borderRadius: scaleWidth(6),
+                      backgroundColor: '#FFF5EB',
+                      borderWidth: 1,
+                      borderColor: '#D99426',
+                    }}
+                  >
+                    <Text style={{ fontSize: scaleFont(10), fontWeight: '700', color: '#8B5A00' }}>
+                      {verifyingOrderId === (item.paymentOrderId || item.transactionId) ? '...' : pt.verifyGatewayBtn}
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <Text
+                    style={[styles.balanceAfterText, { fontSize: scaleFont(11) }]}
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                  >
+                    Balance: ₹{Number(item.balanceAfter ?? 0).toLocaleString('en-IN')}
+                  </Text>
+                )}
               </View>
             </View>
           );

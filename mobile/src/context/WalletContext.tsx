@@ -30,8 +30,11 @@ export interface WalletTransaction {
   balanceAfter: number;
   title: string;
   description: string;
-  category: 'recharge' | 'puja' | 'consultation' | 'shop' | 'cashback';
+  category: 'recharge' | 'puja' | 'consultation' | 'shop' | 'cashback' | 'chadhava' | 'refund' | 'adjustment' | 'payout';
   paymentMethod?: string;
+  paymentOrderId?: string;
+  gatewayRef?: string;
+  gatewayStatus?: string;
   status: 'completed' | 'pending' | 'failed';
   createdAt: string;
 }
@@ -46,7 +49,7 @@ export interface WalletContextType {
     bonusAmount: number,
     paymentMethod: string,
     planTitle?: string
-  ) => Promise<{ success: boolean; newBalance: number; transactionId?: string; offline?: boolean }>;
+  ) => Promise<{ success: boolean; newBalance: number; transactionId?: string; message?: string }>;
   deduct: (
     amount: number,
     description: string,
@@ -221,7 +224,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }): Rea
       bonusAmount: number,
       paymentMethod: string,
       planTitle = 'Wallet Recharge'
-    ): Promise<{ success: boolean; newBalance: number; transactionId?: string; offline?: boolean }> => {
+    ): Promise<{ success: boolean; newBalance: number; transactionId?: string; message?: string }> => {
       try {
         setIsLoading(true);
         const res = await rechargeWalletApi({
@@ -232,7 +235,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }): Rea
           planTitle,
         });
 
-        if (res?.data) {
+        if (res?.success && res?.data) {
           const newBal = res.data.newBalance;
           setBalance(newBal);
           await AsyncStorage.setItem(`${STORAGE_KEY_WALLET_BALANCE}_${userId}`, String(newBal));
@@ -261,19 +264,18 @@ export function WalletProvider({ children }: { children: React.ReactNode }): Rea
           return { success: true, newBalance: newBal, transactionId: res.data.transactionId };
         }
 
-        // Fallback local credit if offline
-        const offlineAdded = amount + bonusAmount;
-        const offlineNewBal = balance + offlineAdded;
-        setBalance(offlineNewBal);
-        await AsyncStorage.setItem(`${STORAGE_KEY_WALLET_BALANCE}_${userId}`, String(offlineNewBal));
-        return { success: true, newBalance: offlineNewBal, transactionId: `TXN_${Date.now()}`, offline: true };
-      } catch (err) {
+        return {
+          success: false,
+          newBalance: balance,
+          message: res?.message || 'Wallet recharge could not be completed. Use Cashfree Checkout.',
+        };
+      } catch (err: any) {
         console.warn('Recharge error:', err);
-        const offlineAdded = amount + bonusAmount;
-        const offlineNewBal = balance + offlineAdded;
-        setBalance(offlineNewBal);
-        await AsyncStorage.setItem(`${STORAGE_KEY_WALLET_BALANCE}_${userId}`, String(offlineNewBal));
-        return { success: true, newBalance: offlineNewBal, transactionId: `TXN_${Date.now()}`, offline: true };
+        return {
+          success: false,
+          newBalance: balance,
+          message: err?.message || 'Network error while recharging wallet.',
+        };
       } finally {
         setIsLoading(false);
       }
@@ -290,7 +292,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }): Rea
       if (balance < amount) return false;
       try {
         const res = await deductWalletApi({ userId, amount, description, category });
-        const newBal = res?.data?.newBalance ?? Math.max(0, balance - amount);
+        if (!res?.success || res?.data?.newBalance === undefined) {
+          return false;
+        }
+        const newBal = res.data.newBalance;
         setBalance(newBal);
         await AsyncStorage.setItem(`${STORAGE_KEY_WALLET_BALANCE}_${userId}`, String(newBal));
 
@@ -315,10 +320,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }): Rea
 
         return true;
       } catch {
-        const newBal = Math.max(0, balance - amount);
-        setBalance(newBal);
-        await AsyncStorage.setItem(`${STORAGE_KEY_WALLET_BALANCE}_${userId}`, String(newBal));
-        return true;
+        return false;
       }
     },
     [userId, balance]

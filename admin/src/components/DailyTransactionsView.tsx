@@ -31,7 +31,17 @@ interface TransactionSummary {
   consultationsCount: number;
 }
 
-const CATEGORIES = ['All', 'Product Order', 'Online Puja', 'Wallet', 'Consultation'];
+const CATEGORIES = [
+  'All',
+  'Product Order',
+  'Online Puja',
+  'Chadhava',
+  'Wallet',
+  'Consultation',
+  'Gateway Attempt',
+  'Refund',
+  'Astrologer Payout',
+];
 
 const DailyTransactionsView: React.FC = () => {
   const [loading, setLoading] = useState(true);
@@ -429,7 +439,23 @@ const DailyTransactionsView: React.FC = () => {
                       ₹{Number(tx.amount || 0).toLocaleString('en-IN')}
                     </td>
                     <td>
-                      <span className="status-pill" style={{ backgroundColor: '#DCFCE7', color: '#166534' }}>
+                      <span
+                        className="status-pill"
+                        style={{
+                          backgroundColor:
+                            tx.status === 'Failed' || tx.status === 'Refunded'
+                              ? '#FEE2E2'
+                              : tx.status === 'Pending' || tx.status === 'Partially Refunded'
+                              ? '#FEF3C7'
+                              : '#DCFCE7',
+                          color:
+                            tx.status === 'Failed' || tx.status === 'Refunded'
+                              ? '#B91C1C'
+                              : tx.status === 'Pending' || tx.status === 'Partially Refunded'
+                              ? '#B45309'
+                              : '#166534',
+                        }}
+                      >
                         {tx.status || 'Successful'}
                       </span>
                     </td>

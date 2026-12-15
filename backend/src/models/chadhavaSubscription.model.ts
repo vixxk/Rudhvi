@@ -15,9 +15,16 @@ export interface IChadhavaSubscription extends Document {
   unitPrice: number;
   totalPerCycle: number;
   billingCycle: ChadhavaBillingCycle;
-  status: 'active' | 'cancelled';
+  status: 'active' | 'cancelled' | 'paused' | 'past_due';
   nextBillingDate: Date;
   startedAt: Date;
+  lastPaymentAt?: Date;
+  paymentOrderId?: string;
+  cfSubscriptionId?: string;
+  cfPlanId?: string;
+  authLink?: string;
+  mandateStatus?: string;
+  paymentMethod?: string;
   cancelledAt?: Date;
   cancelReason?: string;
   createdAt: Date;
@@ -45,12 +52,19 @@ const chadhavaSubscriptionSchema = new Schema<IChadhavaSubscription>(
     },
     status: {
       type: String,
-      enum: ['active', 'cancelled'],
+      enum: ['active', 'cancelled', 'paused', 'past_due'],
       default: 'active',
       index: true,
     },
     nextBillingDate: { type: Date, required: true },
     startedAt: { type: Date, default: Date.now },
+    lastPaymentAt: { type: Date },
+    paymentOrderId: { type: String, default: '' },
+    cfSubscriptionId: { type: String, default: '' },
+    cfPlanId: { type: String, default: '' },
+    authLink: { type: String, default: '' },
+    mandateStatus: { type: String, default: 'active' },
+    paymentMethod: { type: String, default: 'Cashfree' },
     cancelledAt: { type: Date },
     cancelReason: { type: String, default: '' },
   },

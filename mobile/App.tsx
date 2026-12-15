@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, ActivityIndicator, StyleSheet, Linking, AppState, AppStateStatus } from 'react-native';
+import { View, ActivityIndicator, StyleSheet, Linking, AppState, AppStateStatus, DeviceEventEmitter } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
@@ -389,10 +389,14 @@ function AppContent(): React.JSX.Element {
     if (!isAstrologerAuthenticated && isAuthenticated) {
       if (
         latestMessage.type === 'balance_updated' ||
+        latestMessage.type === 'payment_status_update' ||
         latestMessage.type === 'call_ended' ||
         latestMessage.type === 'call_auto_ended'
       ) {
         refreshBalance().catch(() => {});
+        if (latestMessage.type === 'payment_status_update') {
+          DeviceEventEmitter.emit('RUDHVI_PAYMENT_CALLBACK', latestMessage);
+        }
       }
       return;
     }
@@ -478,11 +482,23 @@ function AppContent(): React.JSX.Element {
     }
   }, [user?.preferredLanguage]);
 
-  // Deep link handler for shared pujas (rudhvi://puja/:id or https://rudhvi.app/puja/:id)
+  // Deep link handler for shared pujas & Cashfree payment callbacks
   useEffect(() => {
     const handleDeepLink = (url: string | null) => {
       if (!url) return;
       try {
+        if (url.includes('payment/callback')) {
+          const orderMatch = url.match(/[?&]order_id=([^&]+)/);
+          const statusMatch = url.match(/[?&]status=([^&]+)/);
+          const orderId = orderMatch?.[1] ? decodeURIComponent(orderMatch[1]) : undefined;
+          const status = statusMatch?.[1] ? decodeURIComponent(statusMatch[1]) : undefined;
+          refreshBalance().catch(() => {});
+          DeviceEventEmitter.emit('RUDHVI_PAYMENT_CALLBACK', {
+            paymentOrderId: orderId,
+            status,
+          });
+          return;
+        }
         const match = url.match(/puja\/([a-zA-Z0-9_\-]+)/);
         if (match && match[1]) {
           const pujaId = match[1];
@@ -500,7 +516,7 @@ function AppContent(): React.JSX.Element {
     Linking.getInitialURL().then(handleDeepLink);
     const sub = Linking.addEventListener('url', (event) => handleDeepLink(event.url));
     return () => sub.remove();
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, navigate, refreshBalance]);
 
   return (
     <>

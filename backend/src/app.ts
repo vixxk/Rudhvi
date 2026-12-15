@@ -38,7 +38,17 @@ if (env.NODE_ENV !== 'test') {
 }
 
 // Body parsing with 85mb limit for media & document uploads (supports up to 60MB video)
-app.use(express.json({ limit: '85mb' }));
+// Also capture rawBody for Cashfree HMAC-SHA256 webhook signature verification
+app.use(
+  express.json({
+    limit: '85mb',
+    verify: (req: any, _res, buf) => {
+      if (buf && buf.length) {
+        req.rawBody = buf.toString('utf8');
+      }
+    },
+  })
+);
 app.use(express.urlencoded({ limit: '85mb', extended: true }));
 
 // Root health route

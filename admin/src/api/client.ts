@@ -1010,3 +1010,111 @@ export function runRevisionSeedOnce() {
 
 
 
+
+// =========================================================================
+// ADMIN CASHFREE PAYMENTS, SETTINGS, WALLET PLANS & ASTROLOGER PAYOUTS
+// =========================================================================
+
+export async function getAdminPayments(params?: {
+  status?: string;
+  purpose?: string;
+  search?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
+  if (params?.purpose && params.purpose !== 'ALL') qs.set('purpose', params.purpose);
+  if (params?.search) qs.set('search', params.search);
+  if (params?.page) qs.set('page', String(params.page));
+  if (params?.limit) qs.set('limit', String(params.limit));
+  const query = qs.toString();
+  return apiRequest<any>(`/admin/payments${query ? `?${query}` : ''}`);
+}
+
+export async function getAdminPaymentDetails(paymentOrderId: string) {
+  return apiRequest<any>(`/admin/payments/${encodeURIComponent(paymentOrderId)}`);
+}
+
+export async function reconcileAdminPayment(paymentOrderId: string) {
+  return apiRequest<any>(`/admin/payments/${encodeURIComponent(paymentOrderId)}/reconcile`, {
+    method: 'POST',
+  });
+}
+
+export async function issueAdminPaymentRefund(
+  paymentOrderId: string,
+  payload: { amount: number; reason?: string; refundTo?: 'gateway' | 'wallet' }
+) {
+  return apiRequest<any>(`/admin/payments/${encodeURIComponent(paymentOrderId)}/refund`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function syncAdminRefundStatus(paymentOrderId: string, refundId: string) {
+  return apiRequest<any>(
+    `/admin/payments/${encodeURIComponent(paymentOrderId)}/refunds/${encodeURIComponent(refundId)}/sync`,
+    { method: 'POST' }
+  );
+}
+
+export async function getAdminPaymentSettings() {
+  return apiRequest<any>('/admin/payments/settings');
+}
+
+export async function updateAdminPaymentSettings(payload: any) {
+  return apiRequest<any>('/admin/payments/settings', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function testCashfreeGatewayConnection() {
+  return apiRequest<any>('/admin/payments/test-gateway', {
+    method: 'POST',
+  });
+}
+
+export async function getAdminWalletPlans() {
+  return apiRequest<any>('/admin/wallet-plans');
+}
+
+export async function createAdminWalletPlan(payload: any) {
+  return apiRequest<any>('/admin/wallet-plans', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateAdminWalletPlan(planId: string, payload: any) {
+  return apiRequest<any>(`/admin/wallet-plans/${encodeURIComponent(planId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteAdminWalletPlan(planId: string) {
+  return apiRequest<any>(`/admin/wallet-plans/${encodeURIComponent(planId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function getAdminAstrologerPayouts(status?: string) {
+  const qs = status && status !== 'ALL' ? `?status=${encodeURIComponent(status)}` : '';
+  return apiRequest<any>(`/admin/payouts${qs}`);
+}
+
+export async function processAdminAstrologerPayout(
+  payoutId: string,
+  payload: {
+    status: 'PROCESSING' | 'PAID' | 'REJECTED' | 'FAILED';
+    utrReference?: string;
+    adminNote?: string;
+  }
+) {
+  return apiRequest<any>(`/admin/payouts/${encodeURIComponent(payoutId)}/process`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}

@@ -74,8 +74,18 @@ export interface IPujaBooking extends Document {
     pincode: string;
   };
   requiresShipping?: boolean;
-  status: 'pending' | 'confirmed' | 'completed';
+  status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
   fulfilmentStatus?: string;
+  paymentStatus?: 'Paid' | 'Pending' | 'Failed' | 'Refunded' | 'Partially Refunded' | 'Cancelled';
+  paymentMethod?: string;
+  paymentOrderId?: string;
+  cfOrderId?: string;
+  cfPaymentId?: string;
+  walletPaidAmount?: number;
+  gatewayPaidAmount?: number;
+  refundedAmount?: number;
+  refundStatus?: 'None' | 'Pending' | 'Partially Refunded' | 'Refunded';
+  paidAt?: Date;
   chadhavaImage?: string;
   courierPartner?: string;
   awbTracking?: string;
@@ -187,12 +197,54 @@ const pujaBookingSchema = new Schema<IPujaBooking>(
     },
     status: {
       type: String,
-      enum: ['pending', 'confirmed', 'completed'],
+      enum: ['pending', 'confirmed', 'completed', 'cancelled'],
       default: 'confirmed',
     },
     fulfilmentStatus: {
       type: String,
       default: 'Confirmed',
+    },
+    paymentStatus: {
+      type: String,
+      enum: ['Paid', 'Pending', 'Failed', 'Refunded', 'Partially Refunded', 'Cancelled'],
+      default: 'Paid',
+    },
+    paymentMethod: {
+      type: String,
+      default: 'Cashfree',
+    },
+    paymentOrderId: {
+      type: String,
+      default: '',
+      index: true,
+    },
+    cfOrderId: {
+      type: String,
+      default: '',
+    },
+    cfPaymentId: {
+      type: String,
+      default: '',
+    },
+    walletPaidAmount: {
+      type: Number,
+      default: 0,
+    },
+    gatewayPaidAmount: {
+      type: Number,
+      default: 0,
+    },
+    refundedAmount: {
+      type: Number,
+      default: 0,
+    },
+    refundStatus: {
+      type: String,
+      enum: ['None', 'Pending', 'Partially Refunded', 'Refunded'],
+      default: 'None',
+    },
+    paidAt: {
+      type: Date,
     },
     chadhavaImage: {
       type: String,

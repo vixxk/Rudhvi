@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -15,10 +15,18 @@ import { useResponsive } from '../../../theme/useResponsive';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { getTranslation } from '../../../i18n/translations';
+import { getPaymentTranslation } from '../../../i18n/paymentTranslations';
+import { useAuth } from '../../../context/AuthContext';
 import { useWallet, WalletPlan } from '../../../context/WalletContext';
 import { useNotifications } from '../../../context/NotificationContext';
+import {
+  fetchPaymentConfigApi,
+  initiatePaymentApi,
+  PaymentGatewayConfigResponse,
+} from '../../../api/apiClient';
 import SunLogo from '../UserDashboard/components/SunLogo';
 import DivineConfirmModal from '../common/DivineConfirmModal';
+import CashfreeCheckoutModal from '../../common/CashfreeCheckoutModal';
 import { RechargeSkeleton } from '../common/Skeleton';
 
 interface RechargeScreenProps {
@@ -37,8 +45,11 @@ export default function RechargeScreen({
   const insets = useSafeAreaInsets();
   const { scaleFont, scaleWidth, scaleHeight, width } = useResponsive();
   const strings = useMemo(() => getTranslation(currentLanguage), [currentLanguage]);
+  const pt = useMemo(() => getPaymentTranslation(currentLanguage), [currentLanguage]);
 
-  const { balance, plans, transactions, recharge, isLoading } = useWallet();
+  const { user } = useAuth();
+  const userId = user?.userId || 'default_user';
+  const { balance, plans, transactions, refreshBalance, isLoading } = useWallet();
   const { addNotification } = useNotifications();
 
   // Scroll and layout refs for smooth auto-slide to proceed button
@@ -49,6 +60,36 @@ export default function RechargeScreen({
   const [selectedPlanId, setSelectedPlanId] = useState<string>('plan_500');
   const [customAmountText, setCustomAmountText] = useState<string>('');
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [paymentConfig, setPaymentConfig] = useState<PaymentGatewayConfigResponse | null>(null);
+  const [gatewaySession, setGatewaySession] = useState<{
+    visible: boolean;
+    paymentOrderId: string | null;
+    checkoutUrl?: string | null;
+    environment?: 'sandbox' | 'production';
+    gatewayAmount: number;
+    creditedAmount: number;
+    rechargeAmount: number;
+    bonusAmount: number;
+  }>({
+    visible: false,
+    paymentOrderId: null,
+    gatewayAmount: 0,
+    creditedAmount: 0,
+    rechargeAmount: 0,
+    bonusAmount: 0,
+  });
+  const [errorModalMessage, setErrorModalMessage] = useState<string>('');
+
+  useEffect(() => {
+    fetchPaymentConfigApi()
+      .then((res) => {
+        if (res?.success && res?.data) setPaymentConfig(res.data);
+      })
+      .catch(() => {});
+  }, []);
+
+  const minRecharge = paymentConfig?.minRechargeAmount || 50;
+  const maxRecharge = paymentConfig?.maxRechargeAmount || 50000;
 
   // Custom modals state to eliminate default alerts
   const [minAmountModalVisible, setMinAmountModalVisible] = useState<boolean>(false);
@@ -57,6 +98,7 @@ export default function RechargeScreen({
     recharge: number;
     bonus: number;
     newBalance: number;
+    gatewayRef?: string;
   } | null>(null);
 
   // Active plan calculation
@@ -123,7 +165,7 @@ export default function RechargeScreen({
   };
 
   const handleProceedPay = async () => {
-    if (rechargeAmount < 50) {
+    if (rechargeAmount < minRecharge || rechargeAmount > maxRecharge) {
       setMinAmountModalVisible(true);
       return;
     }
@@ -131,59 +173,53 @@ export default function RechargeScreen({
     try {
       setIsProcessing(true);
       const planTitle = activePlan ? activePlan.title : `Custom Pack ₹${rechargeAmount}`;
-      const methodLabel = 'UPI / Instant Online';
 
-      const res = await recharge(rechargeAmount, bonusAmount, methodLabel, planTitle);
+      const initRes = await initiatePaymentApi({
+        purpose: 'wallet_recharge',
+        userId,
+        paymentMode: 'cashfree_gateway',
+        planId: activePlan?.planId || '',
+        amount: rechargeAmount,
+        planTitle,
+        customerName: user?.fullName || 'Devotee',
+        customerPhone: user?.mobileNumber || '9999999999',
+        customerEmail: user?.email || undefined,
+      });
 
-      if (res.success) {
-        // Trigger on-app notification immediately (skip remote create when backend already persisted it)
-        const notifTitle = strings.rechargeSuccess || 'Wallet Recharged Successfully! ✨';
-        const notifMessage = `₹${totalCredit} ${strings.rechargeSuccessMsg || 'has been added to your Rudhvi Wallet'}. ${strings.currentBalance || 'Current Balance'}: ₹${res.newBalance}.`;
+      if (!initRes?.success || !initRes?.data) {
+        setErrorModalMessage(initRes?.message || 'Unable to initiate Cashfree payment. Please try again.');
+        return;
+      }
 
-        await addNotification(
-          {
-            title: notifTitle,
-            message: notifMessage,
-            type: 'recharge',
-            actionRoute: 'recharge',
-            iconName: 'wallet-outline',
-            iconColor: '#2E7D32',
-          },
-          { skipRemoteCreate: !res.offline }
-        );
+      const initData = initRes.data;
+      if (initData.requiresGatewayCheckout && initData.paymentOrderId) {
+        setGatewaySession({
+          visible: true,
+          paymentOrderId: initData.paymentOrderId,
+          checkoutUrl: initData.checkoutUrl,
+          environment: initData.environment || 'sandbox',
+          gatewayAmount: initData.gatewayAmount || rechargeAmount,
+          creditedAmount: rechargeAmount + (initData.bonusAmount ?? bonusAmount),
+          rechargeAmount,
+          bonusAmount: initData.bonusAmount ?? bonusAmount,
+        });
+        return;
+      }
 
-        // App-relevant divine success confirmation modal
+      // Immediate fulfillment edge case
+      if (initData.status === 'PAID' || initData.fulfilled) {
+        await refreshBalance().catch(() => {});
+        const newBal = initData.newWalletBalance ?? balance + totalCredit;
         setSuccessModalData({
-          credited: totalCredit,
+          credited: rechargeAmount + (initData.bonusAmount ?? bonusAmount),
           recharge: rechargeAmount,
-          bonus: bonusAmount,
-          newBalance: res.newBalance,
+          bonus: initData.bonusAmount ?? bonusAmount,
+          newBalance: newBal,
+          gatewayRef: initData.cfOrderId || initData.paymentOrderId,
         });
       }
-    } catch {
-      const fallbackBalance = balance + totalCredit;
-      const notifTitle = strings.rechargeSuccess || 'Wallet Recharged Successfully! ✨';
-      const notifMessage = `₹${totalCredit} ${strings.rechargeSuccessMsg || 'has been added to your Rudhvi Wallet'}. ${strings.currentBalance || 'Current Balance'}: ₹${fallbackBalance}.`;
-
-      addNotification(
-        {
-          title: notifTitle,
-          message: notifMessage,
-          type: 'recharge',
-          actionRoute: 'recharge',
-          iconName: 'wallet-outline',
-          iconColor: '#2E7D32',
-        },
-        { skipRemoteCreate: true }
-      ).catch(() => {});
-
-      // In case of network glitch, show success modal fallback or notification
-      setSuccessModalData({
-        credited: totalCredit,
-        recharge: rechargeAmount,
-        bonus: bonusAmount,
-        newBalance: fallbackBalance,
-      });
+    } catch (err: any) {
+      setErrorModalMessage(err?.message || 'Network error while connecting to payment gateway.');
     } finally {
       setIsProcessing(false);
     }
@@ -495,7 +531,7 @@ export default function RechargeScreen({
         >
           <TouchableOpacity
             activeOpacity={0.85}
-            disabled={isProcessing || rechargeAmount < 50}
+            disabled={isProcessing || rechargeAmount < minRecharge || rechargeAmount > maxRecharge}
             onPress={handleProceedPay}
             style={[
               styles.proceedButton,
@@ -503,7 +539,7 @@ export default function RechargeScreen({
                 height: scaleHeight(52),
                 borderRadius: scaleWidth(14),
               },
-              (isProcessing || rechargeAmount < 50) && styles.proceedButtonDisabled,
+              (isProcessing || rechargeAmount < minRecharge || rechargeAmount > maxRecharge) && styles.proceedButtonDisabled,
             ]}
           >
             {isProcessing ? (
@@ -684,8 +720,73 @@ export default function RechargeScreen({
               <Text style={[styles.successModalNewBalLabel, { fontSize: scaleFont(13) }]}>New Wallet Balance:</Text>
               <Text style={[styles.successModalNewBalVal, { fontSize: scaleFont(14) }]}>₹{successModalData?.newBalance}</Text>
             </View>
+            {successModalData?.gatewayRef ? (
+              <Text style={{ fontSize: scaleFont(11), color: '#64748B', marginTop: scaleHeight(6) }}>
+                {pt.gatewayRefLabel}: {successModalData.gatewayRef}
+              </Text>
+            ) : null}
           </View>
         }
+      />
+
+      {/* Payment Error Modal */}
+      <DivineConfirmModal
+        visible={Boolean(errorModalMessage)}
+        onClose={() => setErrorModalMessage('')}
+        onConfirm={() => setErrorModalMessage('')}
+        title={pt.cfFailedTitle}
+        message={errorModalMessage}
+        iconName="alert-circle-outline"
+        iconColor="#C62828"
+        iconBg="#FFEBEE"
+        confirmText={pt.cfCloseModal}
+        singleButton
+      />
+
+      {/* Cashfree Hosted Checkout Modal */}
+      <CashfreeCheckoutModal
+        visible={gatewaySession.visible}
+        paymentOrderId={gatewaySession.paymentOrderId}
+        checkoutUrl={gatewaySession.checkoutUrl}
+        environment={gatewaySession.environment}
+        totalAmount={gatewaySession.rechargeAmount}
+        gatewayAmount={gatewaySession.gatewayAmount}
+        currentLanguage={currentLanguage}
+        onSuccess={async (verifyData) => {
+          setGatewaySession((prev) => ({ ...prev, visible: false }));
+          await refreshBalance().catch(() => {});
+          const finalBalance = verifyData?.newWalletBalance ?? verifyData?.fulfillment?.newWalletBalance ?? balance + gatewaySession.creditedAmount;
+          const notifTitle = strings.rechargeSuccess || 'Wallet Recharged Successfully! ✨';
+          const notifMessage = `₹${gatewaySession.creditedAmount} ${strings.rechargeSuccessMsg || 'has been added to your Rudhvi Wallet'}. ${strings.currentBalance || 'Current Balance'}: ₹${finalBalance}.`;
+          addNotification(
+            {
+              title: notifTitle,
+              message: notifMessage,
+              type: 'recharge',
+              actionRoute: 'recharge',
+              iconName: 'wallet-outline',
+              iconColor: '#2E7D32',
+            },
+            { skipRemoteCreate: true }
+          ).catch(() => {});
+          setSuccessModalData({
+            credited: gatewaySession.creditedAmount,
+            recharge: gatewaySession.rechargeAmount,
+            bonus: gatewaySession.bonusAmount,
+            newBalance: finalBalance,
+            gatewayRef: verifyData?.cfPaymentId || verifyData?.paymentOrderId,
+          });
+        }}
+        onCancelOrClose={(reason) => {
+          setGatewaySession((prev) => ({ ...prev, visible: false }));
+          if (reason && reason !== 'Cancelled') {
+            setErrorModalMessage(reason);
+          }
+        }}
+        onRetry={() => {
+          setGatewaySession((prev) => ({ ...prev, visible: false }));
+          handleProceedPay();
+        }}
       />
     </View>
   );

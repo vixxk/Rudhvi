@@ -554,12 +554,23 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <span style={{ color: '#16A34A', fontWeight: 800, fontSize: '1rem' }}>✓</span>
                 <span style={{ fontWeight: 600, color: '#15803D', fontSize: '0.85rem' }}>
-                  Server-side payment verification active
+                  Server-side Cashfree &amp; Wallet verification active ({String(metrics?.paymentIntegrity?.environment || 'sandbox').toUpperCase()})
                 </span>
               </div>
-              <span style={{ fontSize: '0.78rem', color: '#64748B' }}>
-                Cashfree references reconciled
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.78rem', color: '#64748B' }}>
+                  {metrics?.paymentIntegrity?.paidGatewayCount || 0} Paid • {metrics?.paymentIntegrity?.pendingGatewayCount || 0} Pending • ₹{Number(metrics?.paymentIntegrity?.totalGatewayRefunded || 0).toLocaleString('en-IN')} Refunded • {metrics?.paymentIntegrity?.pendingPayoutsCount || 0} Payouts Pending
+                </span>
+                {onNavigate && (
+                  <button
+                    className="table-link-btn"
+                    onClick={() => onNavigate('payments')}
+                    style={{ fontSize: '0.78rem' }}
+                  >
+                    Payments Suite →
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

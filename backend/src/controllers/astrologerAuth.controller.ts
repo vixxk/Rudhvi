@@ -4,6 +4,10 @@ import { AstrologerAccount } from '../models/astrologerAccount.model';
 import { Astrologer } from '../models/astrologer.model';
 import { ConsultationSession } from '../models/consultationChat.model';
 import UserProfile from '../models/userProfile.model';
+import AstrologerPayout from '../models/astrologerPayout.model';
+import WalletTransaction from '../models/walletTransaction.model';
+import { loadPaymentSettings } from '../models/paymentSettings.model';
+import Notification from '../models/notification.model';
 import { inMemoryDevotees } from './userAuth.controller';
 import { sendSuccess, sendError } from '../utils/apiResponse';
 import { uploadBufferToS3 } from '../utils/s3';
@@ -21,6 +25,71 @@ function sanitizeAstrologerAccount(acc: any) {
 }
 
 export const inMemoryAstrologerAccounts = new Map<string, any>();
+
+async function computeAstrologerEarningsAndPayouts(
+  account: any,
+  earningsFromSessions = 0
+): Promise<{
+  overallEarnings: number;
+  totalCommittedPayouts: number;
+  availableBalance: number;
+}> {
+  let totalCommittedPayouts = 0;
+  let extraSessionEarnings = earningsFromSessions;
+
+  if (mongoose.connection.readyState === 1 && account?._id) {
+    const resolvedAstroId = String(account._id);
+    if (!extraSessionEarnings) {
+      const idTerms: string[] = [resolvedAstroId];
+      if (account.email) {
+        const linkedProfile = await Astrologer.findOne(
+          { email: account.email },
+          '_id'
+        ).lean();
+        if (linkedProfile?._id) idTerms.push(String(linkedProfile._id));
+      }
+      const nameCandidates = Array.from(
+        new Set([account.displayName, account.name].filter(Boolean) as string[])
+      );
+      const nameClauses = nameCandidates.map((n) => ({
+        astrologerName: new RegExp(`^${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+      }));
+      const billedSessions = await ConsultationSession.find(
+        {
+          $or: [
+            { astrologerId: { $in: idTerms } },
+            ...nameClauses,
+          ],
+        },
+        'totalBilled'
+      ).lean();
+      extraSessionEarnings = billedSessions.reduce(
+        (sum: number, s: any) => sum + (Number(s.totalBilled) || 0),
+        0
+      );
+    }
+
+    const committedPayouts = await AstrologerPayout.find(
+      {
+        astrologerId: resolvedAstroId,
+        status: { $in: ['REQUESTED', 'PROCESSING', 'PAID'] },
+      },
+      'requestedAmount'
+    ).lean();
+    totalCommittedPayouts = committedPayouts.reduce(
+      (sum: number, p: any) => sum + (Number(p.requestedAmount) || 0),
+      0
+    );
+  }
+
+  const overallEarnings = Math.max(
+    extraSessionEarnings,
+    Number(account?.totalEarnings || 0),
+    Number(account?.walletBalance || 0) + totalCommittedPayouts
+  );
+  const availableBalance = Math.max(0, overallEarnings - totalCommittedPayouts);
+  return { overallEarnings, totalCommittedPayouts, availableBalance };
+}
 
 export async function loginAstrologer(req: Request, res: Response): Promise<void> {
   try {
@@ -291,11 +360,8 @@ export async function getAstrologerMe(req: Request, res: Response): Promise<void
       completedFromSessions,
       Number(account.completedConsultations || 0)
     );
-    const overallEarnings = Math.max(
-      earningsFromSessions,
-      Number(account.totalEarnings || 0),
-      Number(account.walletBalance || 0)
-    );
+    const { overallEarnings, totalCommittedPayouts, availableBalance } =
+      await computeAstrologerEarningsAndPayouts(account, earningsFromSessions);
 
     sendSuccess(res, 200, 'Astrologer session verified', {
       astrologer: sanitizeAstrologerAccount(account),
@@ -303,7 +369,8 @@ export async function getAstrologerMe(req: Request, res: Response): Promise<void
         totalRequests,
         completedConsultations: overallCompleted,
         totalEarnings: overallEarnings,
-        walletBalance: Number(account.walletBalance ?? overallEarnings),
+        walletBalance: availableBalance,
+        committedPayouts: totalCommittedPayouts,
         audioEarnings,
         videoEarnings,
         chatEarnings,
@@ -931,5 +998,159 @@ export async function getAstrologerApplicationStatus(req: Request, res: Response
     });
   } catch (error: any) {
     sendError(res, 500, error.message || 'Failed to check status');
+  }
+}
+
+export async function getAstrologerPayouts(req: Request, res: Response): Promise<void> {
+  try {
+    const astrologerId = String(req.query.astrologerId || '').trim();
+    const astrologerName = String(req.query.astrologerName || '').trim();
+    const orFilter: any[] = [];
+    if (astrologerId) orFilter.push({ astrologerId });
+    if (astrologerName) orFilter.push({ astrologerName });
+
+    const payouts = await AstrologerPayout.find(orFilter.length ? { $or: orFilter } : {})
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+
+    sendSuccess(res, 200, 'Astrologer payouts fetched', payouts);
+  } catch (error: any) {
+    sendError(res, 500, error.message || 'Failed to load payouts');
+  }
+}
+
+export async function requestAstrologerPayout(req: Request, res: Response): Promise<void> {
+  try {
+    const {
+      astrologerId,
+      astrologerName,
+      amount,
+      payoutMode = 'UPI',
+      payoutUpiId,
+      bankAccountNumber,
+      bankIfscCode,
+      accountHolder,
+    } = req.body || {};
+
+    const reqAmount = Number(amount);
+    if (!reqAmount || isNaN(reqAmount) || reqAmount <= 0) {
+      sendError(res, 400, 'Please enter a valid payout amount');
+      return;
+    }
+
+    const settings = await loadPaymentSettings();
+    if (reqAmount < settings.minAstrologerPayout) {
+      sendError(res, 400, `Minimum payout withdrawal is ₹${settings.minAstrologerPayout}`);
+      return;
+    }
+
+    let account: any = null;
+    if (mongoose.connection.readyState === 1) {
+      const isObjId = astrologerId && mongoose.isValidObjectId(astrologerId);
+      account = await AstrologerAccount.findOne({
+        $or: [
+          ...(isObjId ? [{ _id: astrologerId }] : []),
+          ...(astrologerName ? [{ name: astrologerName }, { displayName: astrologerName }] : []),
+        ],
+      });
+    }
+
+    if (!account) {
+      sendError(res, 404, 'Astrologer account not found');
+      return;
+    }
+
+    const resolvedAstroId = String(account._id);
+    const resolvedAstroName = account.displayName || account.name || astrologerName || 'Astrologer';
+    const { overallEarnings, availableBalance: available } =
+      await computeAstrologerEarningsAndPayouts(account);
+
+    if (available < reqAmount) {
+      sendError(
+        res,
+        400,
+        `Insufficient payout balance. Available: ₹${available}, Requested: ₹${reqAmount}`
+      );
+      return;
+    }
+
+    const resolvedUpi = String(payoutUpiId || account.payoutUpiId || '').trim();
+    const resolvedBankAcc = String(bankAccountNumber || account.bankAccountNumber || '').trim();
+    const resolvedIfsc = String(bankIfscCode || account.bankIfscCode || '').trim();
+    const mode = payoutMode === 'BANK' || (!resolvedUpi && resolvedBankAcc) ? 'BANK' : 'UPI';
+
+    if (mode === 'UPI' && !resolvedUpi) {
+      sendError(res, 400, 'Please configure your Payout UPI ID in Profile before requesting payout.');
+      return;
+    }
+    if (mode === 'BANK' && (!resolvedBankAcc || !resolvedIfsc)) {
+      sendError(res, 400, 'Please configure Bank Account Number and IFSC Code for bank transfer.');
+      return;
+    }
+
+    // Deduct balance cleanly and sync totalEarnings so historical payouts stay accounted for
+    const nextBalance = Math.max(0, available - reqAmount);
+    account.walletBalance = nextBalance;
+    if (overallEarnings > Number(account.totalEarnings || 0)) {
+      account.totalEarnings = overallEarnings;
+    }
+    if (resolvedUpi && !account.payoutUpiId) account.payoutUpiId = resolvedUpi;
+    await account.save();
+
+    const platformFeeAmount = Math.round((reqAmount * (settings.platformFeePercentage || 0)) / 100);
+    const tdsAmount = Math.round((reqAmount * (settings.tdsPercentage || 0)) / 100);
+    const netPayoutAmount = Math.max(0, reqAmount - platformFeeAmount - tdsAmount);
+
+    const payoutId = `PAYOUT_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
+    const walletTransactionId = `TXN_PO_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
+
+    const payout = await AstrologerPayout.create({
+      payoutId,
+      astrologerId: resolvedAstroId,
+      astrologerName: resolvedAstroName,
+      payoutMode: mode,
+      payoutUpiId: resolvedUpi,
+      bankAccountNumber: resolvedBankAcc,
+      bankIfscCode: resolvedIfsc,
+      accountHolder: accountHolder || account.accountHolder || resolvedAstroName,
+      requestedAmount: reqAmount,
+      platformFeeAmount,
+      tdsAmount,
+      netPayoutAmount,
+      status: 'REQUESTED',
+      walletTransactionId,
+    });
+
+    await WalletTransaction.create({
+      transactionId: walletTransactionId,
+      userId: resolvedAstroId,
+      type: 'debit',
+      amount: reqAmount,
+      balanceAfter: nextBalance,
+      title: `Payout Request (${payoutId})`,
+      description: `Requested ₹${reqAmount} (Net: ₹${netPayoutAmount}) to ${mode === 'UPI' ? resolvedUpi : `Bank ••••${resolvedBankAcc.slice(-4)}`}`,
+      category: 'payout',
+      paymentMethod: mode,
+      gatewayRef: payoutId,
+      status: 'pending',
+    }).catch(() => null);
+
+    await Notification.create({
+      notificationId: `NOTIF_PO_${Date.now()}`,
+      userId: resolvedAstroId,
+      title: 'Payout Request Submitted ✨',
+      message: `Your withdrawal of ₹${reqAmount} (Net payable: ₹${netPayoutAmount}) is queued for settlement.`,
+      type: 'recharge',
+      isRead: false,
+      actionRoute: 'astrologer_dashboard',
+    }).catch(() => null);
+
+    sendSuccess(res, 201, 'Payout request submitted for settlement', {
+      payout,
+      newBalance: nextBalance,
+    });
+  } catch (error: any) {
+    sendError(res, 500, error.message || 'Failed to submit payout request');
   }
 }

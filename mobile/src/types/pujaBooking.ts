@@ -131,8 +131,19 @@ export interface PujaBookingPayload {
 
 export interface PujaBookingRecord extends PujaBookingPayload {
   _id: string;
-  status: 'pending' | 'confirmed' | 'completed';
+  status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
   fulfilmentStatus?: string;
+  paymentStatus?: string;
+  paymentMethod?: string;
+  paymentOrderId?: string;
+  cfOrderId?: string;
+  cfPaymentId?: string;
+  gatewayRef?: string;
+  walletPaidAmount?: number;
+  gatewayPaidAmount?: number;
+  refundedAmount?: number;
+  refundStatus?: 'NONE' | 'PARTIAL' | 'FULL';
+  paidAt?: string;
   chadhavaImage?: string;
   proofVideoUrl?: string;
   proofImageUrl?: string;
@@ -160,8 +171,13 @@ export interface ChadhavaSubscriptionRecord {
   unitPrice: number;
   totalPerCycle: number;
   billingCycle: ChadhavaBillingCycle;
-  status: 'active' | 'cancelled';
+  status: 'active' | 'cancelled' | 'paused' | 'past_due';
   nextBillingDate: string;
+  lastPaymentAt?: string;
+  paymentOrderId?: string;
+  cfSubscriptionId?: string;
+  mandateStatus?: string;
+  paymentMethod?: string;
   startedAt: string;
   cancelledAt?: string;
 }

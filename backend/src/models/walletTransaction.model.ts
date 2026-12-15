@@ -9,8 +9,13 @@ export interface IWalletTransaction extends Document {
   balanceAfter: number;
   title: string;
   description: string;
-  category: 'recharge' | 'puja' | 'consultation' | 'shop' | 'cashback';
+  category: 'recharge' | 'puja' | 'chadhava' | 'consultation' | 'shop' | 'cashback' | 'refund' | 'adjustment' | 'payout';
   paymentMethod?: string;
+  paymentOrderId?: string;
+  cfOrderId?: string;
+  cfPaymentId?: string;
+  gatewayRef?: string;
+  refundId?: string;
   status: 'completed' | 'pending' | 'failed';
   metadata?: Record<string, any>;
   createdAt: Date;
@@ -29,10 +34,15 @@ const walletTransactionSchema = new Schema<IWalletTransaction>(
     description: { type: String, default: '' },
     category: {
       type: String,
-      enum: ['recharge', 'puja', 'consultation', 'shop', 'cashback'],
+      enum: ['recharge', 'puja', 'chadhava', 'consultation', 'shop', 'cashback', 'refund', 'adjustment', 'payout'],
       default: 'recharge',
     },
     paymentMethod: { type: String, default: 'UPI' },
+    paymentOrderId: { type: String, default: '', index: true },
+    cfOrderId: { type: String, default: '' },
+    cfPaymentId: { type: String, default: '' },
+    gatewayRef: { type: String, default: '' },
+    refundId: { type: String, default: '' },
     status: { type: String, enum: ['completed', 'pending', 'failed'], default: 'completed' },
     metadata: { type: Schema.Types.Mixed, default: {} },
   },

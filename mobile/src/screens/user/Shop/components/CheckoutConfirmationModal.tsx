@@ -13,6 +13,8 @@ import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { getTranslation } from '../../../../i18n/translations';
+import PaymentMethodSelector from '../../../common/PaymentMethodSelector';
+import { MobilePaymentMode, PaymentGatewayConfigResponse } from '../../../../api/apiClient';
 import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 import SunLogo from '../../UserDashboard/components/SunLogo';
 
@@ -20,6 +22,10 @@ export interface CheckoutConfirmationModalProps {
   visible: boolean;
   onClose: () => void;
   onConfirm: () => void;
+  selectedPaymentMode?: MobilePaymentMode;
+  onSelectPaymentMode?: (mode: MobilePaymentMode) => void;
+  walletBalance?: number;
+  paymentConfig?: Partial<PaymentGatewayConfigResponse> | null;
   itemsCount: number;
   subtotal: number;
   deliveryFee: number;
@@ -36,6 +42,10 @@ export default function CheckoutConfirmationModal({
   visible,
   onClose,
   onConfirm,
+  selectedPaymentMode = 'cashfree_gateway',
+  onSelectPaymentMode,
+  walletBalance = 0,
+  paymentConfig,
   itemsCount,
   subtotal,
   deliveryFee,
@@ -223,6 +233,18 @@ export default function CheckoutConfirmationModal({
                 </Text>
               </View>
             </View>
+
+            {/* Payment Method Selector */}
+            {onSelectPaymentMode && (
+              <PaymentMethodSelector
+                totalPayable={totalAmount}
+                walletBalance={walletBalance}
+                selectedMode={selectedPaymentMode}
+                onSelectMode={onSelectPaymentMode}
+                config={paymentConfig}
+                currentLanguage={currentLanguage}
+              />
+            )}
 
             {/* Vedic Energization Guarantee */}
             <View style={[styles.guaranteeBox, { marginTop: scaleHeight(10), padding: scaleWidth(10), borderRadius: scaleWidth(12) }]}>

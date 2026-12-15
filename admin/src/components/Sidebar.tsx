@@ -22,6 +22,7 @@ export type AdminTab =
   | 'kundlis'
   | 'orders_bookings'
   | 'transactions'
+  | 'payments'
   | 'abandoned_carts'
   | 'promotions'
   | 'feedback';
@@ -196,6 +197,14 @@ const renderNavIcon = (id: AdminTab) => {
           <path d="M11 10.5l4.5 6.5" />
         </svg>
       );
+    case 'payments':
+      return (
+        <svg {...commonProps}>
+          <rect x="2" y="5" width="20" height="14" rx="2" ry="2" />
+          <line x1="2" y1="10" x2="22" y2="10" />
+          <line x1="6" y1="15" x2="10" y2="15" />
+        </svg>
+      );
     case 'abandoned_carts':
       return (
         <svg {...commonProps}>
@@ -260,6 +269,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'kundlis', label: 'User Kundlis', icon: renderNavIcon('kundlis'), path: '/kundlis' },
   { id: 'orders_bookings', label: 'Orders & Bookings', icon: renderNavIcon('orders_bookings'), path: '/orders' },
   { id: 'transactions', label: 'Daily Transactions', icon: renderNavIcon('transactions'), path: '/transactions' },
+  { id: 'payments', label: 'Payments & Gateway', icon: renderNavIcon('payments'), path: '/payments' },
   { id: 'abandoned_carts', label: 'Abandoned Carts', icon: renderNavIcon('abandoned_carts'), path: '/abandoned-carts' },
   { id: 'promotions', label: 'Promotional Banners', icon: renderNavIcon('promotions'), path: '/promotions' },
   { id: 'feedback', label: 'App Feedbacks', icon: renderNavIcon('feedback'), path: '/feedback' },

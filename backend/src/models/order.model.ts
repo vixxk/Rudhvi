@@ -33,9 +33,18 @@ export interface IOrder extends Document {
   couponCode?: string;
   deliveryFee: number;
   totalAmount: number;
-  paymentStatus: 'Paid' | 'Pending';
+  paymentStatus: 'Paid' | 'Pending' | 'Failed' | 'Refunded' | 'Partially Refunded' | 'Cancelled';
   paymentMethod: string;
-  fulfilmentStatus: 'Packing' | 'Shipped' | 'Out for Delivery' | 'Completed';
+  paymentOrderId?: string;
+  cfOrderId?: string;
+  cfPaymentId?: string;
+  gatewayRef?: string;
+  walletPaidAmount?: number;
+  gatewayPaidAmount?: number;
+  refundedAmount?: number;
+  refundStatus?: 'None' | 'Pending' | 'Partially Refunded' | 'Refunded';
+  paidAt?: Date;
+  fulfilmentStatus: 'Packing' | 'Packed' | 'Shipped' | 'Out for Delivery' | 'Delivered' | 'Completed' | 'Cancelled';
   awbTracking?: string;
   courierPartner?: string;
   trackingLink?: string;
@@ -103,16 +112,53 @@ const orderSchema = new Schema<IOrder>(
     totalAmount: { type: Number, required: true },
     paymentStatus: {
       type: String,
-      enum: ['Paid', 'Pending'],
+      enum: ['Paid', 'Pending', 'Failed', 'Refunded', 'Partially Refunded', 'Cancelled'],
       default: 'Paid',
     },
     paymentMethod: {
       type: String,
       default: 'UPI',
     },
+    paymentOrderId: {
+      type: String,
+      default: '',
+      index: true,
+    },
+    cfOrderId: {
+      type: String,
+      default: '',
+    },
+    cfPaymentId: {
+      type: String,
+      default: '',
+    },
+    gatewayRef: {
+      type: String,
+      default: '',
+    },
+    walletPaidAmount: {
+      type: Number,
+      default: 0,
+    },
+    gatewayPaidAmount: {
+      type: Number,
+      default: 0,
+    },
+    refundedAmount: {
+      type: Number,
+      default: 0,
+    },
+    refundStatus: {
+      type: String,
+      enum: ['None', 'Pending', 'Partially Refunded', 'Refunded'],
+      default: 'None',
+    },
+    paidAt: {
+      type: Date,
+    },
     fulfilmentStatus: {
       type: String,
-      enum: ['Packing', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Completed'],
+      enum: ['Packing', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Completed', 'Cancelled'],
       default: 'Packing',
     },
     awbTracking: {

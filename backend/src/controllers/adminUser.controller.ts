@@ -8,6 +8,7 @@ import { PalmReading } from '../models/palmReading.model';
 import { Kundli } from '../models/kundli.model';
 import { Rashifal } from '../models/rashifal.model';
 import { WalletTransaction } from '../models/walletTransaction.model';
+import PaymentTransaction from '../models/paymentTransaction.model';
 import Notification from '../models/notification.model';
 import PushService from '../services/pushService';
 import sseService from '../services/sseService';
@@ -272,10 +273,11 @@ export async function getUserActivity(req: Request, res: Response): Promise<void
     }).lean();
     const lookupIds = Array.from(new Set([id, userObj?.userId].filter(Boolean) as string[]));
 
-    const [orders, pujas, txns, consultations, aiChats, palmReadings, kundlis, rashifals] = await Promise.all([
+    const [orders, pujas, txns, paymentTransactions, consultations, aiChats, palmReadings, kundlis, rashifals] = await Promise.all([
       Order.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(15).lean(),
       PujaBooking.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(15).lean(),
       WalletTransaction.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(25).lean(),
+      PaymentTransaction.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(25).lean(),
       ConsultationSession.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(20).lean(),
       AiChatSession.find({ userId: { $in: lookupIds } }).sort({ updatedAt: -1 }).limit(15).lean(),
       PalmReading.find({ userId: { $in: lookupIds } }).sort({ createdAt: -1 }).limit(15).lean(),
@@ -288,6 +290,7 @@ export async function getUserActivity(req: Request, res: Response): Promise<void
       orders,
       pujas,
       transactions: txns,
+      paymentTransactions,
       consultations,
       aiChats,
       palmReadings,

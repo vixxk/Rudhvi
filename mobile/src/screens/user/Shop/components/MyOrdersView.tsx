@@ -15,8 +15,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { useAuth } from '../../../../context/AuthContext';
-import { fetchUserOrdersApi } from '../../../../api/apiClient';
+import { useWallet } from '../../../../context/WalletContext';
+import { fetchUserOrdersApi, requestRefundOrCancelApi } from '../../../../api/apiClient';
 import { getTranslation } from '../../../../i18n/translations';
+import { getPaymentTranslation } from '../../../../i18n/paymentTranslations';
+import DivineConfirmModal from '../../common/DivineConfirmModal';
 import { resolveStoreImage } from '../../../../utils/productImageUtils';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { OrderListSkeleton } from '../../common/Skeleton';
@@ -84,8 +87,10 @@ export default function MyOrdersView({
 }: MyOrdersViewProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
+  const { refreshBalance } = useWallet();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
   const strings = useMemo(() => getTranslation(currentLanguage), [currentLanguage]);
+  const pt = useMemo(() => getPaymentTranslation(currentLanguage), [currentLanguage]);
   const userId = user?.userId || 'default_user';
 
   const { latestMessage } = useSSE(userId);
@@ -95,6 +100,9 @@ export default function MyOrdersView({
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [fullscreenImage, setFullscreenImage] = useState<{ source: any; title: string } | null>(null);
   const [highlightedOrderKey, setHighlightedOrderKey] = useState<string>('');
+  const [refundTargetOrder, setRefundTargetOrder] = useState<any | null>(null);
+  const [isRefunding, setIsRefunding] = useState(false);
+  const [refundFeedback, setRefundFeedback] = useState<{ title: string; message: string; isError?: boolean } | null>(null);
   const scrollViewRef = useRef<React.ElementRef<typeof ScrollView> | null>(null);
   const cardOffsetsRef = useRef<Record<string, number>>({});
   const focusedTargetRef = useRef<string>('');
@@ -138,6 +146,43 @@ export default function MyOrdersView({
     } finally {
       setIsLoading(false);
       setRefreshing(false);
+    }
+  };
+
+  const handleConfirmRefundOrder = async () => {
+    if (!refundTargetOrder || isRefunding) return;
+    setIsRefunding(true);
+    try {
+      const refId = String(refundTargetOrder.orderId || refundTargetOrder._id);
+      const res = await requestRefundOrCancelApi({
+        userId,
+        referenceType: 'Order',
+        referenceId: refId,
+        reason: 'Cancelled by devotee from My Orders',
+      });
+      setRefundTargetOrder(null);
+      if (res?.success) {
+        await Promise.all([loadOrders(true), refreshBalance()]).catch(() => {});
+        setRefundFeedback({
+          title: pt.refundSuccessTitle,
+          message: res?.message || 'Your order has been cancelled and refund initiated.',
+        });
+      } else {
+        setRefundFeedback({
+          title: pt.cfFailedTitle,
+          message: res?.message || 'Unable to process cancellation right now.',
+          isError: true,
+        });
+      }
+    } catch (err: any) {
+      setRefundTargetOrder(null);
+      setRefundFeedback({
+        title: pt.cfFailedTitle,
+        message: err?.message || 'Unable to process cancellation right now.',
+        isError: true,
+      });
+    } finally {
+      setIsRefunding(false);
     }
   };
 
@@ -476,11 +521,87 @@ export default function MyOrdersView({
                     ₹{order.totalAmount}
                   </Text>
                 </View>
+
+                {/* Payment Metadata & Refund/Cancel Action */}
+                <View
+                  style={{
+                    marginTop: scaleHeight(8),
+                    paddingTop: scaleHeight(8),
+                    borderTopWidth: 1,
+                    borderTopColor: statusTheme.dividerColor,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: scaleWidth(6),
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: scaleFont(11), color: '#57534E', fontWeight: '600' }}>
+                      {(order.paymentStatus || 'Paid')} • {order.paymentMethod || 'Online'}
+                      {Number(order.refundedAmount || 0) > 0 ? ` • Refunded ₹${order.refundedAmount}` : ''}
+                    </Text>
+                    {(order.cfPaymentId || order.gatewayRef || order.paymentOrderId) ? (
+                      <Text style={{ fontSize: scaleFont(10), color: '#78716C', marginTop: 2 }} numberOfLines={1}>
+                        Ref: {order.cfPaymentId || order.gatewayRef || order.paymentOrderId}
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  {status !== 'Cancelled' &&
+                    status !== 'Delivered' &&
+                    status !== 'Completed' &&
+                    order.paymentStatus !== 'Refunded' && (
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => setRefundTargetOrder(order)}
+                        style={{
+                          paddingHorizontal: scaleWidth(10),
+                          paddingVertical: scaleHeight(6),
+                          borderRadius: scaleWidth(8),
+                          borderWidth: 1,
+                          borderColor: '#DC2626',
+                          backgroundColor: '#FEF2F2',
+                        }}
+                      >
+                        <Text style={{ fontSize: scaleFont(11), fontWeight: '700', color: '#B91C1C' }}>
+                          {pt.cancelAndRefundBtn}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                </View>
               </View>
             );
           })
         )}
       </ScrollView>
+
+      <DivineConfirmModal
+        visible={Boolean(refundTargetOrder)}
+        onClose={() => (isRefunding ? undefined : setRefundTargetOrder(null))}
+        onConfirm={handleConfirmRefundOrder}
+        title={pt.confirmCancelRefundTitle}
+        message={pt.confirmCancelRefundMsg}
+        confirmText={pt.confirmCancelYes}
+        cancelText={pt.confirmCancelNo}
+        iconName="refresh-circle-outline"
+        iconColor="#DC2626"
+        iconBg="#FEF2F2"
+        isDestructive
+      />
+
+      <DivineConfirmModal
+        visible={Boolean(refundFeedback)}
+        onClose={() => setRefundFeedback(null)}
+        onConfirm={() => setRefundFeedback(null)}
+        title={refundFeedback?.title || pt.refundSuccessTitle}
+        message={refundFeedback?.message || ''}
+        iconName={refundFeedback?.isError ? 'alert-circle-outline' : 'checkmark-circle-outline'}
+        iconColor={refundFeedback?.isError ? '#C62828' : '#2E7D32'}
+        iconBg={refundFeedback?.isError ? '#FFEBEE' : '#E8F5E9'}
+        confirmText={pt.cfDoneContinue}
+        singleButton
+      />
 
       {/* Fullscreen Item Image Viewer Modal */}
       <Modal

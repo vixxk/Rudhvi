@@ -23,12 +23,19 @@ import {
 import { CouponValidationResult } from '../../../types/product';
 import {
   createPujaBooking,
+  fetchPaymentConfigApi,
+  initiatePaymentApi,
+  MobilePaymentMode,
+  PaymentGatewayConfigResponse,
   fetchPublicPujas,
   fetchPublicPujaById,
   fetchPublicPujaMeta,
 } from '../../../api/apiClient';
 import { useNotifications } from '../../../context/NotificationContext';
 import { useAuth } from '../../../context/AuthContext';
+import { useWallet } from '../../../context/WalletContext';
+import { getPaymentTranslation } from '../../../i18n/paymentTranslations';
+import CashfreeCheckoutModal from '../../common/CashfreeCheckoutModal';
 import {
   ChadhavaStep,
   ChadhavaPlanInfo,
@@ -164,6 +171,28 @@ export default function ChadhavaScreen({
   const [selectedChadhava, setSelectedChadhava] = useState<ChadhavaDetailData | null>(null);
   const [selectedItems, setSelectedItems] = useState<SelectedChadhavaPackageItem[]>([]);
   const [appliedCoupon, setAppliedCoupon] = useState<CouponValidationResult | null>(null);
+  const { balance, refreshBalance } = useWallet();
+  const pt = useMemo(() => getPaymentTranslation(currentLanguage), [currentLanguage]);
+  const [selectedPaymentMode, setSelectedPaymentMode] = useState<MobilePaymentMode>('cashfree_gateway');
+  const [paymentConfig, setPaymentConfig] = useState<PaymentGatewayConfigResponse | null>(null);
+  const [gatewaySession, setGatewaySession] = useState<{
+    visible: boolean;
+    paymentOrderId: string | null;
+    checkoutUrl?: string | null;
+    environment?: 'sandbox' | 'production';
+    totalAmount: number;
+    walletUsedAmount: number;
+    gatewayAmount: number;
+  }>({ visible: false, paymentOrderId: null, totalAmount: 0, walletUsedAmount: 0, gatewayAmount: 0 });
+  const [paymentErrorMessage, setPaymentErrorMessage] = useState<string>('');
+
+  useEffect(() => {
+    fetchPaymentConfigApi()
+      .then((res) => {
+        if (res?.success && res?.data) setPaymentConfig(res.data);
+      })
+      .catch(() => {});
+  }, []);
   const [scrollToOfferingsSignal, setScrollToOfferingsSignal] = useState(0);
 
   const [devotees, setDevotees] = useState<Devotee[]>([
@@ -757,10 +786,49 @@ export default function ChadhavaScreen({
         totalAmount,
       };
 
-      const res = await createPujaBooking(payload);
+      const hasSubItem = selectedItems.some((i) => i.purchaseType === 'subscription');
+      const initRes = await initiatePaymentApi({
+        purpose: hasSubItem ? 'chadhava_subscription' : 'chadhava_booking',
+        paymentMode: totalAmount <= 0 ? 'wallet' : selectedPaymentMode,
+        customerName:
+          filledDevotees[0]?.name || user?.fullName || 'Devotee',
+        customerPhone: contactPhone || user?.mobileNumber || '9999999999',
+        customerEmail: contactEmail || user?.email || undefined,
+        ...payload,
+      });
+
+      if (!initRes?.success || !initRes?.data) {
+        setIsCheckoutModalVisible(false);
+        setDevoteeErrorModal({
+          visible: true,
+          message: initRes?.message || 'Unable to initiate payment for your offering.',
+        });
+        return;
+      }
+
+      const initData = initRes.data;
+      if (initData.requiresGatewayCheckout && initData.paymentOrderId) {
+        setIsCheckoutModalVisible(false);
+        setGatewaySession({
+          visible: true,
+          paymentOrderId: initData.paymentOrderId,
+          checkoutUrl: initData.checkoutUrl,
+          environment: initData.environment || 'sandbox',
+          totalAmount,
+          walletUsedAmount: Number(initData.walletUsedAmount || 0),
+          gatewayAmount: Number(initData.gatewayAmount || totalAmount),
+        });
+        return;
+      }
+
+      const fulfillmentRef = initData.fulfillment || {};
       const shortChadhavaId =
-        res?.data?.bookingId ||
-        (res?.data?._id ? `CHD-${String(res.data._id).slice(-6).toUpperCase()}` : `CHD-${Math.floor(100000 + Math.random() * 900000)}`);
+        fulfillmentRef.bookingId ||
+        (fulfillmentRef.referenceMongoId
+          ? `CHD-${String(fulfillmentRef.referenceMongoId).slice(-6).toUpperCase()}`
+          : `CHD-${Math.floor(100000 + Math.random() * 900000)}`);
+      await refreshBalance().catch(() => {});
+      setAppliedCoupon(null);
       setBookingId(shortChadhavaId);
       setIsCheckoutModalVisible(false);
       setBookingSuccessModal(true);
@@ -772,7 +840,7 @@ export default function ChadhavaScreen({
           type: 'puja',
           actionRoute: 'my_offerings',
           actionParams: {
-            bookingId: res?.data?._id || shortChadhavaId,
+            bookingId: fulfillmentRef.referenceMongoId || shortChadhavaId,
             moduleType: 'chadhava',
           },
           iconName: 'flower-outline',
@@ -1003,6 +1071,10 @@ export default function ChadhavaScreen({
         visible={isCheckoutModalVisible}
         onClose={() => setIsCheckoutModalVisible(false)}
         onConfirm={executeFinalCheckout}
+        selectedPaymentMode={selectedPaymentMode}
+        onSelectPaymentMode={setSelectedPaymentMode}
+        walletBalance={balance}
+        paymentConfig={paymentConfig}
         isSubmitting={isSubmitting}
         moduleType="chadhava"
         currentLanguage={currentLanguage}
@@ -1053,6 +1125,54 @@ export default function ChadhavaScreen({
         iconName="person-outline"
         confirmText="Understood"
         singleButton
+      />
+
+      <DivineConfirmModal
+        visible={Boolean(paymentErrorMessage)}
+        onClose={() => setPaymentErrorMessage('')}
+        onConfirm={() => setPaymentErrorMessage('')}
+        title={pt.cfFailedTitle}
+        message={paymentErrorMessage}
+        iconName="alert-circle-outline"
+        iconColor="#C62828"
+        iconBg="#FFEBEE"
+        confirmText={pt.cfCloseModal}
+        singleButton
+      />
+
+      <CashfreeCheckoutModal
+        visible={gatewaySession.visible}
+        paymentOrderId={gatewaySession.paymentOrderId}
+        checkoutUrl={gatewaySession.checkoutUrl}
+        environment={gatewaySession.environment}
+        totalAmount={gatewaySession.totalAmount}
+        walletUsedAmount={gatewaySession.walletUsedAmount}
+        gatewayAmount={gatewaySession.gatewayAmount}
+        currentLanguage={currentLanguage}
+        onSuccess={async (verifyData) => {
+          setGatewaySession((prev) => ({ ...prev, visible: false }));
+          await refreshBalance().catch(() => {});
+          const fulfillment = verifyData?.fulfillment || {};
+          const shortCode =
+            fulfillment.bookingId ||
+            verifyData?.referenceId ||
+            (verifyData?.referenceMongoId
+              ? `CHD-${String(verifyData.referenceMongoId).slice(-6).toUpperCase()}`
+              : `CHD-${Date.now().toString().slice(-6)}`);
+          setAppliedCoupon(null);
+          setBookingId(shortCode);
+          setBookingSuccessModal(true);
+        }}
+        onCancelOrClose={(reason) => {
+          setGatewaySession((prev) => ({ ...prev, visible: false }));
+          if (reason && reason !== 'Cancelled') {
+            setPaymentErrorMessage(reason);
+          }
+        }}
+        onRetry={() => {
+          setGatewaySession((prev) => ({ ...prev, visible: false }));
+          executeFinalCheckout();
+        }}
       />
 
       <Modal

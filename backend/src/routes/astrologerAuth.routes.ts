@@ -9,6 +9,8 @@ import {
   forgotPassword,
   applyAstrologer,
   getAstrologerApplicationStatus,
+  getAstrologerPayouts,
+  requestAstrologerPayout,
 } from '../controllers/astrologerAuth.controller';
 
 const router = Router();
@@ -22,5 +24,7 @@ router.put('/profile', updateAstrologerProfile);
 router.post('/forgot-password', forgotPassword);
 router.post('/apply', applyAstrologer);
 router.get('/status', getAstrologerApplicationStatus);
+router.get('/payouts', getAstrologerPayouts);
+router.post('/payouts/request', requestAstrologerPayout);
 
 export default router;

@@ -16,6 +16,9 @@ import { Rashifal } from '../models/rashifal.model';
 import { Pandit } from '../models/pandit.model';
 import { ConsultationSession } from '../models/consultationChat.model';
 import { WalletTransaction } from '../models/walletTransaction.model';
+import PaymentTransaction from '../models/paymentTransaction.model';
+import AstrologerPayout from '../models/astrologerPayout.model';
+import CashfreeService from '../services/cashfree.service';
 import Notification from '../models/notification.model';
 import { HomepageSection, Coupon } from '../models/campaign.model';
 import sseService from '../services/sseService';
@@ -483,7 +486,21 @@ export async function getOperationalPujaBooking(req: Request, res: Response): Pr
         grandTotal,
       },
       payment: {
-        gatewayRef: latestBooking?.gatewayRef || (latestBooking ? `RUD-${latestBooking._id.toString().slice(-8).toUpperCase()}` : '—'),
+        gatewayRef:
+          (latestBooking as any)?.cfPaymentId ||
+          latestBooking?.gatewayRef ||
+          (latestBooking as any)?.paymentOrderId ||
+          (latestBooking ? `RUD-${latestBooking._id.toString().slice(-8).toUpperCase()}` : '—'),
+        paymentStatus: (latestBooking as any)?.paymentStatus || 'Paid',
+        paymentMethod: (latestBooking as any)?.paymentMethod || 'Online',
+        paymentOrderId: (latestBooking as any)?.paymentOrderId || '',
+        cfOrderId: (latestBooking as any)?.cfOrderId || '',
+        cfPaymentId: (latestBooking as any)?.cfPaymentId || '',
+        walletPaidAmount: Number((latestBooking as any)?.walletPaidAmount || 0),
+        gatewayPaidAmount: Number((latestBooking as any)?.gatewayPaidAmount || 0),
+        refundedAmount: Number((latestBooking as any)?.refundedAmount || 0),
+        refundStatus: (latestBooking as any)?.refundStatus || 'NONE',
+        paidAt: (latestBooking as any)?.paidAt || null,
         paymentTime: formattedPaymentTime,
         orderStatus: statusLabel,
         prasadShipping: latestBooking?.requiresShipping
@@ -1172,14 +1189,26 @@ export async function getAdminOrdersOverview(req: Request, res: Response): Promi
           ? 'status-review'
           : 'status-scheduled';
 
+      const rawPayStatus = (b as any).paymentStatus || (b.status === 'cancelled' ? 'Cancelled' : 'Paid');
+      const payStatusDisplay =
+        (b as any).refundStatus === 'FULL' || rawPayStatus === 'Refunded'
+          ? 'Refunded'
+          : (b as any).refundStatus === 'PARTIAL' || rawPayStatus === 'Partially Refunded'
+          ? 'Partially Refunded'
+          : rawPayStatus;
+
       return {
         id: `${isChadhava ? 'CHD' : 'RPU'}-${b._id.toString().slice(-6)}`,
         rawId: b._id.toString(),
         customer: b.devotees?.[0]?.name || b.contactDetails?.phone || 'Devotee',
         orderType: isChadhava ? 'Chadhava' : 'Online Puja',
         itemService: itemDesc,
-        payment: 'Paid',
-        paymentClass: 'status-ready',
+        payment: payStatusDisplay,
+        paymentClass: payStatusDisplay === 'Paid' ? 'status-ready' : 'status-review',
+        paymentMethod: (b as any).paymentMethod || 'Online',
+        paymentOrderId: (b as any).paymentOrderId || '',
+        gatewayRef: (b as any).cfPaymentId || (b as any).gatewayRef || '',
+        refundedAmount: Number((b as any).refundedAmount || 0),
         fulfilment: effectiveFulfilment,
         fulfilmentClass,
         total: `₹${(b.totalAmount || 499).toLocaleString('en-IN')}`,
@@ -1363,7 +1392,22 @@ export async function getProductOrderShipping(req: Request, res: Response): Prom
       payments: {
         verified: orderDoc.paymentStatus === 'Paid',
         gateway: orderDoc.paymentStatus || 'Paid',
-        gatewayRef: orderDoc.orderId || String(orderDoc._id),
+        paymentStatus: orderDoc.paymentStatus || 'Paid',
+        paymentMethod: orderDoc.paymentMethod || 'Online',
+        gatewayRef:
+          (orderDoc as any).cfPaymentId ||
+          (orderDoc as any).gatewayRef ||
+          (orderDoc as any).paymentOrderId ||
+          orderDoc.orderId ||
+          String(orderDoc._id),
+        paymentOrderId: (orderDoc as any).paymentOrderId || '',
+        cfOrderId: (orderDoc as any).cfOrderId || '',
+        cfPaymentId: (orderDoc as any).cfPaymentId || '',
+        walletPaidAmount: Number((orderDoc as any).walletPaidAmount || 0),
+        gatewayPaidAmount: Number((orderDoc as any).gatewayPaidAmount || 0),
+        refundedAmount: Number((orderDoc as any).refundedAmount || 0),
+        refundStatus: (orderDoc as any).refundStatus || 'NONE',
+        paidAt: (orderDoc as any).paidAt || null,
         subtotal: `₹${orderDoc.subtotal ?? orderDoc.totalAmount ?? 0}`,
         shippingDiscount: `- ₹${orderDoc.discount || 0}`,
         totalPaid: `₹${orderDoc.totalAmount ?? 0}`,
@@ -2057,9 +2101,11 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
       palmReadingsCount,
       kundlisCount,
       personalRashifalsCount,
+      gatewayTxns,
+      pendingPayoutsCount,
     ] = await Promise.all([
-      PujaBooking.find({}, 'totalAmount status createdAt').lean(),
-      Order.find({}, 'totalAmount fulfilmentStatus createdAt').lean(),
+      PujaBooking.find({}, 'totalAmount status paymentStatus refundedAmount createdAt').lean(),
+      Order.find({}, 'totalAmount fulfilmentStatus paymentStatus refundedAmount createdAt').lean(),
       ConsultationSession.find({}, 'totalBilled status channel createdAt').lean(),
       AstrologerAccount.countDocuments({ status: { $in: ['approved', 'active'] } }),
       AstrologerAccount.countDocuments({ status: { $in: ['submitted', 'pending', 'pending_verification'] } }),
@@ -2076,17 +2122,38 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
       PalmReading.countDocuments(),
       Kundli.countDocuments(),
       Rashifal.countDocuments(),
+      PaymentTransaction.find({}, 'status netPayableAmount refundedAmount gatewayAmount walletUsedAmount').lean(),
+      AstrologerPayout.countDocuments({ status: { $in: ['REQUESTED', 'PROCESSING'] } }),
     ]);
 
     const bookingsCount = pujaBookings.length;
     const ordersCount = productOrders.length;
     const consultationsCount = consultations.length;
 
-    const pujaRev = pujaBookings.reduce((sum, b: any) => sum + (Number(b.totalAmount) || 0), 0);
-    const prodRev = productOrders.reduce((sum, o: any) => sum + (Number(o.totalAmount) || 0), 0);
+    const pujaRev = pujaBookings.reduce((sum, b: any) => {
+      if (b.status === 'cancelled' || b.paymentStatus === 'Failed' || b.paymentStatus === 'Cancelled') return sum;
+      return sum + Math.max(0, (Number(b.totalAmount) || 0) - (Number(b.refundedAmount) || 0));
+    }, 0);
+    const prodRev = productOrders.reduce((sum, o: any) => {
+      if (o.fulfilmentStatus === 'Cancelled' || o.paymentStatus === 'Failed' || o.paymentStatus === 'Cancelled') return sum;
+      return sum + Math.max(0, (Number(o.totalAmount) || 0) - (Number(o.refundedAmount) || 0));
+    }, 0);
     const consultRev = consultations.reduce((sum, c: any) => sum + (Number(c.totalBilled) || 0), 0);
     const aiRev = unlockedAiSessions * 19;
     const totalRevenue = pujaRev + prodRev + consultRev + aiRev;
+
+    const paidGatewayCount = (gatewayTxns as any[]).filter((t) =>
+      ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(t.status)
+    ).length;
+    const pendingGatewayCount = (gatewayTxns as any[]).filter((t) => t.status === 'PENDING').length;
+    const failedDroppedCount = (gatewayTxns as any[]).filter((t) =>
+      ['FAILED', 'USER_DROPPED', 'CANCELLED', 'EXPIRED'].includes(t.status)
+    ).length;
+    const totalGatewayRefunded = (gatewayTxns as any[]).reduce(
+      (sum, t) => sum + (Number(t.refundedAmount) || 0),
+      0
+    );
+    const cashfreeSummary = CashfreeService.getConfigSummary();
 
     // 7-day trend aggregation (real DB data)
     const dayBuckets: Array<{ dateKey: string; day: string; count: number; amount: number }> = [];
@@ -2110,8 +2177,14 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
       }
     };
 
-    for (const o of productOrders as any[]) addToBucket(o.createdAt, Number(o.totalAmount) || 0);
-    for (const b of pujaBookings as any[]) addToBucket(b.createdAt, Number(b.totalAmount) || 0);
+    for (const o of productOrders as any[]) {
+      if (o.fulfilmentStatus === 'Cancelled' || o.paymentStatus === 'Failed' || o.paymentStatus === 'Cancelled') continue;
+      addToBucket(o.createdAt, Math.max(0, (Number(o.totalAmount) || 0) - (Number(o.refundedAmount) || 0)));
+    }
+    for (const b of pujaBookings as any[]) {
+      if (b.status === 'cancelled' || b.paymentStatus === 'Failed' || b.paymentStatus === 'Cancelled') continue;
+      addToBucket(b.createdAt, Math.max(0, (Number(b.totalAmount) || 0) - (Number(b.refundedAmount) || 0)));
+    }
     for (const c of consultations as any[]) addToBucket(c.createdAt, Number(c.totalBilled) || 0);
 
     const maxBucketCount = Math.max(1, ...dayBuckets.map((b) => b.count));
@@ -2230,6 +2303,15 @@ export async function getAdminOverviewMetrics(req: Request, res: Response): Prom
       openPujaSlots,
       dailyTrendBars,
       serviceActivities,
+      paymentIntegrity: {
+        configured: cashfreeSummary.configured,
+        environment: cashfreeSummary.environment,
+        paidGatewayCount,
+        pendingGatewayCount,
+        failedDroppedCount,
+        totalGatewayRefunded,
+        pendingPayoutsCount,
+      },
       systemHealth: 'Optimal',
     };
 
@@ -2247,13 +2329,15 @@ export async function getDailyTransactions(req: Request, res: Response) {
     }
 
     const isConnected = true;
-    const [orders, pujas, walletTxns, consultations] = await Promise.all([
+    const [orders, pujas, walletTxns, consultations, paymentTxns, astrologerPayouts] = await Promise.all([
       Order.find().sort({ createdAt: -1 }).lean(),
       PujaBooking.find().sort({ createdAt: -1 }).lean(),
       WalletTransaction.find().sort({ createdAt: -1 }).lean(),
       ConsultationSession.find({ totalBilled: { $gt: 0 } })
         .sort({ createdAt: -1 })
         .lean(),
+      PaymentTransaction.find().sort({ createdAt: -1 }).lean(),
+      AstrologerPayout.find().sort({ createdAt: -1 }).lean(),
     ]);
 
     const unified: any[] = [];
@@ -2293,17 +2377,31 @@ export async function getDailyTransactions(req: Request, res: Response) {
           ? `${firstTitle} +${o.items.length - 1} more`
           : firstTitle;
 
+      const rawOrderPay = (o as any).paymentStatus || ((o as any).fulfilmentStatus === 'Cancelled' ? 'Cancelled' : 'Paid');
+      const orderStatusLabel =
+        rawOrderPay === 'Paid'
+          ? 'Successful'
+          : rawOrderPay === 'Refunded'
+          ? 'Refunded'
+          : rawOrderPay === 'Partially Refunded'
+          ? 'Partially Refunded'
+          : rawOrderPay === 'Failed' || rawOrderPay === 'Cancelled'
+          ? 'Failed'
+          : rawOrderPay;
+
       unified.push({
         id: o.orderId || String(o._id || ''),
-        referenceId: o.orderId || String(o._id || ''),
+        referenceId: (o as any).cfPaymentId || (o as any).gatewayRef || (o as any).paymentOrderId || o.orderId || String(o._id || ''),
+        paymentOrderId: (o as any).paymentOrderId || '',
         category: 'Product Order',
         title: titleSummary,
         subtitle: itemsCount > 0 ? `${itemsCount} item(s)` : 'Spiritual Store / Samagri',
         customerName: o.customerName || 'Devotee',
         customerContact: o.customerPhone || o.userId || '',
         amount: Number(o.totalAmount) || 0,
+        refundedAmount: Number((o as any).refundedAmount || 0),
         paymentMethod: o.paymentMethod || 'Online',
-        status: 'Successful',
+        status: orderStatusLabel,
         createdAt: o.createdAt ? new Date(o.createdAt).toISOString() : new Date().toISOString(),
       });
     }
@@ -2313,17 +2411,35 @@ export async function getDailyTransactions(req: Request, res: Response) {
         Array.isArray(p.devotees) && p.devotees.length > 0 && p.devotees[0]?.name
           ? p.devotees[0].name
           : 'Devotee';
+      const rawPujaPay = (p as any).paymentStatus || (p.status === 'cancelled' ? 'Cancelled' : 'Paid');
+      const pujaPayLabel =
+        rawPujaPay === 'Paid'
+          ? 'Successful'
+          : rawPujaPay === 'Refunded'
+          ? 'Refunded'
+          : rawPujaPay === 'Partially Refunded'
+          ? 'Partially Refunded'
+          : rawPujaPay === 'Failed' || rawPujaPay === 'Cancelled'
+          ? 'Failed'
+          : rawPujaPay;
+
       unified.push({
         id: String(p._id || ''),
-        referenceId: `PUJA-${String(p._id || '').slice(-6).toUpperCase()}`,
-        category: 'Online Puja',
+        referenceId:
+          (p as any).cfPaymentId ||
+          (p as any).gatewayRef ||
+          (p as any).paymentOrderId ||
+          `PUJA-${String(p._id || '').slice(-6).toUpperCase()}`,
+        paymentOrderId: (p as any).paymentOrderId || '',
+        category: (p as any).moduleType === 'chadhava' ? 'Chadhava' : 'Online Puja',
         title: p.pujaTitle || 'Online Puja Booking',
         subtitle: [p.selectedPackage?.name, p.templeLocation].filter(Boolean).join(' • '),
         customerName: devoteeName,
         customerContact: p.contactDetails?.phone || p.contactDetails?.email || p.userId || '',
         amount: Number(p.totalAmount) || 0,
-        paymentMethod: 'Online',
-        status: 'Successful',
+        refundedAmount: Number((p as any).refundedAmount || 0),
+        paymentMethod: (p as any).paymentMethod || 'Online',
+        status: pujaPayLabel,
         createdAt: p.createdAt ? new Date(p.createdAt).toISOString() : new Date().toISOString(),
       });
     }
@@ -2335,16 +2451,80 @@ export async function getDailyTransactions(req: Request, res: Response) {
       const resolvedOwnerContact = ownerUser?.phone || ownerAstro?.phone || w.userId || '';
       unified.push({
         id: w.transactionId || String(w._id || ''),
-        referenceId: w.transactionId || String(w._id || ''),
-        category: 'Wallet',
+        referenceId: (w as any).cfPaymentId || (w as any).gatewayRef || (w as any).paymentOrderId || w.transactionId || String(w._id || ''),
+        paymentOrderId: (w as any).paymentOrderId || '',
+        category: w.category === 'refund' ? 'Refund' : w.category === 'payout' ? 'Payout' : 'Wallet',
         title: w.title || (w.type === 'credit' ? 'Wallet Recharge' : 'Wallet Debit'),
         subtitle: w.description || w.category || w.type,
         customerName: resolvedOwnerName,
         customerContact: resolvedOwnerContact,
         amount: Number(w.amount) || 0,
         paymentMethod: w.paymentMethod || 'Wallet',
-        status: w.status === 'failed' ? 'Failed' : w.status === 'pending' ? 'Pending' : 'Successful',
+        status:
+          w.status === 'failed'
+            ? 'Failed'
+            : w.status === 'pending'
+            ? 'Pending'
+            : w.category === 'refund'
+            ? 'Refunded'
+            : 'Successful',
         createdAt: w.createdAt ? new Date(w.createdAt).toISOString() : new Date().toISOString(),
+      });
+    }
+
+    // Surface unfulfilled / pending / failed Cashfree gateway attempts that didn't produce an Order/PujaBooking yet
+    for (const pt of paymentTxns as any[]) {
+      if (pt.fulfilled && pt.status === 'PAID') continue;
+      if (pt.status === 'PAID') continue;
+      const ownerUser = userMap.get(String(pt.userId || ''));
+      const itemDesc =
+        pt.businessPayload?.planTitle ||
+        pt.businessPayload?.pujaTitle ||
+        (Array.isArray(pt.businessPayload?.items) && pt.businessPayload.items.length
+          ? `${pt.businessPayload.items[0].title}${pt.businessPayload.items.length > 1 ? ` +${pt.businessPayload.items.length - 1}` : ''}`
+          : '') ||
+        pt.purpose;
+      unified.push({
+        id: pt.paymentOrderId,
+        referenceId: pt.cfPaymentId || pt.cfOrderId || pt.paymentOrderId,
+        paymentOrderId: pt.paymentOrderId,
+        category: 'Gateway Attempt',
+        title: itemDesc,
+        subtitle: pt.failureReason || `Cashfree ${pt.status}`,
+        customerName: ownerUser?.name || pt.customerName || pt.userId || 'Devotee',
+        customerContact: ownerUser?.phone || pt.customerPhone || '',
+        amount: Number(pt.netPayableAmount) || 0,
+        paymentMethod: pt.paymentMethod || pt.paymentMode || 'Cashfree',
+        status:
+          pt.status === 'PENDING'
+            ? 'Pending'
+            : pt.status === 'REFUNDED'
+            ? 'Refunded'
+            : pt.status === 'PARTIALLY_REFUNDED'
+            ? 'Partially Refunded'
+            : 'Failed',
+        createdAt: pt.createdAt ? new Date(pt.createdAt).toISOString() : new Date().toISOString(),
+      });
+    }
+
+    for (const po of astrologerPayouts as any[]) {
+      unified.push({
+        id: po.payoutId,
+        referenceId: po.utrReference || po.utrNumber || po.payoutId,
+        category: 'Astrologer Payout',
+        title: `Payout to ${po.astrologerName}`,
+        subtitle: `${po.payoutMode} • Net ₹${po.netPayoutAmount}`,
+        customerName: po.astrologerName || 'Astrologer',
+        customerContact: po.payoutUpiId || po.bankAccountNumber || '',
+        amount: Number(po.requestedAmount) || 0,
+        paymentMethod: po.payoutMode || 'UPI',
+        status:
+          po.status === 'PAID'
+            ? 'Successful'
+            : po.status === 'REJECTED' || po.status === 'FAILED'
+            ? 'Failed'
+            : 'Pending',
+        createdAt: po.createdAt ? new Date(po.createdAt).toISOString() : new Date().toISOString(),
       });
     }
 
@@ -2373,9 +2553,12 @@ export async function getDailyTransactions(req: Request, res: Response) {
     let totalRevenue = 0;
     let todayRevenue = 0;
     for (const tx of unified) {
-      totalRevenue += tx.amount;
+      if (tx.status !== 'Successful' && tx.status !== 'Partially Refunded') continue;
+      if (tx.category === 'Astrologer Payout' || tx.category === 'Refund') continue;
+      const net = Math.max(0, tx.amount - (Number(tx.refundedAmount) || 0));
+      totalRevenue += net;
       if (new Date(tx.createdAt).getTime() >= todayTs) {
-        todayRevenue += tx.amount;
+        todayRevenue += net;
       }
     }
 
@@ -2388,6 +2571,8 @@ export async function getDailyTransactions(req: Request, res: Response) {
         pujasCount: pujas.length,
         walletCount: walletTxns.length,
         consultationsCount: consultations.length,
+        gatewayCount: paymentTxns.length,
+        payoutsCount: astrologerPayouts.length,
       },
       transactions: unified,
     });

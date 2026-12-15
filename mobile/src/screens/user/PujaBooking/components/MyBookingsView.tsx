@@ -19,12 +19,15 @@ import * as Sharing from 'expo-sharing';
 import { PoojaVideoPlayer } from '../../common/VideoPreviewPlayer';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { useAuth } from '../../../../context/AuthContext';
-import { fetchUserPujaBookings } from '../../../../api/apiClient';
+import { useWallet } from '../../../../context/WalletContext';
+import { fetchUserPujaBookings, requestRefundOrCancelApi } from '../../../../api/apiClient';
 import { PujaBookingRecord } from '../../../../types/pujaBooking';
 import { getS3ImageUrl } from '../../../../utils/s3';
 import { useSSE } from '../../../../utils/useSSE';
 import { BookingListSkeleton } from '../../common/Skeleton';
+import DivineConfirmModal from '../../common/DivineConfirmModal';
 import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
+import { getPaymentTranslation } from '../../../../i18n/paymentTranslations';
 
 interface MyBookingsViewProps {
   moduleType?: 'puja' | 'chadhava';
@@ -94,8 +97,10 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
 }) => {
   const isChadhava = moduleType === 'chadhava';
   const revStrings = getRevisionTranslation(currentLanguage);
+  const pt = getPaymentTranslation(currentLanguage);
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
+  const { refreshBalance } = useWallet();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
   const userId = user?.userId || 'default_user';
   const { latestMessage } = useSSE(userId);
@@ -106,6 +111,9 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
   const [activeMedia, setActiveMedia] = useState<ActiveMedia | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [highlightedBookingId, setHighlightedBookingId] = useState<string>('');
+  const [refundTargetBooking, setRefundTargetBooking] = useState<PujaBookingRecord | null>(null);
+  const [isRefunding, setIsRefunding] = useState(false);
+  const [refundFeedback, setRefundFeedback] = useState<{ title: string; message: string; isError?: boolean } | null>(null);
   const scrollViewRef = useRef<React.ElementRef<typeof ScrollView> | null>(null);
   const cardOffsetsRef = useRef<Record<string, number>>({});
   const appliedFocusRef = useRef<string>('');
@@ -153,6 +161,43 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
   useEffect(() => {
     loadBookings();
   }, [userId]);
+
+  const handleConfirmRefundBooking = async () => {
+    if (!refundTargetBooking || isRefunding) return;
+    setIsRefunding(true);
+    try {
+      const refId = String(refundTargetBooking._id || '');
+      const res = await requestRefundOrCancelApi({
+        userId,
+        referenceType: 'PujaBooking',
+        referenceId: refId,
+        reason: 'Cancelled by devotee from My Bookings',
+      });
+      setRefundTargetBooking(null);
+      if (res?.success) {
+        await Promise.all([loadBookings(true), refreshBalance()]).catch(() => {});
+        setRefundFeedback({
+          title: pt.refundSuccessTitle,
+          message: res?.message || 'Booking cancelled and refund initiated.',
+        });
+      } else {
+        setRefundFeedback({
+          title: pt.cfFailedTitle,
+          message: res?.message || 'Unable to process cancellation right now.',
+          isError: true,
+        });
+      }
+    } catch (err: any) {
+      setRefundTargetBooking(null);
+      setRefundFeedback({
+        title: pt.cfFailedTitle,
+        message: err?.message || 'Unable to process cancellation right now.',
+        isError: true,
+      });
+    } finally {
+      setIsRefunding(false);
+    }
+  };
 
   useEffect(() => {
     if (
@@ -701,11 +746,87 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
                     </Text>
                   </View>
                 ) : null}
+
+                {/* Payment Metadata & Refund/Cancel Action */}
+                <View
+                  style={{
+                    marginTop: scaleHeight(10),
+                    paddingTop: scaleHeight(8),
+                    borderTopWidth: 1,
+                    borderTopColor: '#F3EEE7',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: scaleWidth(6),
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: scaleFont(11), color: '#57534E', fontWeight: '600' }}>
+                      {(booking.paymentStatus || (booking.status === 'cancelled' ? 'Cancelled' : 'Paid'))} • {booking.paymentMethod || 'Online'}
+                      {Number(booking.refundedAmount || 0) > 0 ? ` • Refunded ₹${booking.refundedAmount}` : ''}
+                    </Text>
+                    {(booking.cfPaymentId || booking.gatewayRef || booking.paymentOrderId) ? (
+                      <Text style={{ fontSize: scaleFont(10), color: '#78716C', marginTop: 2 }} numberOfLines={1}>
+                        Ref: {booking.cfPaymentId || booking.gatewayRef || booking.paymentOrderId}
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  {(rawFulfilment === 'Pending' || rawFulfilment === 'Confirmed') &&
+                    booking.status !== 'completed' &&
+                    booking.status !== 'cancelled' &&
+                    booking.paymentStatus !== 'Refunded' && (
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => setRefundTargetBooking(booking)}
+                        style={{
+                          paddingHorizontal: scaleWidth(10),
+                          paddingVertical: scaleHeight(6),
+                          borderRadius: scaleWidth(8),
+                          borderWidth: 1,
+                          borderColor: '#DC2626',
+                          backgroundColor: '#FEF2F2',
+                        }}
+                      >
+                        <Text style={{ fontSize: scaleFont(11), fontWeight: '700', color: '#B91C1C' }}>
+                          {pt.cancelAndRefundBtn}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                </View>
               </View>
             );
           })
         )}
       </ScrollView>
+
+      <DivineConfirmModal
+        visible={Boolean(refundTargetBooking)}
+        onClose={() => (isRefunding ? undefined : setRefundTargetBooking(null))}
+        onConfirm={handleConfirmRefundBooking}
+        title={pt.confirmCancelRefundTitle}
+        message={pt.confirmCancelRefundMsg}
+        confirmText={pt.confirmCancelYes}
+        cancelText={pt.confirmCancelNo}
+        iconName="refresh-circle-outline"
+        iconColor="#DC2626"
+        iconBg="#FEF2F2"
+        isDestructive
+      />
+
+      <DivineConfirmModal
+        visible={Boolean(refundFeedback)}
+        onClose={() => setRefundFeedback(null)}
+        onConfirm={() => setRefundFeedback(null)}
+        title={refundFeedback?.title || pt.refundSuccessTitle}
+        message={refundFeedback?.message || ''}
+        iconName={refundFeedback?.isError ? 'alert-circle-outline' : 'checkmark-circle-outline'}
+        iconColor={refundFeedback?.isError ? '#C62828' : '#2E7D32'}
+        iconBg={refundFeedback?.isError ? '#FFEBEE' : '#E8F5E9'}
+        confirmText={pt.cfDoneContinue}
+        singleButton
+      />
 
       {/* In-App Video / Photo Player Modal */}
       <Modal
