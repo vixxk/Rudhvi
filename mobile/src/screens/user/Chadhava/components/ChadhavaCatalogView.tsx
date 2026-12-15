@@ -138,8 +138,8 @@ export const ChadhavaCatalogView: React.FC<ChadhavaCatalogViewProps> = ({
       </View>
 
       <ScrollView
+        stickyHeaderIndices={[1]}
         contentContainerStyle={{
-          paddingHorizontal: horizontalPadding,
           paddingBottom: Math.max(insets.bottom, 20) + scaleHeight(totalSelectedCount > 0 ? 84 : 24),
         }}
         showsVerticalScrollIndicator={false}
@@ -154,7 +154,9 @@ export const ChadhavaCatalogView: React.FC<ChadhavaCatalogViewProps> = ({
           ) : undefined
         }
       >
-        <View style={{ marginTop: scaleHeight(14), marginBottom: scaleHeight(12) }}>
+        {/* [0] Title & Subtitle */}
+        <View style={{ paddingHorizontal: horizontalPadding }}>
+        <View style={{ marginTop: scaleHeight(14), marginBottom: scaleHeight(10) }}>
           <View style={styles.titleRow}>
             <Text style={[styles.pageTitle, { fontSize: scaleFont(24), flex: 1 }]}>
               {revStrings.allChadhavasTitle}
@@ -169,8 +171,11 @@ export const ChadhavaCatalogView: React.FC<ChadhavaCatalogViewProps> = ({
             {revStrings.chadhavaCatalogSubtitle}
           </Text>
         </View>
+        </View>
 
-        <View style={[styles.searchContainer, { height: scaleHeight(44), borderRadius: scaleWidth(22), marginBottom: scaleHeight(12) }]}>
+        {/* [1] Sticky Search Bar */}
+        <View style={{ backgroundColor: '#FCFAF7', paddingHorizontal: horizontalPadding, paddingTop: scaleHeight(4), paddingBottom: scaleHeight(10) }}>
+        <View style={[styles.searchContainer, { height: scaleHeight(44), borderRadius: scaleWidth(22), marginBottom: 0 }]}>
           <Ionicons
             name="search-outline"
             size={scaleFont(18)}
@@ -193,6 +198,10 @@ export const ChadhavaCatalogView: React.FC<ChadhavaCatalogViewProps> = ({
             <Ionicons name="mic" size={scaleFont(18)} color="#800000" />
           </TouchableOpacity>
         </View>
+        </View>
+
+        {/* [2] Scrollable Body */}
+        <View style={{ paddingHorizontal: horizontalPadding }}>
 
         <ScrollView
           horizontal
@@ -298,8 +307,8 @@ export const ChadhavaCatalogView: React.FC<ChadhavaCatalogViewProps> = ({
                   >
                     <RitualImage
                       source={item.image}
-                      style={{ width: scaleWidth(86), height: scaleWidth(88), borderRadius: scaleWidth(12), backgroundColor: '#F3EFE6' }}
-                      resizeMode="cover"
+                      style={{ width: scaleWidth(86), height: scaleWidth(88), borderRadius: scaleWidth(12), backgroundColor: '#FAF5EA' }}
+                      resizeMode="contain"
                     />
                     <View style={{ flex: 1, marginLeft: scaleWidth(12), justifyContent: 'space-between' }}>
                       <View>
@@ -344,6 +353,7 @@ export const ChadhavaCatalogView: React.FC<ChadhavaCatalogViewProps> = ({
             })}
           </View>
         )}
+        </View>
       </ScrollView>
 
       {totalSelectedCount > 0 && (

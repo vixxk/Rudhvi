@@ -16,6 +16,7 @@ import { CouponValidationResult } from '../../../../types/product';
 import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
 import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 import { RitualImage } from '../../PujaBooking/components/PujaDetailsView';
+import { PrasadDeliveryAddressCard } from '../../PujaBooking/components/PrasadDeliveryAddressCard';
 import { SavedAddress } from '../../Shop/components/CartView';
 import { CouponCodeBox } from '../../common/CouponCodeBox';
 import { useKeyboardAwareScroll } from '../../common/useKeyboardAwareScroll';
@@ -318,43 +319,14 @@ export const ChadhavaConfirmOfferingView: React.FC<ChadhavaConfirmOfferingViewPr
         </View>
 
         {/* Card 3: Prasad Delivery Address (when needed) */}
-        {requiresShipping && selectedAddress && (
-          <View
-            style={[
-              styles.reviewCard,
-              { borderRadius: scaleWidth(14), padding: scaleWidth(14), marginBottom: scaleHeight(12) },
-            ]}
-          >
-            <View style={styles.cardHeaderRow}>
-              <View style={styles.cardTitleGroup}>
-                <Ionicons name="location-outline" size={scaleFont(17)} color="#800000" />
-                <Text style={[styles.cardHeaderText, { fontSize: scaleFont(15), marginLeft: scaleWidth(7) }]}>
-                  {strings.deliveryAddressTitle}
-                </Text>
-              </View>
-              <TouchableOpacity
-                onPress={onEditAddress || onEditSankalp}
-                activeOpacity={0.75}
-                style={styles.editBtn}
-              >
-                <Ionicons name="create-outline" size={scaleFont(14)} color="#B45309" />
-                <Text style={[styles.editBtnText, { fontSize: scaleFont(12), marginLeft: 3 }]}>
-                  {strings.changeAddress}
-                </Text>
-              </TouchableOpacity>
-            </View>
-            <Text style={[styles.addressBody, { fontSize: scaleFont(12.5), marginTop: scaleHeight(8) }]}>
-              {[
-                selectedAddress.fullName || filledDevotees[0]?.name,
-                selectedAddress.addressLine1,
-                selectedAddress.addressLine2,
-                selectedAddress.city,
-                `${selectedAddress.state} - ${selectedAddress.pincode}`,
-              ]
-                .filter(Boolean)
-                .join(', ')}
-            </Text>
-          </View>
+        {requiresShipping && (
+          <PrasadDeliveryAddressCard
+            strings={strings}
+            selectedAddress={selectedAddress}
+            fallbackName={filledDevotees[0]?.name || 'Devotee'}
+            fallbackPhone={contactPhone}
+            onOpenAddressModal={onEditAddress || onEditSankalp}
+          />
         )}
 
         {/* Coupon Code Card */}

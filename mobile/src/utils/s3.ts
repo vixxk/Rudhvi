@@ -8,7 +8,10 @@ import {
   fetchWithTimeout,
   getSessionToken,
   LONG_API_TIMEOUT_MS,
+  VIDEO_UPLOAD_TIMEOUT_MS,
 } from '../api/apiClient';
+
+export const MAX_REVIEW_VIDEO_BYTES = 60 * 1024 * 1024; // 60 MB
 
 /**
  * AWS S3 Media Utilities for Rudhvi Mobile App (React Native / Expo)
@@ -68,6 +71,7 @@ export const uploadMediaToS3 = async (params: {
     headers.Authorization = `Bearer ${token}`;
   }
 
+  const isVideo = String(params.mimeType || '').toLowerCase().startsWith('video/');
   const response = await fetchWithTimeout(
     `${API_BASE_URL}/media/upload`,
     {
@@ -75,7 +79,7 @@ export const uploadMediaToS3 = async (params: {
       headers,
       body: formData,
     },
-    LONG_API_TIMEOUT_MS
+    isVideo ? VIDEO_UPLOAD_TIMEOUT_MS : LONG_API_TIMEOUT_MS
   );
 
   const payload = await response.json().catch(() => null);

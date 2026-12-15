@@ -183,8 +183,8 @@ export const ChadhavaExploreView: React.FC<ChadhavaExploreViewProps> = ({
       </View>
 
       <ScrollView
+        stickyHeaderIndices={[1]}
         contentContainerStyle={{
-          paddingHorizontal: horizontalPadding,
           paddingBottom: scaleHeight(totalSelectedCount > 0 ? 96 : 28),
         }}
         showsVerticalScrollIndicator={false}
@@ -199,6 +199,8 @@ export const ChadhavaExploreView: React.FC<ChadhavaExploreViewProps> = ({
           ) : undefined
         }
       >
+        {/* [0] Editorial Banner & Utility Pills */}
+        <View style={{ paddingHorizontal: horizontalPadding }}>
         {/* Warm Temple Editorial Intro Card (configurable from Admin Settings) */}
         {((isLoading && !globalSettings) || Boolean(heroHeadline || heroBody || bannerSource)) && (
           <View
@@ -303,16 +305,18 @@ export const ChadhavaExploreView: React.FC<ChadhavaExploreViewProps> = ({
             </Text>
           </TouchableOpacity>
         </View>
+        </View>
 
-        {/* Search Bar */}
+        {/* [1] Sticky Search Bar */}
+        <View style={{ backgroundColor: '#FCFAF7', paddingHorizontal: horizontalPadding, paddingTop: scaleHeight(10), paddingBottom: scaleHeight(10) }}>
         <View
           style={[
             styles.searchContainer,
             {
               height: scaleHeight(44),
               borderRadius: scaleWidth(22),
-              marginTop: scaleHeight(14),
-              marginBottom: scaleHeight(12),
+              marginTop: 0,
+              marginBottom: 0,
             },
           ]}
         >
@@ -344,7 +348,10 @@ export const ChadhavaExploreView: React.FC<ChadhavaExploreViewProps> = ({
             <Ionicons name="mic" size={scaleFont(18)} color="#800000" />
           </TouchableOpacity>
         </View>
+        </View>
 
+        {/* [2] Scrollable Body */}
+        <View style={{ paddingHorizontal: horizontalPadding }}>
         {/* Categories Pills */}
         {isLoading && categories.length <= 1 ? (
           <View style={{ marginBottom: scaleHeight(10) }}>
@@ -523,7 +530,7 @@ export const ChadhavaExploreView: React.FC<ChadhavaExploreViewProps> = ({
                     onPress={() => onSelectChadhava(item.id)}
                   >
                     <View style={[styles.cardImageWrap, { height: coverHeight }]}>
-                      <RitualImage source={item.image} style={styles.cardImage} resizeMode="cover" iconSize={32} />
+                      <RitualImage source={item.image} style={styles.cardImage} resizeMode="contain" iconSize={32} />
                       <View style={styles.cardBadgesOverlay}>
                         {item.categoryName ? (
                           <View style={styles.categoryTagBadge}>
@@ -632,6 +639,7 @@ export const ChadhavaExploreView: React.FC<ChadhavaExploreViewProps> = ({
             </View>
           </View>
         )}
+        </View>
       </ScrollView>
 
       {totalSelectedCount > 0 && (

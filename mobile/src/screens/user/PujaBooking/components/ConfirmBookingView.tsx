@@ -21,6 +21,7 @@ import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
 import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 import { PujaBookingStepper } from './PujaBookingStepper';
 import { RitualImage } from './PujaDetailsView';
+import { PrasadDeliveryAddressCard } from './PrasadDeliveryAddressCard';
 import { SavedAddress } from '../../Shop/components/CartView';
 import { CouponCodeBox } from '../../common/CouponCodeBox';
 import { useKeyboardAwareScroll } from '../../common/useKeyboardAwareScroll';
@@ -291,52 +292,14 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
         </View>
 
         {/* Review Section: Prasad Delivery Address */}
-        {requiresShipping && selectedAddress && (
-          <View style={[styles.reviewCard, { borderRadius: scaleWidth(12), padding: scaleWidth(14), marginBottom: scaleHeight(12) }]}>
-            <View style={styles.cardHeaderRow}>
-              <View style={styles.cardHeaderTitle}>
-                <Text style={[styles.cardHeaderIcon, { fontSize: scaleFont(16) }]}>📍</Text>
-                <Text style={[styles.cardHeaderText, { fontSize: scaleFont(15), marginLeft: scaleWidth(8) }]}>
-                  {strings.deliveryAddressTitle || 'Prasad Delivery Address'}
-                </Text>
-              </View>
-              <TouchableOpacity onPress={onEditAddress || onEditDevotees} activeOpacity={0.7} style={styles.editRow}>
-                <Text style={[styles.editIcon, { fontSize: scaleFont(13) }]}>✎</Text>
-                <Text style={[styles.editText, { fontSize: scaleFont(12), marginLeft: scaleWidth(4) }]}>
-                  {strings.edit}
-                </Text>
-              </TouchableOpacity>
-            </View>
-            <View style={{ marginTop: scaleHeight(8) }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: scaleHeight(4) }}>
-                <View
-                  style={{
-                    backgroundColor: '#800000',
-                    paddingHorizontal: scaleWidth(6),
-                    paddingVertical: scaleHeight(2),
-                    borderRadius: scaleWidth(4),
-                  }}
-                >
-                  <Text style={{ color: '#FFFFFF', fontSize: scaleFont(9.5), fontWeight: '700', textTransform: 'uppercase' }}>
-                    {selectedAddress.label || 'Home'}
-                  </Text>
-                </View>
-                <Text style={[styles.devoteeNameText, { fontSize: scaleFont(13), marginLeft: scaleWidth(8), fontWeight: '700' }]}>
-                  {selectedAddress.fullName || devotees[0]?.name}
-                </Text>
-              </View>
-              <Text style={{ fontSize: scaleFont(12.5), color: '#475569', lineHeight: scaleFont(17) }}>
-                {[selectedAddress.addressLine1, selectedAddress.addressLine2, selectedAddress.city, `${selectedAddress.state} - ${selectedAddress.pincode}`]
-                  .filter(Boolean)
-                  .join(', ')}
-              </Text>
-              {(selectedAddress.phoneNumber || contactPhone) ? (
-                <Text style={{ fontSize: scaleFont(11.5), color: '#64748B', marginTop: scaleHeight(4) }}>
-                  📞 {selectedAddress.phoneNumber || contactPhone}
-                </Text>
-              ) : null}
-            </View>
-          </View>
+        {requiresShipping && (
+          <PrasadDeliveryAddressCard
+            strings={strings}
+            selectedAddress={selectedAddress}
+            fallbackName={devotees[0]?.name || 'Devotee'}
+            fallbackPhone={contactPhone}
+            onOpenAddressModal={onEditAddress || onEditDevotees}
+          />
         )}
 
         {/* Review Section 4: Optional Seva */}

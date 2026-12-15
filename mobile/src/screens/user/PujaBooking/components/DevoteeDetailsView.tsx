@@ -16,6 +16,7 @@ import { Devotee, PujaPackage } from '../../../../types/pujaBooking';
 import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
 import { PujaBookingStepper } from './PujaBookingStepper';
 import { RitualImage } from './PujaDetailsView';
+import { PrasadDeliveryAddressCard } from './PrasadDeliveryAddressCard';
 import { SavedAddress } from '../../Shop/components/CartView';
 
 interface DevoteeDetailsViewProps {
@@ -256,132 +257,13 @@ export const DevoteeDetailsView: React.FC<DevoteeDetailsViewProps> = ({
 
         {/* Prasad Delivery Address Card (When ritual includes shipping) */}
         {requiresShipping && (
-          <View
-            style={[
-              styles.devoteeCard,
-              {
-                borderRadius: scaleWidth(14),
-                padding: scaleWidth(14),
-                marginBottom: scaleHeight(14),
-                borderWidth: selectedAddress ? 1 : 1.5,
-                borderColor: selectedAddress ? '#E2E8F0' : '#D97706',
-              },
-            ]}
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: scaleWidth(8) }}>
-              <View style={[styles.devoteeCardHeader, { flex: 1, flexShrink: 1 }]}>
-                <Ionicons name="location" size={scaleFont(17)} color="#800000" />
-                <Text
-                  numberOfLines={2}
-                  style={[styles.devoteeTitle, { fontSize: scaleFont(15.5), marginLeft: scaleWidth(7), flexShrink: 1 }]}
-                >
-                  {strings.deliveryAddressTitle || 'Prasad Delivery Address'}
-                </Text>
-              </View>
-              {selectedAddress && (
-                <TouchableOpacity
-                  onPress={onOpenAddressModal}
-                  activeOpacity={0.75}
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.changeAddress || 'Change Address'}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    flexShrink: 0,
-                    backgroundColor: '#FFF1F2',
-                    borderWidth: 1,
-                    borderColor: '#FECDD3',
-                    borderRadius: scaleWidth(20),
-                    paddingVertical: scaleHeight(5),
-                    paddingHorizontal: scaleWidth(10),
-                  }}
-                >
-                  <Ionicons name="create-outline" size={scaleFont(13)} color="#800000" style={{ marginRight: scaleWidth(4) }} />
-                  <Text style={{ fontSize: scaleFont(11.5), color: '#800000', fontWeight: '700' }}>
-                    {strings.changeAddress || 'Change Address'}
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
-
-            <Text style={{ fontSize: scaleFont(11.5), color: '#64748B', marginTop: scaleHeight(4), marginBottom: scaleHeight(10) }}>
-              {strings.deliveryAddressSubtitle || 'Sacred Prasad, holy thread & vibhuti will be delivered here'}
-            </Text>
-
-            {selectedAddress ? (
-              <View
-                style={{
-                  backgroundColor: '#FAF8F5',
-                  borderRadius: scaleWidth(10),
-                  padding: scaleWidth(12),
-                  borderWidth: 1,
-                  borderColor: '#EFE6D8',
-                }}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: scaleHeight(4) }}>
-                  <View
-                    style={{
-                      backgroundColor: '#800000',
-                      paddingHorizontal: scaleWidth(8),
-                      paddingVertical: scaleHeight(2),
-                      borderRadius: scaleWidth(4),
-                    }}
-                  >
-                    <Text style={{ color: '#FFFFFF', fontSize: scaleFont(10), fontWeight: '700', textTransform: 'uppercase' }}>
-                      {selectedAddress.label || 'Home'}
-                    </Text>
-                  </View>
-                  <Text style={{ fontSize: scaleFont(13), fontWeight: '700', color: '#1E293B', marginLeft: scaleWidth(8) }}>
-                    {selectedAddress.fullName || devotees[0]?.name || 'Devotee'}
-                  </Text>
-                </View>
-
-                <Text style={{ fontSize: scaleFont(12.5), color: '#475569', lineHeight: scaleFont(17) }}>
-                  {[selectedAddress.addressLine1, selectedAddress.addressLine2, selectedAddress.city, `${selectedAddress.state} - ${selectedAddress.pincode}`]
-                    .filter(Boolean)
-                    .join(', ')}
-                </Text>
-
-                {(selectedAddress.phoneNumber || contactPhone) ? (
-                  <Text style={{ fontSize: scaleFont(11.5), color: '#64748B', marginTop: scaleHeight(5) }}>
-                    📞 {selectedAddress.phoneNumber || contactPhone}
-                  </Text>
-                ) : null}
-              </View>
-            ) : (
-              <View
-                style={{
-                  backgroundColor: '#FFFBEB',
-                  borderRadius: scaleWidth(10),
-                  padding: scaleWidth(14),
-                  borderWidth: 1,
-                  borderColor: '#FDE68A',
-                  alignItems: 'center',
-                }}
-              >
-                <Text style={{ fontSize: scaleFont(13), color: '#92400E', fontWeight: '700', textAlign: 'center' }}>
-                  {strings.noDeliveryAddress || 'No delivery address selected'}
-                </Text>
-                <Text style={{ fontSize: scaleFont(11.5), color: '#B45309', textAlign: 'center', marginTop: scaleHeight(3), marginBottom: scaleHeight(12) }}>
-                  {strings.addressRequiredError || 'Please add or select a delivery address for sacred prasad delivery.'}
-                </Text>
-                <TouchableOpacity
-                  style={{
-                    backgroundColor: '#800000',
-                    paddingHorizontal: scaleWidth(18),
-                    paddingVertical: scaleHeight(10),
-                    borderRadius: scaleWidth(8),
-                  }}
-                  onPress={onOpenAddressModal}
-                  activeOpacity={0.88}
-                >
-                  <Text style={{ color: '#FFFFFF', fontSize: scaleFont(12.5), fontWeight: '700' }}>
-                    {strings.addDeliveryAddress || '+ Add Delivery Address'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
-          </View>
+          <PrasadDeliveryAddressCard
+            strings={strings}
+            selectedAddress={selectedAddress}
+            fallbackName={devotees[0]?.name || 'Devotee'}
+            fallbackPhone={contactPhone}
+            onOpenAddressModal={onOpenAddressModal}
+          />
         )}
 
         {/* Lotus Motif Divider */}

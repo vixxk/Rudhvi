@@ -13,6 +13,8 @@ import { PujaTranslationDictionary } from '../../../../i18n/pujaTranslations';
 import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 import { PujaBookingStepper } from './PujaBookingStepper';
 import { resolvePujaImageSource, RitualImage } from './PujaDetailsView';
+import { PrasadDeliveryAddressCard } from './PrasadDeliveryAddressCard';
+import { SavedAddress } from '../../Shop/components/CartView';
 
 export interface AddOnGroupSection {
   _id: string;
@@ -58,6 +60,10 @@ interface OptionalSevaViewProps {
   addOnGroups?: AddOnGroupSection[];
   singleAddOns?: OptionalSeva[];
   selectedSevas: OptionalSeva[];
+  requiresShipping?: boolean;
+  selectedAddress?: SavedAddress | null;
+  fallbackPhone?: string;
+  onOpenAddressModal?: () => void;
   onToggleSeva: (seva: OptionalSeva) => void;
   onToggleSevaGroup?: (group: AddOnGroupSection, selectAll: boolean) => void;
   onBack: () => void;
@@ -75,6 +81,10 @@ export const OptionalSevaView: React.FC<OptionalSevaViewProps> = ({
   addOnGroups = [],
   singleAddOns = [],
   selectedSevas,
+  requiresShipping = false,
+  selectedAddress = null,
+  fallbackPhone = '',
+  onOpenAddressModal,
   onToggleSeva,
   onToggleSevaGroup,
   onBack,
@@ -303,6 +313,18 @@ export const OptionalSevaView: React.FC<OptionalSevaViewProps> = ({
             })}
             {singleAddOns.map(renderAddOnCard)}
           </>
+        )}
+
+        {/* Prasad Delivery Address Card (appears immediately when Prasad delivery is selected) */}
+        {requiresShipping && (
+          <View style={{ marginTop: scaleHeight(10) }}>
+            <PrasadDeliveryAddressCard
+              strings={strings}
+              selectedAddress={selectedAddress}
+              fallbackPhone={fallbackPhone}
+              onOpenAddressModal={onOpenAddressModal}
+            />
+          </View>
         )}
       </ScrollView>
 

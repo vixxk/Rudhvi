@@ -227,10 +227,10 @@ export const AllPujasView: React.FC<AllPujasViewProps> = ({
 
       {/* Main Content */}
       <ScrollView
+        stickyHeaderIndices={[1]}
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingHorizontal: horizontalPadding,
             paddingBottom: Math.max(insets.bottom, 20) + scaleHeight(30),
           },
         ]}
@@ -246,8 +246,9 @@ export const AllPujasView: React.FC<AllPujasViewProps> = ({
           ) : undefined
         }
       >
-        {/* Title & Count Badge */}
-        <View style={[styles.titleSection, { marginTop: scaleHeight(12), marginBottom: scaleHeight(12) }]}>
+        {/* [0] Title & Count Badge */}
+        <View style={{ paddingHorizontal: horizontalPadding }}>
+        <View style={[styles.titleSection, { marginTop: scaleHeight(12), marginBottom: scaleHeight(10) }]}>
           <View style={styles.titleRow}>
             <Text style={[styles.pageTitle, { fontSize: scaleFont(26) }]}>
               {isChadhava ? revStrings.allChadhavasTitle : strings.allPujasTitle}
@@ -262,9 +263,11 @@ export const AllPujasView: React.FC<AllPujasViewProps> = ({
             {strings.allPujasSubtitle}
           </Text>
         </View>
+        </View>
 
-        {/* Search Bar with Filter Icon */}
-        <View style={[styles.searchContainer, { height: scaleHeight(46), borderRadius: scaleWidth(23), marginBottom: scaleHeight(12) }]}>
+        {/* [1] Sticky Search Bar with Filter Icon */}
+        <View style={{ backgroundColor: '#FCFAF7', paddingHorizontal: horizontalPadding, paddingTop: scaleHeight(4), paddingBottom: scaleHeight(10) }}>
+        <View style={[styles.searchContainer, { height: scaleHeight(46), borderRadius: scaleWidth(23), marginBottom: 0 }]}>
           <Ionicons
             name="search-outline"
             size={scaleFont(18)}
@@ -316,7 +319,10 @@ export const AllPujasView: React.FC<AllPujasViewProps> = ({
             />
           </TouchableOpacity>
         </View>
+        </View>
 
+        {/* [2] Scrollable Body */}
+        <View style={{ paddingHorizontal: horizontalPadding }}>
         {/* Categories Horizontal Pills */}
         <ScrollView
           horizontal
@@ -477,7 +483,7 @@ export const AllPujasView: React.FC<AllPujasViewProps> = ({
               >
                 {/* Image Section with badges */}
                 <View style={styles.cardImageContainer}>
-                  <RitualImage source={item.image} style={styles.cardCoverImage} resizeMode="cover" iconSize={32} />
+                  <RitualImage source={item.image} style={styles.cardCoverImage} resizeMode="contain" iconSize={32} />
 
                   {/* Top Badge Overlay */}
                   <View style={styles.badgeRow}>
@@ -598,6 +604,7 @@ export const AllPujasView: React.FC<AllPujasViewProps> = ({
             </TouchableOpacity>
           </View>
         )}
+        </View>
       </ScrollView>
 
       {/* Filter Bottom Sheet Modal */}
@@ -908,7 +915,7 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 140,
     position: 'relative',
-    backgroundColor: '#350608',
+    backgroundColor: '#FAF5EA',
   },
   cardCoverImage: {
     width: '100%',

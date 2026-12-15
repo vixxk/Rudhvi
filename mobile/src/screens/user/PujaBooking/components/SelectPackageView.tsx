@@ -235,26 +235,17 @@ export const SelectPackageView: React.FC<SelectPackageViewProps> = ({
                             </View>
                           )}
                           {subQty > 0 ? (
-                            <View style={[styles.subActiveBox, { borderRadius: scaleWidth(10), padding: scaleWidth(8) }]}>
+                            <TouchableOpacity
+                              activeOpacity={0.86}
+                              onPress={() => onUpdateChadhavaItem?.(pkg, 'subscription', -1)}
+                              style={[styles.subActiveBox, { borderRadius: scaleWidth(10), padding: scaleWidth(8), flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: scaleWidth(5) }]}
+                            >
+                              <Ionicons name="checkmark-circle" size={scaleFont(14)} color="#FFFFFF" />
                               <Text style={[styles.subBtnText, { fontSize: scaleFont(11.5), textAlign: 'center' }]}>
                                 {revStrings.firstChadhavaPrefix} ₹{subPrice}
                               </Text>
-                              <View style={[styles.qtyRow, { marginTop: scaleHeight(4) }]}>
-                                <TouchableOpacity
-                                  onPress={() => onUpdateChadhavaItem?.(pkg, 'subscription', -1)}
-                                  style={[styles.qtyCircleBtn, { width: scaleWidth(24), height: scaleWidth(24), borderRadius: scaleWidth(12) }]}
-                                >
-                                  <Ionicons name="remove" size={scaleFont(14)} color="#166534" />
-                                </TouchableOpacity>
-                                <Text style={[styles.qtyCountWhite, { fontSize: scaleFont(13) }]}>{subQty}</Text>
-                                <TouchableOpacity
-                                  onPress={() => onUpdateChadhavaItem?.(pkg, 'subscription', 1)}
-                                  style={[styles.qtyCircleBtn, { width: scaleWidth(24), height: scaleWidth(24), borderRadius: scaleWidth(12) }]}
-                                >
-                                  <Ionicons name="add" size={scaleFont(14)} color="#166534" />
-                                </TouchableOpacity>
-                              </View>
-                            </View>
+                              <Ionicons name="close" size={scaleFont(13)} color="rgba(255,255,255,0.9)" />
+                            </TouchableOpacity>
                           ) : (
                             <TouchableOpacity
                               activeOpacity={0.88}

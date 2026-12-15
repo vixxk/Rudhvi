@@ -14,6 +14,9 @@ import {
   NativeScrollEvent,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as ImagePicker from 'expo-image-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 import {
   Product,
   ProductVariant,
@@ -27,7 +30,9 @@ import {
   fetchStoreSettingsApi,
   checkPincodeApi,
   addProductReviewApi,
+  uploadMediaFile,
 } from '../../../../api/apiClient';
+import { getS3ImageUrl, MAX_REVIEW_VIDEO_BYTES } from '../../../../utils/s3';
 import { resolveStoreImage, resolveServerMediaUrl } from '../../../../utils/productImageUtils';
 import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 import { RichTextRenderer } from '../../common/RichTextRenderer';
@@ -180,11 +185,40 @@ export default function ProductDetailsView({
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewType, setReviewType] = useState<'text' | 'video'>('text');
   const [reviewText, setReviewText] = useState('');
-  const [reviewVideoUrl, setReviewVideoUrl] = useState('');
+  const [selectedReviewVideo, setSelectedReviewVideo] = useState<{
+    uri: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes?: number;
+  } | null>(null);
+  const [uploadedReviewVideo, setUploadedReviewVideo] = useState<{
+    localUri: string;
+    s3Url: string;
+  } | null>(null);
+  const [uploadingReviewVideo, setUploadingReviewVideo] = useState(false);
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
 
   const productId = String(product._id || product.id || '');
+  const [effectivePhoneForVerify, setEffectivePhoneForVerify] = useState<string>(userPhone || '');
+
+  useEffect(() => {
+    if (userPhone) {
+      setEffectivePhoneForVerify(userPhone);
+      return;
+    }
+    const uid = userId || 'default_user';
+    AsyncStorage.getItem(`@rudhvi_orders_${uid}`)
+      .then((raw) => {
+        if (!raw) return;
+        const list = JSON.parse(raw);
+        if (Array.isArray(list)) {
+          const phoneFromOrder = list.find((o: any) => o?.customerPhone)?.customerPhone;
+          if (phoneFromOrder) setEffectivePhoneForVerify(String(phoneFromOrder));
+        }
+      })
+      .catch(() => {});
+  }, [userId, userPhone]);
 
   const loadFullProduct = useCallback(async (id: string, isRefresh = false) => {
     if (!id) {
@@ -194,7 +228,7 @@ export default function ProductDetailsView({
     if (!isRefresh) setIsDetailLoading(true);
     try {
       const [prodRes, settingsRes] = await Promise.all([
-        fetchProductById(id),
+        fetchProductById(id, userId, effectivePhoneForVerify || userPhone),
         fetchStoreSettingsApi().catch(() => null),
       ]);
       if (prodRes?.success && prodRes?.data) {
@@ -223,7 +257,7 @@ export default function ProductDetailsView({
     } finally {
       setIsDetailLoading(false);
     }
-  }, []);
+  }, [userId, userPhone, effectivePhoneForVerify]);
 
   useEffect(() => {
     setProduct(initialProduct);
@@ -400,29 +434,123 @@ export default function ProductDetailsView({
     onBuyNow(product, qty, selectedVariant, selectedAddOns, appliedCoupon);
   };
 
+  const canReview = Boolean(product.canReview || product.hasPurchased);
+
+  const handlePickReviewVideo = async () => {
+    setReviewError(null);
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        setReviewError(rev.galleryPermissionReviewVideo);
+        return;
+      }
+
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['videos'],
+        allowsEditing: false,
+        quality: 1,
+      });
+
+      if (res.canceled || !res.assets?.length) return;
+      const asset = res.assets[0];
+
+      let sizeBytes =
+        typeof asset.fileSize === 'number' && asset.fileSize > 0 ? asset.fileSize : 0;
+      if (!sizeBytes && Platform.OS !== 'web') {
+        try {
+          const info = await FileSystem.getInfoAsync(asset.uri);
+          if (info.exists && typeof (info as any).size === 'number') {
+            sizeBytes = (info as any).size;
+          }
+        } catch {
+          // Ignore size probe fallback failure; backend also enforces 60 MB limit
+        }
+      }
+
+      if (sizeBytes > MAX_REVIEW_VIDEO_BYTES) {
+        setReviewError(rev.videoSizeLimitError);
+        return;
+      }
+
+      const rawName =
+        asset.fileName ||
+        asset.uri.split('/').pop() ||
+        `review_video_${Date.now()}.mp4`;
+      const mimeType = asset.mimeType || 'video/mp4';
+
+      setSelectedReviewVideo({
+        uri: asset.uri,
+        fileName: rawName,
+        mimeType,
+        sizeBytes: sizeBytes || undefined,
+      });
+      if (uploadedReviewVideo && uploadedReviewVideo.localUri !== asset.uri) {
+        setUploadedReviewVideo(null);
+      }
+    } catch (err: any) {
+      setReviewError(err?.message || rev.reviewVideoUrlPlaceholder);
+    }
+  };
+
   const handleSubmitReview = async () => {
     if (!productId) return;
+    if (!canReview) {
+      setReviewError(rev.verifiedBuyerReviewNotice);
+      return;
+    }
     const trimmedName = reviewName.trim() || 'Devotee';
     const trimmedText = reviewText.trim();
-    const trimmedMedia = reviewVideoUrl.trim();
     if (reviewType === 'text' && !trimmedText) {
       setReviewError(rev.reviewCommentPlaceholder);
       return;
     }
-    if (reviewType === 'video' && !trimmedMedia) {
-      setReviewError(rev.reviewVideoUrlPlaceholder);
-      return;
+    if (reviewType === 'video') {
+      if (!selectedReviewVideo) {
+        setReviewError(rev.reviewVideoUrlPlaceholder);
+        return;
+      }
+      if (
+        selectedReviewVideo.sizeBytes &&
+        selectedReviewVideo.sizeBytes > MAX_REVIEW_VIDEO_BYTES
+      ) {
+        setReviewError(rev.videoSizeLimitError);
+        return;
+      }
     }
     try {
       setSubmittingReview(true);
       setReviewError(null);
+
+      let finalMediaUrl = '';
+      if (reviewType === 'video' && selectedReviewVideo) {
+        if (uploadedReviewVideo?.localUri === selectedReviewVideo.uri && uploadedReviewVideo.s3Url) {
+          finalMediaUrl = uploadedReviewVideo.s3Url;
+        } else {
+          setUploadingReviewVideo(true);
+          const uploadRes = await uploadMediaFile(
+            selectedReviewVideo.uri,
+            selectedReviewVideo.mimeType,
+            selectedReviewVideo.fileName,
+            'product-reviews'
+          );
+          const s3Url = uploadRes?.data?.url || uploadRes?.url || '';
+          if (!s3Url || s3Url.startsWith('file:') || s3Url.startsWith('content:')) {
+            throw new Error(uploadRes?.message || 'Failed to upload review video to AWS S3.');
+          }
+          finalMediaUrl = s3Url;
+          setUploadedReviewVideo({ localUri: selectedReviewVideo.uri, s3Url });
+          setUploadingReviewVideo(false);
+        }
+      }
+
       const res = await addProductReviewApi(productId, {
         userId,
+        userPhone: effectivePhoneForVerify || userPhone,
         userName: trimmedName,
         rating: reviewRating,
         type: reviewType,
         text: trimmedText,
-        mediaUrl: reviewType === 'video' ? trimmedMedia : '',
+        mediaUrl: finalMediaUrl,
       });
       if (res?.success && res?.data) {
         setProduct((prev) => ({
@@ -433,11 +561,13 @@ export default function ProductDetailsView({
       }
       setReviewModalVisible(false);
       setReviewText('');
-      setReviewVideoUrl('');
+      setSelectedReviewVideo(null);
+      setUploadedReviewVideo(null);
       setReviewRating(5);
     } catch (err: any) {
       setReviewError(err?.message || 'Unable to submit review');
     } finally {
+      setUploadingReviewVideo(false);
       setSubmittingReview(false);
     }
   };
@@ -561,7 +691,7 @@ export default function ProductDetailsView({
         ) : (
           <>
         {/* 1. BREADCRUMB */}
-        <View style={[styles.breadcrumbRow, { marginTop: scaleHeight(8), marginBottom: scaleHeight(6) }]}>
+        <View style={[styles.breadcrumbRow, { marginTop: scaleHeight(8), marginBottom: scaleHeight(10) }]}>
           <TouchableOpacity onPress={onNavigateHome} activeOpacity={0.7}>
             <Text style={[styles.breadcrumbLink, { fontSize: scaleFont(11.5) }]}>
               {rev.pdpHome}
@@ -588,7 +718,114 @@ export default function ProductDetailsView({
           </TouchableOpacity>
         </View>
 
-        {/* 2. TITLE */}
+        {/* 2. PRODUCT IMAGE SLIDER (Top after Breadcrumb) */}
+        <View style={[styles.sectionBlock, { marginBottom: scaleHeight(14) }]}>
+          <View style={[styles.sliderFrame, { borderRadius: scaleWidth(16), overflow: 'hidden' }]}>
+            <View
+              style={{ width: '100%' }}
+              onLayout={(e) => {
+                const w = Math.floor(e.nativeEvent.layout.width);
+                if (w > 0 && w !== sliderInnerWidth) {
+                  setSliderInnerWidth(w);
+                }
+              }}
+            >
+              {resolvedSliderSources.length === 0 ? (
+                <View
+                  style={{
+                    width: slideWidth,
+                    height: slideHeight,
+                    backgroundColor: '#F3EEE6',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Ionicons name="image-outline" size={scaleFont(42)} color="#C2B5A7" />
+                </View>
+              ) : (
+                <>
+                  <ScrollView
+                    ref={sliderRef}
+                    horizontal
+                    pagingEnabled
+                    decelerationRate="fast"
+                    showsHorizontalScrollIndicator={false}
+                    onScrollBeginDrag={handleSliderScrollBeginDrag}
+                    onMomentumScrollEnd={handleSliderScrollEnd}
+                    contentContainerStyle={{ padding: 0 }}
+                  >
+                    {resolvedSliderSources.map((imgSource, idx) => (
+                      <TouchableOpacity
+                        key={`slide_${idx}`}
+                        activeOpacity={0.94}
+                        onPress={() => {
+                          setZoomStartIndex(idx);
+                          setZoomModalVisible(true);
+                        }}
+                        style={{ width: slideWidth, height: slideHeight }}
+                      >
+                        <Image
+                          source={imgSource}
+                          style={{
+                            width: slideWidth,
+                            height: slideHeight,
+                            backgroundColor: '#F3EEE6',
+                          }}
+                          resizeMode="contain"
+                        />
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => {
+                      setZoomStartIndex(activeSlideIndex);
+                      setZoomModalVisible(true);
+                    }}
+                    style={[
+                      styles.sliderZoomBadge,
+                      {
+                        bottom: scaleHeight(10),
+                        right: scaleWidth(10),
+                        paddingHorizontal: scaleWidth(8),
+                        paddingVertical: scaleHeight(4),
+                        borderRadius: scaleWidth(12),
+                      },
+                    ]}
+                  >
+                    <Ionicons name="expand-outline" size={scaleFont(13)} color="#FFFFFF" />
+                    {resolvedSliderSources.length > 1 ? (
+                      <Text style={[styles.sliderZoomBadgeText, { fontSize: scaleFont(11), marginLeft: scaleWidth(4) }]}>
+                        {activeSlideIndex + 1}/{resolvedSliderSources.length}
+                      </Text>
+                    ) : null}
+                  </TouchableOpacity>
+                </>
+              )}
+            </View>
+          </View>
+          {resolvedSliderSources.length > 1 && (
+            <View style={[styles.dotsRow, { marginTop: scaleHeight(8) }]}>
+              {resolvedSliderSources.map((_, idx) => (
+                <View
+                  key={`dot_${idx}`}
+                  style={[
+                    styles.dot,
+                    {
+                      width: activeSlideIndex === idx ? scaleWidth(18) : scaleWidth(7),
+                      height: scaleWidth(7),
+                      borderRadius: scaleWidth(4),
+                      backgroundColor: activeSlideIndex === idx ? colors.primary : '#D6CBC3',
+                    },
+                  ]}
+                />
+              ))}
+            </View>
+          )}
+        </View>
+
+        {/* 3. TITLE */}
         <View style={{ marginBottom: scaleHeight(6) }}>
           {product.brand ? (
             <Text style={[styles.brandEyebrow, { fontSize: scaleFont(11), marginBottom: scaleHeight(2) }]}>
@@ -978,114 +1215,7 @@ export default function ProductDetailsView({
           </View>
         )}
 
-        {/* 10. BANNER IMAGE SLIDER */}
-        <View style={[styles.sectionBlock, { marginBottom: scaleHeight(16) }]}>
-          <View style={[styles.sliderFrame, { borderRadius: scaleWidth(16), overflow: 'hidden' }]}>
-            <View
-              style={{ width: '100%' }}
-              onLayout={(e) => {
-                const w = Math.floor(e.nativeEvent.layout.width);
-                if (w > 0 && w !== sliderInnerWidth) {
-                  setSliderInnerWidth(w);
-                }
-              }}
-            >
-              {resolvedSliderSources.length === 0 ? (
-                <View
-                  style={{
-                    width: slideWidth,
-                    height: slideHeight,
-                    backgroundColor: '#F3EEE6',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Ionicons name="image-outline" size={scaleFont(42)} color="#C2B5A7" />
-                </View>
-              ) : (
-                <>
-                  <ScrollView
-                    ref={sliderRef}
-                    horizontal
-                    pagingEnabled
-                    decelerationRate="fast"
-                    showsHorizontalScrollIndicator={false}
-                    onScrollBeginDrag={handleSliderScrollBeginDrag}
-                    onMomentumScrollEnd={handleSliderScrollEnd}
-                    contentContainerStyle={{ padding: 0 }}
-                  >
-                    {resolvedSliderSources.map((imgSource, idx) => (
-                      <TouchableOpacity
-                        key={`slide_${idx}`}
-                        activeOpacity={0.94}
-                        onPress={() => {
-                          setZoomStartIndex(idx);
-                          setZoomModalVisible(true);
-                        }}
-                        style={{ width: slideWidth, height: slideHeight }}
-                      >
-                        <Image
-                          source={imgSource}
-                          style={{
-                            width: slideWidth,
-                            height: slideHeight,
-                            backgroundColor: '#F3EEE6',
-                          }}
-                          resizeMode="cover"
-                        />
-                      </TouchableOpacity>
-                    ))}
-                  </ScrollView>
-
-                  <TouchableOpacity
-                    activeOpacity={0.85}
-                    onPress={() => {
-                      setZoomStartIndex(activeSlideIndex);
-                      setZoomModalVisible(true);
-                    }}
-                    style={[
-                      styles.sliderZoomBadge,
-                      {
-                        bottom: scaleHeight(10),
-                        right: scaleWidth(10),
-                        paddingHorizontal: scaleWidth(8),
-                        paddingVertical: scaleHeight(4),
-                        borderRadius: scaleWidth(12),
-                      },
-                    ]}
-                  >
-                    <Ionicons name="expand-outline" size={scaleFont(13)} color="#FFFFFF" />
-                    {resolvedSliderSources.length > 1 ? (
-                      <Text style={[styles.sliderZoomBadgeText, { fontSize: scaleFont(11), marginLeft: scaleWidth(4) }]}>
-                        {activeSlideIndex + 1}/{resolvedSliderSources.length}
-                      </Text>
-                    ) : null}
-                  </TouchableOpacity>
-                </>
-              )}
-            </View>
-          </View>
-          {resolvedSliderSources.length > 1 && (
-            <View style={[styles.dotsRow, { marginTop: scaleHeight(8) }]}>
-              {resolvedSliderSources.map((_, idx) => (
-                <View
-                  key={`dot_${idx}`}
-                  style={[
-                    styles.dot,
-                    {
-                      width: activeSlideIndex === idx ? scaleWidth(18) : scaleWidth(7),
-                      height: scaleWidth(7),
-                      borderRadius: scaleWidth(4),
-                      backgroundColor: activeSlideIndex === idx ? colors.primary : '#D6CBC3',
-                    },
-                  ]}
-                />
-              ))}
-            </View>
-          )}
-        </View>
-
-        {/* 11. PRODUCT DETAILS (Rich Text) */}
+        {/* 10. PRODUCT DETAILS (Rich Text) */}
         {(product.productDetails || product.subtitle) ? (
           <View
             style={[
@@ -1243,7 +1373,7 @@ export default function ProductDetailsView({
                   </Text>
                 </View>
               )}
-              {productId ? (
+              {productId && canReview ? (
                 <TouchableOpacity
                   activeOpacity={0.8}
                   onPress={() => {
@@ -1260,6 +1390,35 @@ export default function ProductDetailsView({
               ) : null}
             </View>
           </View>
+
+          {!canReview && productId ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                backgroundColor: '#FAF5EA',
+                borderWidth: 1,
+                borderColor: '#E8DCB8',
+                borderRadius: scaleWidth(10),
+                paddingHorizontal: scaleWidth(10),
+                paddingVertical: scaleHeight(7),
+                marginBottom: scaleHeight(10),
+              }}
+            >
+              <Ionicons name="shield-checkmark-outline" size={scaleFont(14)} color="#9A6B16" />
+              <Text
+                style={{
+                  fontSize: scaleFont(11.5),
+                  color: '#6A4E1A',
+                  marginLeft: scaleWidth(6),
+                  flex: 1,
+                  fontFamily: typography.sansMedium,
+                }}
+              >
+                {rev.verifiedBuyerReviewNotice}
+              </Text>
+            </View>
+          ) : null}
 
           {reviewsList.length === 0 ? (
             <View style={[styles.cardBox, { padding: scaleWidth(14), borderRadius: scaleWidth(12) }]}>
@@ -1301,7 +1460,7 @@ export default function ProductDetailsView({
                     activeOpacity={0.85}
                     onPress={() =>
                       setActiveVideo({
-                        uri: resolveServerMediaUrl(r.mediaUrl || ''),
+                        uri: resolveServerMediaUrl(getS3ImageUrl(r.mediaUrl || '')),
                         title: `${r.userName} • ${rev.videoReviewLabel}`,
                       })
                     }
@@ -1579,14 +1738,132 @@ export default function ProductDetailsView({
           />
 
           {reviewType === 'video' ? (
-            <TextInput
-              value={reviewVideoUrl}
-              onChangeText={setReviewVideoUrl}
-              placeholder={rev.reviewVideoUrlPlaceholder}
-              placeholderTextColor="#9CA3AF"
-              autoCapitalize="none"
-              style={[styles.textInputBox, { flex: 0, height: scaleHeight(42), borderRadius: scaleWidth(10), paddingHorizontal: scaleWidth(12), marginBottom: scaleHeight(10), fontSize: scaleFont(13) }]}
-            />
+            selectedReviewVideo ? (
+              <View
+                style={[
+                  styles.videoUploadSelectedCard,
+                  {
+                    borderRadius: scaleWidth(12),
+                    padding: scaleWidth(12),
+                    marginBottom: scaleHeight(10),
+                  },
+                ]}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() =>
+                      setActiveVideo({
+                        uri: uploadedReviewVideo?.s3Url || selectedReviewVideo.uri,
+                        title: selectedReviewVideo.fileName,
+                      })
+                    }
+                    style={[
+                      styles.videoUploadIconBox,
+                      { width: scaleWidth(38), height: scaleWidth(38), borderRadius: scaleWidth(10) },
+                    ]}
+                  >
+                    <Ionicons name="play-circle" size={scaleFont(22)} color={colors.primary} />
+                  </TouchableOpacity>
+                  <View style={{ flex: 1, marginLeft: scaleWidth(10), marginRight: scaleWidth(8) }}>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontFamily: typography.sansSemiBold,
+                        fontSize: scaleFont(12.5),
+                        color: '#221816',
+                      }}
+                    >
+                      {selectedReviewVideo.fileName}
+                    </Text>
+                    <Text
+                      style={{
+                        fontFamily: typography.sansRegular,
+                        fontSize: scaleFont(11),
+                        color: '#6A5D5A',
+                        marginTop: scaleHeight(2),
+                      }}
+                    >
+                      {selectedReviewVideo.sizeBytes
+                        ? `${(selectedReviewVideo.sizeBytes / (1024 * 1024)).toFixed(1)} MB / 60 MB`
+                        : rev.uploadVideoLimitHint}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: scaleWidth(8) }}>
+                  <TouchableOpacity
+                    disabled={submittingReview}
+                    onPress={handlePickReviewVideo}
+                    style={[
+                      styles.videoChangeBtn,
+                      {
+                        paddingHorizontal: scaleWidth(10),
+                        paddingVertical: scaleHeight(6),
+                        borderRadius: scaleWidth(8),
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontFamily: typography.sansSemiBold,
+                        fontSize: scaleFont(11.5),
+                        color: colors.primary,
+                      }}
+                    >
+                      {rev.changeVideoLabel}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    disabled={submittingReview}
+                    onPress={() => {
+                      setSelectedReviewVideo(null);
+                      setUploadedReviewVideo(null);
+                    }}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons name="close-circle" size={scaleFont(20)} color="#9CA3AF" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : (
+              <TouchableOpacity
+                activeOpacity={0.82}
+                disabled={submittingReview}
+                onPress={handlePickReviewVideo}
+                style={[
+                  styles.videoUploadDropBox,
+                  {
+                    borderRadius: scaleWidth(12),
+                    paddingVertical: scaleHeight(14),
+                    paddingHorizontal: scaleWidth(14),
+                    marginBottom: scaleHeight(10),
+                  },
+                ]}
+              >
+                <Ionicons name="cloud-upload-outline" size={scaleFont(24)} color={colors.primary} />
+                <Text
+                  style={{
+                    fontFamily: typography.sansBold,
+                    fontSize: scaleFont(13),
+                    color: colors.primary,
+                    marginTop: scaleHeight(4),
+                  }}
+                >
+                  {rev.uploadReviewVideoLabel}
+                </Text>
+                <Text
+                  style={{
+                    fontFamily: typography.sansRegular,
+                    fontSize: scaleFont(11),
+                    color: '#6A5D5A',
+                    marginTop: scaleHeight(2),
+                  }}
+                >
+                  {rev.uploadVideoLimitHint}
+                </Text>
+              </TouchableOpacity>
+            )
           ) : null}
 
           <TextInput
@@ -1624,7 +1901,14 @@ export default function ProductDetailsView({
             style={[styles.buyNowBtn, { height: scaleHeight(46), borderRadius: scaleWidth(12) }]}
           >
             {submittingReview ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: scaleWidth(8) }}>
+                <ActivityIndicator size="small" color="#FFFFFF" />
+                {uploadingReviewVideo ? (
+                  <Text style={[styles.buyNowText, { fontSize: scaleFont(13) }]}>
+                    {rev.uploadingVideoLabel}
+                  </Text>
+                ) : null}
+              </View>
             ) : (
               <Text style={[styles.buyNowText, { fontSize: scaleFont(14.5) }]}>{rev.submitReviewBtn}</Text>
             )}
@@ -2088,5 +2372,31 @@ const styles = StyleSheet.create({
   },
   reviewTypeChipTextActive: {
     color: '#FFFFFF',
+  },
+  videoUploadDropBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFBF5',
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: '#D99426',
+  },
+  videoUploadSelectedCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFBF5',
+    borderWidth: 1,
+    borderColor: '#E5DDD3',
+  },
+  videoUploadIconBox: {
+    backgroundColor: '#FFF0F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoChangeBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5DDD3',
   },
 });

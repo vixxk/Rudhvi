@@ -16,9 +16,10 @@ import ProductCard from './ProductCard';
 import FloatingCartBar from './FloatingCartBar';
 import VoiceSearchModal from '../../UserDashboard/components/VoiceSearchModal';
 import { ProductGridCardSkeleton } from '../../common/Skeleton';
-import { fetchProducts } from '../../../../api/apiClient';
+import { fetchProducts, fetchStoreCategoriesApi } from '../../../../api/apiClient';
 import { resolveStoreImage } from '../../../../utils/productImageUtils';
-import { Product, CartItem } from '../../../../types/product';
+import { Product, CartItem, StoreCategoryItem } from '../../../../types/product';
+import { formatCategoryLabel, normalizeCategoryKey } from './ShopCategories';
 import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
@@ -29,6 +30,8 @@ export interface AllSamagriViewProps {
   initialCategory?: string;
   initialTitle?: string;
   products?: Product[];
+  storeCategories?: StoreCategoryItem[];
+  hasLoadedCategories?: boolean;
   isLoading?: boolean;
   onRefresh?: () => Promise<void> | void;
   cartCount: number;
@@ -46,30 +49,12 @@ export interface AllSamagriViewProps {
   currentLanguage?: string;
 }
 
-const CATEGORY_LABEL_KEYS: Record<string, keyof TranslationDictionary> = {
-  puja_kits: 'catPujaKits',
-  samagri: 'catSamagri',
-  gangajal: 'catGangajal',
-  havan: 'catHavan',
-  diyas: 'catDiyas',
-  rudraksha: 'catRudraksha',
-  bracelets: 'catBracelets',
-  crystals: 'catCrystals',
-  gemstones: 'catGemstones',
-};
-
-function formatCategoryLabel(id: string, strings: TranslationDictionary): string {
-  const key = CATEGORY_LABEL_KEYS[id];
-  if (key && typeof strings[key] === 'string' && strings[key]) {
-    return strings[key] as string;
-  }
-  return id.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
-}
-
 export default function AllSamagriView({
   initialCategory = 'all',
   initialTitle,
   products: propProducts,
+  storeCategories: propCategories,
+  hasLoadedCategories: propHasLoadedCategories,
   isLoading: propLoading,
   onRefresh: propOnRefresh,
   cartCount,
@@ -97,6 +82,8 @@ export default function AllSamagriView({
   const [selectedSort] = useState('rating');
 
   const [fetchedProducts, setFetchedProducts] = useState<Product[]>([]);
+  const [fetchedCategories, setFetchedCategories] = useState<StoreCategoryItem[]>([]);
+  const [localCatsLoaded, setLocalCatsLoaded] = useState<boolean>(false);
   const [localLoading, setLocalLoading] = useState<boolean>(propProducts === undefined);
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
@@ -104,29 +91,50 @@ export default function AllSamagriView({
     try {
       if (isPull) setRefreshing(true);
       else setLocalLoading(true);
-      const res = await fetchProducts();
+      const [res, catRes] = await Promise.all([
+        fetchProducts(),
+        propCategories === undefined ? fetchStoreCategoriesApi().catch(() => null) : Promise.resolve(null),
+      ]);
+      const loadedCats: StoreCategoryItem[] = Array.isArray(catRes?.data) ? catRes.data : [];
+      if (propCategories === undefined && Array.isArray(catRes?.data)) {
+        setFetchedCategories(loadedCats);
+        setLocalCatsLoaded(true);
+      }
+
+      const catStoreMap = new Map<string, string>();
+      (propCategories || loadedCats).forEach((c) => {
+        if (c.slug) catStoreMap.set(normalizeCategoryKey(c.slug), c.storeType || 'both');
+        if (c.name) catStoreMap.set(normalizeCategoryKey(c.name), c.storeType || 'both');
+      });
+
       const rows = Array.isArray(res?.data) ? res.data : [];
       const mapped: Product[] = rows.map((item: any, idx: number) => ({
         ...item,
         id: item._id || item.id || String(idx),
         imageUrl: resolveStoreImage(item.imageUrl || item.image, item.title, item.category),
       }));
-      const spiritualCats = new Set(['rudraksha', 'bracelets', 'gemstones', 'crystals']);
+      const spiritualCats = new Set(['rudraksha', 'bracelets', 'gemstones', 'crystals', 'yantra', 'spiritual_books']);
       if (storeMode === 'spiritual_store') {
         setFetchedProducts(
-          mapped.filter(
-            (p) =>
-              (p as any).storeType === 'spiritual_store' ||
-              ((p as any).storeType !== 'puja_samagri' && spiritualCats.has(p.category))
-          )
+          mapped.filter((p) => {
+            if ((p as any).storeType === 'spiritual_store') return true;
+            if ((p as any).storeType === 'puja_samagri') return false;
+            const norm = normalizeCategoryKey(p.category);
+            const catStore = catStoreMap.get(norm);
+            if (catStore) return catStore === 'spiritual_store' || catStore === 'both';
+            return spiritualCats.has(norm);
+          })
         );
       } else if (storeMode === 'puja_samagri') {
         setFetchedProducts(
-          mapped.filter(
-            (p) =>
-              (p as any).storeType === 'puja_samagri' ||
-              ((p as any).storeType !== 'spiritual_store' && !spiritualCats.has(p.category))
-          )
+          mapped.filter((p) => {
+            if ((p as any).storeType === 'puja_samagri') return true;
+            if ((p as any).storeType === 'spiritual_store') return false;
+            const norm = normalizeCategoryKey(p.category);
+            const catStore = catStoreMap.get(norm);
+            if (catStore) return catStore === 'puja_samagri' || catStore === 'both';
+            return !spiritualCats.has(norm);
+          })
         );
       } else {
         setFetchedProducts(mapped);
@@ -137,7 +145,7 @@ export default function AllSamagriView({
       setLocalLoading(false);
       setRefreshing(false);
     }
-  }, [storeMode]);
+  }, [storeMode, propCategories]);
 
   useEffect(() => {
     if (propProducts === undefined) {
@@ -160,10 +168,36 @@ export default function AllSamagriView({
 
   const catalog = propProducts !== undefined ? propProducts : fetchedProducts;
   const effectiveLoading = propLoading !== undefined ? propLoading : localLoading;
+  const effectiveCategories = propCategories !== undefined ? propCategories : fetchedCategories;
+  const effectiveCatsLoaded = propHasLoadedCategories !== undefined ? propHasLoadedCategories : localCatsLoaded;
 
   const categories = useMemo(() => {
-    const seen = new Set<string>();
     const list: Array<{ id: string; label: string }> = [{ id: 'all', label: strings.catAll }];
+    if (effectiveCatsLoaded) {
+      effectiveCategories
+        .filter((cat) => {
+          if (cat.active === false || cat.showInApp === false) return false;
+          if (
+            storeMode !== 'all' &&
+            cat.storeType &&
+            cat.storeType !== 'both' &&
+            cat.storeType !== storeMode
+          ) {
+            return false;
+          }
+          return true;
+        })
+        .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999))
+        .forEach((cat) => {
+          const slug = String(cat.slug || cat.name || '').trim();
+          if (slug) {
+            list.push({ id: slug, label: formatCategoryLabel(slug, strings, cat.name) });
+          }
+        });
+      return list;
+    }
+
+    const seen = new Set<string>();
     catalog.forEach((p) => {
       const catId = String(p.category || '').trim();
       if (!catId || catId === 'all' || seen.has(catId)) return;
@@ -171,7 +205,7 @@ export default function AllSamagriView({
       list.push({ id: catId, label: formatCategoryLabel(catId, strings) });
     });
     return list;
-  }, [catalog, strings]);
+  }, [catalog, effectiveCategories, effectiveCatsLoaded, storeMode, strings]);
 
   const filteredProducts = useMemo(() => {
     let list = [...catalog];
@@ -187,7 +221,12 @@ export default function AllSamagriView({
     }
 
     if (selectedCategory !== 'all') {
-      list = list.filter((p) => p.category === selectedCategory);
+      const targetKey = normalizeCategoryKey(selectedCategory);
+      list = list.filter(
+        (p) =>
+          p.category === selectedCategory ||
+          normalizeCategoryKey(p.category) === targetKey
+      );
     }
 
     if (isInStockOnly) {

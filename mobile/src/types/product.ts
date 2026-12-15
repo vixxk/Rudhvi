@@ -94,6 +94,18 @@ export interface CouponValidationResult {
   };
 }
 
+export interface StoreCategoryItem {
+  _id?: string;
+  name: string;
+  slug: string;
+  imageUrl?: string;
+  storeType?: 'puja_samagri' | 'spiritual_store' | 'both';
+  sortOrder?: number;
+  active?: boolean;
+  showInApp?: boolean;
+  productCount?: number;
+}
+
 export interface Product {
   _id?: string;
   id?: string;
@@ -101,7 +113,10 @@ export interface Product {
   subtitle: string;
   brand?: string;
   category: string;
+  storeType?: 'puja_samagri' | 'spiritual_store';
   sku?: string;
+  canReview?: boolean;
+  hasPurchased?: boolean;
   price: number;
   originalPrice?: number;
   discountPercentage?: number;

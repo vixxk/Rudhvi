@@ -42,9 +42,8 @@ export default function GlobalSearchResultsCard({
     icon: keyof typeof Ionicons.glyphMap;
   }> = [
     { label: rev.searchChipPuja, icon: 'flame-outline' },
-    { label: rev.searchChipAstrology, icon: 'sparkles-outline' },
+    { label: rev.searchChipAstrology, icon: 'planet-outline' },
     { label: rev.searchChipStore, icon: 'bag-handle-outline' },
-    { label: rev.searchChipKundli, icon: 'planet-outline' },
   ];
 
   return (
@@ -224,7 +223,7 @@ export default function GlobalSearchResultsCard({
             {rev.searchTryPopularLabel}
           </Text>
 
-          <View style={styles.quickChips}>
+          <View style={[styles.quickChips, { gap: scaleWidth(6) }]}>
             {suggestionChips.map((chip) => (
               <TouchableOpacity
                 key={chip.label}
@@ -233,7 +232,7 @@ export default function GlobalSearchResultsCard({
                 style={[
                   styles.quickChip,
                   {
-                    paddingHorizontal: scaleWidth(11),
+                    paddingHorizontal: scaleWidth(10),
                     paddingVertical: scaleHeight(6),
                     borderRadius: scaleWidth(16),
                   },
@@ -245,7 +244,12 @@ export default function GlobalSearchResultsCard({
                   color={colors.primary}
                   style={{ marginRight: scaleWidth(4.5) }}
                 />
-                <Text style={[styles.quickChipText, { fontSize: scaleFont(11.5) }]}>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.72}
+                  style={[styles.quickChipText, { fontSize: scaleFont(11.5), flexShrink: 1 }]}
+                >
                   {chip.label}
                 </Text>
               </TouchableOpacity>
@@ -385,13 +389,16 @@ const styles = StyleSheet.create({
   },
   quickChips: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexWrap: 'nowrap',
     justifyContent: 'center',
-    gap: 8,
+    alignItems: 'center',
+    width: '100%',
   },
   quickChip: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 1,
+    minWidth: 0,
     backgroundColor: '#FFF8E7',
     borderWidth: 1,
     borderColor: '#ECD3A6',

@@ -483,12 +483,19 @@ export default function ChadhavaScreen({
             name: item.title,
             devoteeCount: 1,
             price: unitPrice,
-            quantity: delta,
+            quantity: purchaseType === 'subscription' ? 1 : delta,
             purchaseType,
             billingCycle: purchaseType === 'subscription' ? item.billingCycle || 'Monthly' : undefined,
             image: item.image,
           },
         ];
+      }
+      // Chadhava subscriptions have a fixed amount/quantity (cannot increase or decrease)
+      if (purchaseType === 'subscription') {
+        if (delta < 0) {
+          return prev.filter((_, i) => i !== idx);
+        }
+        return prev;
       }
       const nextQty = prev[idx].quantity + delta;
       if (nextQty <= 0) {
@@ -977,7 +984,17 @@ export default function ChadhavaScreen({
             }}
             onEditSankalp={() => setCurrentStep('sankalp')}
             onBack={() => setCurrentStep('sankalp')}
-            onConfirmCheckout={() => setIsCheckoutModalVisible(true)}
+            onConfirmCheckout={() => {
+              if (requiresShipping && !selectedAddress) {
+                setDevoteeErrorModal({
+                  visible: true,
+                  message: strings.addressRequiredError || 'Please select a delivery address.',
+                });
+                setIsAddressModalVisible(true);
+                return;
+              }
+              setIsCheckoutModalVisible(true);
+            }}
           />
         )}
       </View>

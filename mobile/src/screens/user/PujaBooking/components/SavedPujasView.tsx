@@ -145,7 +145,7 @@ export const SavedPujasView: React.FC<SavedPujasViewProps> = ({
                 key={item.id}
                 style={[styles.pujaCard, { borderRadius: scaleWidth(14), marginBottom: scaleHeight(14) }]}
               >
-                <RitualImage source={item.image} style={[styles.cardImage, { width: scaleWidth(110) }]} resizeMode="cover" />
+                <RitualImage source={item.image} style={[styles.cardImage, { width: scaleWidth(110), backgroundColor: '#FAF5EA' }]} resizeMode="contain" />
 
                 <View style={[styles.cardContent, { padding: scaleWidth(10) }]}>
                   {/* Title and Remove from Wishlist Button */}

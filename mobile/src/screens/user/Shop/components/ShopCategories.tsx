@@ -4,7 +4,7 @@ import { colors } from '../../../../theme/colors';
 import { typography } from '../../../../theme/typography';
 import { useResponsive } from '../../../../theme/useResponsive';
 import { TranslationDictionary } from '../../../../i18n/translations';
-import { Product } from '../../../../types/product';
+import { Product, StoreCategoryItem } from '../../../../types/product';
 import { resolveStoreImage } from '../../../../utils/productImageUtils';
 import { ShopCategoriesSkeleton } from '../../common/Skeleton';
 
@@ -20,18 +20,55 @@ const CATEGORY_LABEL_KEYS: Record<string, keyof TranslationDictionary> = {
   gemstones: 'catGemstones',
 };
 
-function formatCategoryLabel(categoryId: string, strings: TranslationDictionary): string {
-  const key = CATEGORY_LABEL_KEYS[categoryId];
-  if (key && typeof strings[key] === 'string' && strings[key]) {
+const DEFAULT_ENGLISH_NAMES: Record<string, string> = {
+  puja_kits: 'Puja Kits',
+  samagri: 'Puja Samagri',
+  gangajal: 'Gangajal',
+  havan: 'Havan Samagri',
+  diyas: 'Brass & Diyas',
+  rudraksha: 'Rudraksha',
+  bracelets: 'Bracelets',
+  crystals: 'Crystals',
+  gemstones: 'Gemstones',
+};
+
+export function normalizeCategoryKey(value?: string): string {
+  return String(value || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+export function formatCategoryLabel(
+  categoryId: string,
+  strings: TranslationDictionary,
+  customName?: string
+): string {
+  const norm = normalizeCategoryKey(categoryId);
+  const key = CATEGORY_LABEL_KEYS[norm] || CATEGORY_LABEL_KEYS[categoryId];
+  const defaultEn = DEFAULT_ENGLISH_NAMES[norm];
+  const trimmedName = String(customName || '').trim();
+  const isCustomRenamed =
+    Boolean(trimmedName) &&
+    Boolean(defaultEn) &&
+    trimmedName.toLowerCase() !== defaultEn.toLowerCase();
+
+  if (!isCustomRenamed && key && typeof strings[key] === 'string' && strings[key]) {
     return strings[key] as string;
   }
-  return categoryId
+  if (trimmedName) {
+    return trimmedName;
+  }
+  return String(categoryId || '')
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
 interface ShopCategoriesProps {
   products?: Product[];
+  storeCategories?: StoreCategoryItem[];
+  hasLoadedCategories?: boolean;
   isLoading?: boolean;
   selectedCategory: string;
   onSelectCategory: (id: string) => void;
@@ -42,15 +79,51 @@ interface ShopCategoriesProps {
 
 export default function ShopCategories({
   products = [],
+  storeCategories = [],
+  hasLoadedCategories = false,
   isLoading = false,
   selectedCategory,
   onSelectCategory,
   onViewAllPress,
   strings,
+  storeMode = 'all',
 }: ShopCategoriesProps): React.JSX.Element | null {
   const { scaleFont, scaleWidth } = useResponsive();
 
   const categories = useMemo(() => {
+    if (hasLoadedCategories) {
+      return storeCategories
+        .filter((cat) => {
+          if (cat.active === false || cat.showInApp === false) return false;
+          if (
+            storeMode !== 'all' &&
+            cat.storeType &&
+            cat.storeType !== 'both' &&
+            cat.storeType !== storeMode
+          ) {
+            return false;
+          }
+          return true;
+        })
+        .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999))
+        .map((cat) => {
+          const slug = String(cat.slug || cat.name || '').trim();
+          const matchedProd = products.find(
+            (p) => normalizeCategoryKey(p.category) === normalizeCategoryKey(slug)
+          );
+          const resolvedImg = cat.imageUrl
+            ? resolveStoreImage(cat.imageUrl, cat.name, slug)
+            : matchedProd
+            ? resolveStoreImage(matchedProd.imageUrl, matchedProd.title, slug)
+            : resolveStoreImage(undefined, cat.name, slug);
+          return {
+            id: slug,
+            label: formatCategoryLabel(slug, strings, cat.name),
+            image: resolvedImg,
+          };
+        });
+    }
+
     const map = new Map<string, { id: string; label: string; image: any }>();
     products.forEach((prod) => {
       const catId = String(prod.category || '').trim();
@@ -62,7 +135,7 @@ export default function ShopCategories({
       });
     });
     return Array.from(map.values());
-  }, [products, strings]);
+  }, [products, storeCategories, hasLoadedCategories, storeMode, strings]);
 
   if (isLoading) {
     return <ShopCategoriesSkeleton />;
@@ -93,7 +166,9 @@ export default function ShopCategories({
         contentContainerStyle={styles.scrollList}
       >
         {categories.map((cat) => {
-          const isSelected = selectedCategory === cat.id;
+          const isSelected =
+            selectedCategory !== 'all' &&
+            normalizeCategoryKey(selectedCategory) === normalizeCategoryKey(cat.id);
 
           return (
             <TouchableOpacity

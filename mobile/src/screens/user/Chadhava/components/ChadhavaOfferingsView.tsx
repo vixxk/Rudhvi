@@ -163,7 +163,29 @@ export const ChadhavaPlanActionRows: React.FC<ChadhavaPlanActionRowsProps> = ({
           </View>
 
           {subQty > 0 ? (
-            renderStepper('subscription', subQty, true)
+            <TouchableOpacity
+              disabled={isClosed}
+              onPress={() => onUpdateItem(item, 'subscription', -1)}
+              activeOpacity={0.86}
+              accessibilityRole="button"
+              accessibilityLabel={`${revStrings.removeBtn} ₹${subPrice.toLocaleString('en-IN')}`}
+              style={[
+                styles.primaryActionBtn,
+                {
+                  minWidth: scaleWidth(compact ? 94 : 102),
+                  height: scaleHeight(compact ? 33 : 36),
+                  borderRadius: scaleWidth(10),
+                  paddingHorizontal: scaleWidth(10),
+                  backgroundColor: '#15803D',
+                },
+              ]}
+            >
+              <Ionicons name="checkmark-circle" size={scaleFont(14)} color="#FFFFFF" style={{ marginRight: 4 }} />
+              <Text style={[styles.primaryActionText, { fontSize: scaleFont(compact ? 11.5 : 12) }]}>
+                ₹{subPrice.toLocaleString('en-IN')}
+              </Text>
+              <Ionicons name="close" size={scaleFont(13)} color="rgba(255,255,255,0.88)" style={{ marginLeft: 5 }} />
+            </TouchableOpacity>
           ) : (
             <TouchableOpacity
               disabled={isClosed}

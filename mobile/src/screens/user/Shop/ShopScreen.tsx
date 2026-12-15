@@ -16,8 +16,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import ShopHeader from './components/ShopHeader';
 import ShopSearchBar from './components/ShopSearchBar';
-import ShopHeroBanner from './components/ShopHeroBanner';
-import ShopCategories from './components/ShopCategories';
+import ShopCategories, { normalizeCategoryKey } from './components/ShopCategories';
 import TrustStrip from './components/TrustStrip';
 import ProductCard from './components/ProductCard';
 import FloatingCartBar from './components/FloatingCartBar';
@@ -35,13 +34,20 @@ import {
   ProductVariant,
   ProductAddOnOffer,
   CouponValidationResult,
+  StoreCategoryItem,
 } from '../../../types/product';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { useResponsive } from '../../../theme/useResponsive';
 import { getTranslation } from '../../../i18n/translations';
 import { getRevisionTranslation } from '../../../i18n/revisionTranslations';
-import { fetchProducts, createOrderApi, syncCartApi, fetchCartApi } from '../../../api/apiClient';
+import {
+  fetchProducts,
+  fetchStoreCategoriesApi,
+  createOrderApi,
+  syncCartApi,
+  fetchCartApi,
+} from '../../../api/apiClient';
 import { useNotifications } from '../../../context/NotificationContext';
 import { useAuth } from '../../../context/AuthContext';
 import { ProductGridCardSkeleton } from '../common/Skeleton';
@@ -191,6 +197,8 @@ export default function ShopScreen({
   }, [cartItems]);
   const [allDbProducts, setAllDbProducts] = useState<Product[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [storeCategories, setStoreCategories] = useState<StoreCategoryItem[]>([]);
+  const [hasLoadedCategories, setHasLoadedCategories] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isCartLoading, setIsCartLoading] = useState<boolean>(true);
   const [isWishlistLoading, setIsWishlistLoading] = useState<boolean>(true);
@@ -473,30 +481,41 @@ export default function ShopScreen({
       setSelectedCategory('all');
     }
     if (allDbProducts.length > 0) {
-      const spiritualCats = new Set(['rudraksha', 'bracelets', 'gemstones', 'crystals']);
+      const catStoreMap = new Map<string, string>();
+      storeCategories.forEach((c) => {
+        if (c.slug) catStoreMap.set(normalizeCategoryKey(c.slug), c.storeType || 'both');
+        if (c.name) catStoreMap.set(normalizeCategoryKey(c.name), c.storeType || 'both');
+      });
+      const spiritualCats = new Set(['rudraksha', 'bracelets', 'gemstones', 'crystals', 'yantra', 'spiritual_books']);
       if (storeMode === 'all') {
         setProducts(allDbProducts);
       } else if (storeMode === 'spiritual_store') {
         setProducts(
-          allDbProducts.filter(
-            (p) =>
-              (p as any).storeType === 'spiritual_store' ||
-              ((p as any).storeType !== 'puja_samagri' && spiritualCats.has(p.category))
-          )
+          allDbProducts.filter((p) => {
+            if ((p as any).storeType === 'spiritual_store') return true;
+            if ((p as any).storeType === 'puja_samagri') return false;
+            const norm = normalizeCategoryKey(p.category);
+            const catStore = catStoreMap.get(norm);
+            if (catStore) return catStore === 'spiritual_store' || catStore === 'both';
+            return spiritualCats.has(norm);
+          })
         );
       } else {
         setProducts(
-          allDbProducts.filter(
-            (p) =>
-              (p as any).storeType === 'puja_samagri' ||
-              ((p as any).storeType !== 'spiritual_store' && !spiritualCats.has(p.category))
-          )
+          allDbProducts.filter((p) => {
+            if ((p as any).storeType === 'puja_samagri') return true;
+            if ((p as any).storeType === 'spiritual_store') return false;
+            const norm = normalizeCategoryKey(p.category);
+            const catStore = catStoreMap.get(norm);
+            if (catStore) return catStore === 'puja_samagri' || catStore === 'both';
+            return !spiritualCats.has(norm);
+          })
         );
       }
     } else {
       setProducts([]);
     }
-  }, [storeMode, allDbProducts]);
+  }, [storeMode, allDbProducts, storeCategories]);
 
   const totalCartCount = useMemo(
     () => cartItems.reduce((acc, curr) => acc + curr.quantity, 0),
@@ -511,7 +530,14 @@ export default function ShopScreen({
       } else {
         setIsLoading(true);
       }
-      const res = await fetchProducts();
+      const [res, catRes] = await Promise.all([
+        fetchProducts(),
+        fetchStoreCategoriesApi().catch(() => null),
+      ]);
+      if (Array.isArray(catRes?.data)) {
+        setStoreCategories(catRes.data);
+        setHasLoadedCategories(true);
+      }
       if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
         const mapped: Product[] = res.data.map((item: any, idx: number) => {
           const resolvedImg = resolveStoreImage(item.imageUrl || item.image, item.title, item.category);
@@ -565,7 +591,12 @@ export default function ShopScreen({
     }
 
     if (selectedCategory !== 'all') {
-      list = list.filter((p) => p.category === selectedCategory);
+      const targetKey = normalizeCategoryKey(selectedCategory);
+      list = list.filter(
+        (p) =>
+          p.category === selectedCategory ||
+          normalizeCategoryKey(p.category) === targetKey
+      );
     }
 
     if (isInStockOnly) {
@@ -1066,6 +1097,8 @@ export default function ShopScreen({
           initialCategory={allSamagriInitialCategory}
           initialTitle={allSamagriInitialTitle}
           products={products}
+          storeCategories={storeCategories}
+          hasLoadedCategories={hasLoadedCategories}
           isLoading={isLoading}
           onRefresh={() => loadProducts(true)}
           cartCount={totalCartCount}
@@ -1143,10 +1176,11 @@ export default function ShopScreen({
       />
 
       <ScrollView
+        stickyHeaderIndices={[1]}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContainer,
-          { paddingBottom: Math.max(insets.bottom, 16) + 120 },
+          { paddingHorizontal: 0, paddingBottom: Math.max(insets.bottom, 16) + 120 },
         ]}
         refreshControl={
           <RefreshControl
@@ -1157,6 +1191,8 @@ export default function ShopScreen({
           />
         }
       >
+        {/* [0] Title & Store Filter Tabs */}
+        <View style={{ paddingHorizontal: scaleWidth(16) }}>
         {/* Title Section */}
         <View style={styles.titleRow}>
           <Text style={[styles.storeTitle, { fontSize: scaleFont(23) }]}>
@@ -1263,9 +1299,18 @@ export default function ShopScreen({
             </Text>
           </TouchableOpacity>
         </View>
+        </View>
 
-        {/* Search Bar */}
-        <View style={{ marginTop: scaleWidth(10) }}>
+        {/* [1] Sticky Search Bar */}
+        <View
+          style={{
+            backgroundColor: '#FAFAF7',
+            paddingHorizontal: scaleWidth(16),
+            paddingTop: scaleHeight(10),
+            paddingBottom: scaleHeight(6),
+            zIndex: 5,
+          }}
+        >
           <ShopSearchBar
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -1280,26 +1325,14 @@ export default function ShopScreen({
           />
         </View>
 
-        {/* Hero Banner */}
-        {(storeMode === 'all' || storeMode === 'puja_samagri') && (
-          <View style={{ marginTop: scaleWidth(14) }}>
-            <ShopHeroBanner
-              onShopNowPress={() => {
-                setAllSamagriInitialCategory('all');
-                setAllSamagriInitialTitle(
-                  storeMode === 'all' ? revStrings.unifiedStoreTitle : strings.heroEverythingPuja
-                );
-                pushView('all_samagri');
-              }}
-              strings={strings}
-            />
-          </View>
-        )}
-
+        {/* [2] Store Content */}
+        <View style={{ paddingHorizontal: scaleWidth(16) }}>
         {/* Shop By Category */}
-        <View style={{ marginTop: scaleWidth(14) }}>
+        <View style={{ marginTop: scaleWidth(8) }}>
           <ShopCategories
             products={products}
+            storeCategories={storeCategories}
+            hasLoadedCategories={hasLoadedCategories}
             isLoading={isLoading}
             selectedCategory={selectedCategory}
             onSelectCategory={setSelectedCategory}
@@ -1517,6 +1550,7 @@ export default function ShopScreen({
             </View>
           </>
         )}
+        </View>
       </ScrollView>
 
       {/* Floating View Cart Pill */}

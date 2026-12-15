@@ -220,10 +220,10 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
 
       {/* Main Scroll Content */}
       <ScrollView
+        stickyHeaderIndices={[1]}
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingHorizontal: horizontalPadding,
             paddingBottom: scaleHeight(28),
           },
         ]}
@@ -239,14 +239,15 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
           ) : undefined
         }
       >
-        {/* Page Title & Subtitle (configurable from Admin Settings) */}
+        {/* [0] Page Title & Subtitle (scrolls away above sticky search bar) */}
+        <View style={{ paddingHorizontal: horizontalPadding }}>
         {isLoading && !globalSettings ? (
-          <View style={[styles.titleSection, { marginTop: scaleHeight(12), marginBottom: scaleHeight(14), gap: scaleHeight(6) }]}>
+          <View style={[styles.titleSection, { marginTop: scaleHeight(12), marginBottom: scaleHeight(10), gap: scaleHeight(6) }]}>
             <Skeleton width="52%" height={scaleFont(26)} borderRadius={8} />
             <Skeleton width="78%" height={scaleFont(14)} borderRadius={6} />
           </View>
         ) : pageTitleText || pageSubtitleText ? (
-          <View style={[styles.titleSection, { marginTop: scaleHeight(12), marginBottom: scaleHeight(14) }]}>
+          <View style={[styles.titleSection, { marginTop: scaleHeight(12), marginBottom: scaleHeight(10) }]}>
             {pageTitleText ? (
               <Text style={[styles.titleText, { fontSize: scaleFont(28) }]}>
                 {pageTitleText}
@@ -259,11 +260,13 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
             ) : null}
           </View>
         ) : (
-          <View style={{ height: scaleHeight(10) }} />
+          <View style={{ height: scaleHeight(8) }} />
         )}
+        </View>
 
-        {/* Search Bar with Mic Button */}
-        <View style={[styles.searchContainer, { height: scaleHeight(46), borderRadius: scaleWidth(23), marginBottom: scaleHeight(14) }]}>
+        {/* [1] Sticky Search Bar */}
+        <View style={{ backgroundColor: '#FCFAF7', paddingHorizontal: horizontalPadding, paddingTop: scaleHeight(4), paddingBottom: scaleHeight(10) }}>
+        <View style={[styles.searchContainer, { height: scaleHeight(46), borderRadius: scaleWidth(23), marginBottom: 0 }]}>
           <Ionicons
             name="search-outline"
             size={scaleFont(18)}
@@ -304,7 +307,10 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
             />
           </TouchableOpacity>
         </View>
+        </View>
 
+        {/* [2] Scrollable Body */}
+        <View style={{ paddingHorizontal: horizontalPadding }}>
         {/* Categories Pills */}
         {isLoading && categories.length <= 1 ? (
           <View style={[styles.categoriesScroll, { marginBottom: scaleHeight(16) }]}>
@@ -544,7 +550,7 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
               onPress={() => onSelectPuja(item.id, bookForType)}
               activeOpacity={0.88}
             >
-              <RitualImage source={item.image} style={[styles.pujaCardImage, { width: scaleWidth(110) }]} resizeMode="cover" />
+              <RitualImage source={item.image} style={[styles.pujaCardImage, { width: scaleWidth(110) }]} resizeMode="contain" />
 
               <View style={[styles.pujaCardDetails, { padding: scaleWidth(10) }]}>
                 {/* Title and Popular badge */}
@@ -591,6 +597,7 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
               </View>
             </TouchableOpacity>
           )))}
+        </View>
         </View>
       </ScrollView>
 
@@ -970,6 +977,7 @@ const styles = StyleSheet.create({
   pujaCardImage: {
     height: '100%',
     minHeight: 104,
+    backgroundColor: '#FAF5EA',
   },
   pujaCardDetails: {
     flex: 1,

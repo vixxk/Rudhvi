@@ -6,6 +6,7 @@ let currentSessionToken: string | null = null;
 
 export const DEFAULT_API_TIMEOUT_MS = 12000;
 export const LONG_API_TIMEOUT_MS = 60000;
+export const VIDEO_UPLOAD_TIMEOUT_MS = 180000;
 
 export function setSessionToken(token: string | null): void {
   currentSessionToken = token;
@@ -184,12 +185,25 @@ export async function fetchProducts(params: ProductQueryParams = {}): Promise<an
   return apiRequest(endpoint);
 }
 
-export async function fetchProductById(id: string): Promise<any> {
-  return apiRequest(`/products/${encodeURIComponent(id)}`);
+export async function fetchProductById(
+  id: string,
+  userId?: string,
+  userPhone?: string
+): Promise<any> {
+  const qs = new URLSearchParams();
+  if (userId) qs.append('userId', userId);
+  if (userPhone) qs.append('userPhone', userPhone);
+  const query = qs.toString();
+  return apiRequest(`/products/${encodeURIComponent(id)}${query ? `?${query}` : ''}`);
 }
 
 export async function fetchStoreSettingsApi(): Promise<any> {
   return apiRequest('/products/store-settings');
+}
+
+export async function fetchStoreCategoriesApi(storeType?: string): Promise<any> {
+  const qs = storeType && storeType !== 'all' ? `?storeType=${encodeURIComponent(storeType)}` : '';
+  return apiRequest(`/products/categories${qs}`);
 }
 
 export async function checkPincodeApi(pincode: string): Promise<any> {
@@ -200,6 +214,7 @@ export async function addProductReviewApi(
   productId: string,
   payload: {
     userId?: string;
+    userPhone?: string;
     userName: string;
     rating: number;
     type: 'text' | 'video';
@@ -919,7 +934,14 @@ export async function uploadMediaFile(
   folder = 'avatars',
   rawBase64?: string
 ): Promise<any> {
-  // 1. If raw base64 or dataUri is available, direct upload via JSON body
+  const isVideoUpload = String(mimeType || '').toLowerCase().startsWith('video/');
+  const timeoutMs = isVideoUpload ? VIDEO_UPLOAD_TIMEOUT_MS : LONG_API_TIMEOUT_MS;
+  const authHeaders: Record<string, string> = {};
+  if (currentSessionToken) {
+    authHeaders.Authorization = `Bearer ${currentSessionToken}`;
+  }
+
+  // 1. If raw base64 or dataUri is available (non-video), direct upload via JSON body
   let base64Payload = rawBase64 || '';
   if (!base64Payload && fileUri && fileUri.startsWith('data:')) {
     base64Payload = fileUri;
@@ -932,6 +954,7 @@ export async function uploadMediaFile(
         {
           method: 'POST',
           headers: {
+            ...authHeaders,
             'Content-Type': 'application/json',
             Accept: 'application/json',
           },
@@ -942,7 +965,7 @@ export async function uploadMediaFile(
             folder,
           }),
         },
-        LONG_API_TIMEOUT_MS
+        timeoutMs
       );
       const data = await res.json();
       if (data?.success && data?.data?.url) {
@@ -953,8 +976,12 @@ export async function uploadMediaFile(
     }
   }
 
-  // 2. Read local fileUri as base64 string
-  if (fileUri && (fileUri.startsWith('file://') || fileUri.startsWith('content://') || fileUri.startsWith('/'))) {
+  // 2. For small local non-video assets (images/PDFs), read local fileUri as base64 string
+  if (
+    !isVideoUpload &&
+    fileUri &&
+    (fileUri.startsWith('file://') || fileUri.startsWith('content://') || fileUri.startsWith('/'))
+  ) {
     try {
       const base64Data = await FileSystem.readAsStringAsync(fileUri, {
         encoding: 'base64' as any,
@@ -965,6 +992,7 @@ export async function uploadMediaFile(
           {
             method: 'POST',
             headers: {
+              ...authHeaders,
               'Content-Type': 'application/json',
               Accept: 'application/json',
             },
@@ -975,7 +1003,7 @@ export async function uploadMediaFile(
               folder,
             }),
           },
-          LONG_API_TIMEOUT_MS
+          timeoutMs
         );
         const data = await res.json();
         if (data?.success && data?.data?.url) {
@@ -987,44 +1015,60 @@ export async function uploadMediaFile(
     }
   }
 
-  // 3. Fallback to multipart FileSystem.uploadAsync
-  try {
-    const uploadResult = await FileSystem.uploadAsync(`${API_BASE_URL}/media/upload`, fileUri, {
-      httpMethod: 'POST',
-      uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-      fieldName: 'file',
-      parameters: {
-        folder: folder || 'avatars',
-      },
-      mimeType: mimeType || 'image/jpeg',
-    });
-    return JSON.parse(uploadResult.body);
-  } catch (fsErr) {
-    // 4. Fallback to fetch FormData
-    const formData = new FormData();
-    const cleanUri = Platform.OS === 'android' ? fileUri : fileUri.replace('file://', '');
-    formData.append('file', {
-      uri: cleanUri,
-      type: mimeType,
-      name: originalName,
-    } as any);
-    if (folder) {
-      formData.append('folder', folder);
-    }
-
-    const res = await fetchWithTimeout(
-      `${API_BASE_URL}/media/upload`,
-      {
-        method: 'POST',
-        body: formData,
-        headers: {
-          Accept: 'application/json',
+  // 3. Stream multipart directly via native FileSystem.uploadAsync (prevents 60MB video RAM bloat)
+  if (Platform.OS !== 'web' && fileUri) {
+    try {
+      const uploadResult = await FileSystem.uploadAsync(`${API_BASE_URL}/media/upload`, fileUri, {
+        httpMethod: 'POST',
+        uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+        fieldName: 'file',
+        headers: authHeaders,
+        parameters: {
+          folder: folder || 'avatars',
         },
-      },
-      LONG_API_TIMEOUT_MS
-    );
-    return res.json();
+        mimeType: mimeType || 'image/jpeg',
+      });
+      const parsed = JSON.parse(uploadResult.body || '{}');
+      if (uploadResult.status >= 400 || !parsed?.success) {
+        throw new Error(parsed?.message || `Upload failed (${uploadResult.status})`);
+      }
+      return parsed;
+    } catch (fsErr) {
+      if (isVideoUpload && (fsErr as any)?.message) {
+        console.warn('FileSystem.uploadAsync video error, retrying FormData:', (fsErr as any).message);
+      }
+    }
   }
+
+  // 4. Fallback to fetch FormData
+  const formData = new FormData();
+  const cleanUri = Platform.OS === 'android' ? fileUri : fileUri.replace('file://', '');
+  formData.append('file', {
+    uri: cleanUri,
+    type: mimeType,
+    name: originalName,
+  } as any);
+  if (folder) {
+    formData.append('folder', folder);
+  }
+
+  const res = await fetchWithTimeout(
+    `${API_BASE_URL}/media/upload`,
+    {
+      method: 'POST',
+      body: formData,
+      headers: {
+        ...authHeaders,
+        Accept: 'application/json',
+      },
+    },
+    timeoutMs
+  );
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.success) {
+    throw new Error(json?.message || 'Failed to upload media file');
+  }
+  return json;
 }
 
 export interface FeedbackPayload {

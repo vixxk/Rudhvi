@@ -598,12 +598,18 @@ export default function PujaBookingScreen({
             name: pkg.name,
             devoteeCount: pkg.devoteeCount,
             price: unitPrice,
-            quantity: delta,
+            quantity: purchaseType === 'subscription' ? 1 : delta,
             purchaseType,
             billingCycle: purchaseType === 'subscription' ? pkg.billingCycle || 'Monthly' : undefined,
             image: pkg.image,
           },
         ];
+      }
+      if (purchaseType === 'subscription') {
+        if (delta < 0) {
+          return prev.filter((_, i) => i !== idx);
+        }
+        return prev;
       }
       const nextQty = prev[idx].quantity + delta;
       if (nextQty <= 0) {
@@ -621,10 +627,11 @@ export default function PujaBookingScreen({
   );
 
   const requiresShipping = useMemo(() => {
+    const shipRegex = /prasad|prashad|delivery|shipping|courier/i;
     const sevaHasDelivery = (selectedSevas || []).some(
-      (s) => /prasad|prashad|delivery|shipping|courier/i.test(s.name) || s.id === 'prasad'
+      (s) => shipRegex.test(s.name || '') || shipRegex.test(s.description || '') || s.id === 'prasad'
     );
-    const pujaHasDelivery = /prasad|delivery|shipping/i.test(selectedPuja?.inclusions || '');
+    const pujaHasDelivery = shipRegex.test(selectedPuja?.inclusions || '');
     return Boolean(sevaHasDelivery || pujaHasDelivery);
   }, [selectedSevas, selectedPuja]);
 
@@ -789,6 +796,15 @@ export default function PujaBookingScreen({
     if (!selectedPackage && (!isChadhava || selectedChadhavaItems.length === 0)) {
       setIsCheckoutModalVisible(false);
       setDevoteeErrorModal({ visible: true, message: revStrings.noPackagesConfigured });
+      return;
+    }
+    if (requiresShipping && !selectedAddress) {
+      setIsCheckoutModalVisible(false);
+      setDevoteeErrorModal({
+        visible: true,
+        message: strings.addressRequiredError || 'Please select a delivery address.',
+      });
+      setIsAddressModalVisible(true);
       return;
     }
     try {
@@ -1043,10 +1059,24 @@ export default function PujaBookingScreen({
             addOnGroups={availableAddOnGroups}
             singleAddOns={availableSingleAddOns}
             selectedSevas={selectedSevas}
+            requiresShipping={requiresShipping}
+            selectedAddress={selectedAddress}
+            fallbackPhone={contactPhone}
+            onOpenAddressModal={() => setIsAddressModalVisible(true)}
             onToggleSeva={handleToggleSeva}
             onToggleSevaGroup={handleToggleSevaGroup}
             onBack={() => setCurrentStep('sankalp')}
-            onContinue={() => setCurrentStep('confirm')}
+            onContinue={() => {
+              if (requiresShipping && !selectedAddress) {
+                setDevoteeErrorModal({
+                  visible: true,
+                  message: strings.addressRequiredError || 'Please select a delivery address.',
+                });
+                setIsAddressModalVisible(true);
+                return;
+              }
+              setCurrentStep('confirm');
+            }}
             onChangePackage={() => setCurrentStep('package')}
           />
         )}
@@ -1078,7 +1108,17 @@ export default function PujaBookingScreen({
             onEditDevotees={() => setCurrentStep('sankalp')}
             onEditSevas={() => setCurrentStep('seva')}
             onBack={() => setCurrentStep('seva')}
-            onConfirmCheckout={() => setIsCheckoutModalVisible(true)}
+            onConfirmCheckout={() => {
+              if (requiresShipping && !selectedAddress) {
+                setDevoteeErrorModal({
+                  visible: true,
+                  message: strings.addressRequiredError || 'Please select a delivery address.',
+                });
+                setIsAddressModalVisible(true);
+                return;
+              }
+              setIsCheckoutModalVisible(true);
+            }}
           />
         )}
       </View>
