@@ -257,7 +257,6 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'online_puja', label: 'Online Puja', icon: renderNavIcon('online_puja'), path: '/online-puja' },
   { id: 'chadhava', label: 'Chadhava', icon: renderNavIcon('chadhava'), path: '/chadhava' },
   { id: 'product_store', label: 'Product Store', icon: renderNavIcon('product_store'), path: '/puja-samagri' },
-  { id: 'store_settings', label: 'Store Settings', icon: renderNavIcon('store_settings'), path: '/store-settings' },
   { id: 'coupons', label: 'Coupons', icon: renderNavIcon('coupons'), path: '/coupons' },
   { id: 'users', label: 'Devotees', icon: renderNavIcon('users'), path: '/users' },
   { id: 'astrologers', label: 'Astrologers', icon: renderNavIcon('astrologers'), path: '/astrologers' },
@@ -285,7 +284,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isProductStoreRoute = (pathname: string) =>
     pathname.startsWith('/puja-samagri') ||
     pathname.startsWith('/spiritual-store') ||
-    pathname.startsWith('/store-categories');
+    pathname.startsWith('/store-categories') ||
+    pathname.startsWith('/store-settings');
 
   const isItemActive = (item: NavItem) => {
     const current = location.pathname;
@@ -341,6 +341,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       { label: 'Puja Samagri', path: '/puja-samagri' },
       { label: 'Spiritual Store', path: '/spiritual-store' },
       { label: 'Store Categories', path: '/store-categories' },
+      { label: 'Store Settings', path: '/store-settings' },
     ],
   };
 
