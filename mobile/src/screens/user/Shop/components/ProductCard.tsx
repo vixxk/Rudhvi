@@ -86,7 +86,7 @@ export default function ProductCard({
                 : `View full screen image of ${product.title}`
             }
           >
-            <Image source={imageSource} style={styles.image} resizeMode="cover" />
+            <Image source={imageSource} style={styles.image} resizeMode="stretch" />
             <View
               style={[
                 styles.expandBadge,

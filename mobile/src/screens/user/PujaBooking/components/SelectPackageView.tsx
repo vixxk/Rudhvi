@@ -130,7 +130,7 @@ export const SelectPackageView: React.FC<SelectPackageViewProps> = ({
           <RitualImage
             source={pujaImage}
             style={[styles.compactHeroImage, { width: scaleWidth(88), height: scaleHeight(58), borderRadius: scaleWidth(8) }]}
-            resizeMode="cover"
+            resizeMode="stretch"
           />
         </View>
 
@@ -199,7 +199,7 @@ export const SelectPackageView: React.FC<SelectPackageViewProps> = ({
                           borderRadius: scaleWidth(10),
                           backgroundColor: '#F0E6D8',
                         }}
-                        resizeMode="cover"
+                        resizeMode="stretch"
                       />
                       <View style={{ flex: 1, marginLeft: scaleWidth(10) }}>
                         <Text style={[styles.packageName, { fontSize: scaleFont(15) }]}>
@@ -328,7 +328,7 @@ export const SelectPackageView: React.FC<SelectPackageViewProps> = ({
                   <RitualImage
                     source={pkg.image}
                     style={[styles.packageImage, { width: scaleWidth(96), height: scaleWidth(66), borderRadius: scaleWidth(8) }]}
-                    resizeMode="cover"
+                    resizeMode="stretch"
                   />
 
                   <View style={[styles.packageInfo, { marginLeft: scaleWidth(12) }]}>

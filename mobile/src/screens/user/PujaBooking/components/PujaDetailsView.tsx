@@ -114,7 +114,7 @@ export const RitualImage: React.FC<{
   style: StyleProp<ImageStyle>;
   resizeMode?: 'cover' | 'contain' | 'stretch' | 'center';
   iconSize?: number;
-}> = ({ source, style, resizeMode = 'cover', iconSize = 24 }) => {
+}> = ({ source, style, resizeMode = 'stretch', iconSize = 24 }) => {
   const resolved = resolvePujaImageSource(source);
   if (!resolved) {
     return (
@@ -438,7 +438,7 @@ export const PujaDetailsView: React.FC<PujaDetailsViewProps> = ({
                     <RitualImage
                       source={imgItem}
                       style={{ width: '100%', height: '100%' }}
-                      resizeMode="cover"
+                      resizeMode="stretch"
                     />
                   </View>
                 ))}
@@ -686,7 +686,7 @@ export const PujaDetailsView: React.FC<PujaDetailsViewProps> = ({
               <RitualImage
                 source={templeImgUrl}
                 style={{ width: '100%', height: scaleHeight(150), borderRadius: scaleWidth(10), marginBottom: scaleHeight(10) }}
-                resizeMode="cover"
+                resizeMode="stretch"
               />
             )}
             {Boolean(templeDeityText) && (

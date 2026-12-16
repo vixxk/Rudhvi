@@ -98,7 +98,7 @@ export default function FavouritesView({
               <RitualImage
                 source={item.image}
                 style={{ width: scaleWidth(76), height: scaleWidth(76), borderRadius: scaleWidth(10), backgroundColor: '#F3EFE6' }}
-                resizeMode="cover"
+                resizeMode="stretch"
               />
               <View style={{ flex: 1, marginLeft: scaleWidth(10) }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>

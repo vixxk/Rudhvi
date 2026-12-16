@@ -1,10 +1,9 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
-  Image,
   TextInput,
   TouchableOpacity,
   Modal,
@@ -18,6 +17,8 @@ import { PujaBookingStepper } from './PujaBookingStepper';
 import { RitualImage } from './PujaDetailsView';
 import { PrasadDeliveryAddressCard } from './PrasadDeliveryAddressCard';
 import { SavedAddress } from '../../Shop/components/CartView';
+import { KeyboardTargetViewRef, useKeyboardAwareScroll } from '../../common/useKeyboardAwareScroll';
+import { validatePujaDevotees, getLocalizedGenderLabel } from '../../../../utils/pujaDevoteeUtils';
 
 interface DevoteeDetailsViewProps {
   strings: PujaTranslationDictionary;
@@ -56,18 +57,39 @@ export const DevoteeDetailsView: React.FC<DevoteeDetailsViewProps> = ({
 }) => {
   const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont, horizontalPadding } = useResponsive();
+  const {
+    scrollViewRef,
+    isKeyboardVisible,
+    effectiveKeyboardPadding,
+    onRootLayout,
+    onScroll,
+    keepElementAboveKeyboard,
+  } = useKeyboardAwareScroll();
 
   const [genderPickerIndex, setGenderPickerIndex] = useState<number | null>(null);
+  const targetRefs = useRef<Record<string, KeyboardTargetViewRef>>({});
+  const getTargetRef = (key: string): KeyboardTargetViewRef => {
+    if (!targetRefs.current[key]) {
+      targetRefs.current[key] = { current: null };
+    }
+    return targetRefs.current[key];
+  };
+  const assignTargetRef =
+    (key: string) => (node: React.ComponentRef<typeof View> | null) => {
+      getTargetRef(key).current = node;
+    };
 
-  // Validation: Every devotee slot must have name and gender filled, and address if shipping needed
-  const isDevoteeDetailsFilled = useMemo(() => {
-    if (!devotees || devotees.length === 0) return false;
-    const devoteesValid = devotees.every(
-      (d) => Boolean(d.name && d.name.trim().length > 0) && Boolean(d.gender && d.gender.trim().length > 0)
-    );
-    if (requiresShipping && !selectedAddress) return false;
-    return devoteesValid;
-  }, [devotees, requiresShipping, selectedAddress]);
+  // Validation: Minimum 1 devotee's details required; other devotees optional (complete if started)
+  const validationError = useMemo(() => {
+    const devoteeError = validatePujaDevotees(devotees, strings);
+    if (devoteeError) return devoteeError;
+    if (requiresShipping && !selectedAddress) {
+      return strings.addressRequiredError || 'Please select a delivery address for sacred prasad delivery';
+    }
+    return null;
+  }, [devotees, strings, requiresShipping, selectedAddress]);
+
+  const isDevoteeDetailsFilled = validationError === null;
 
   // Update a specific devotee field
   const updateDevotee = (index: number, field: keyof Devotee, value: string) => {
@@ -83,9 +105,19 @@ export const DevoteeDetailsView: React.FC<DevoteeDetailsViewProps> = ({
   ];
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={onRootLayout}>
       <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingHorizontal: horizontalPadding }]}
+        ref={scrollViewRef}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingHorizontal: horizontalPadding,
+            paddingBottom: scaleHeight(110) + effectiveKeyboardPadding,
+          },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         {/* Title */}
@@ -106,7 +138,7 @@ export const DevoteeDetailsView: React.FC<DevoteeDetailsViewProps> = ({
           <RitualImage
             source={pujaImage}
             style={[styles.summaryImage, { width: scaleWidth(74), height: scaleHeight(54), borderRadius: scaleWidth(8) }]}
-            resizeMode="cover"
+            resizeMode="stretch"
           />
           <View style={[styles.summaryTextGroup, { marginLeft: scaleWidth(12) }]}>
             <Text style={[styles.summaryPujaTitle, { fontSize: scaleFont(14) }]}>
@@ -152,72 +184,105 @@ export const DevoteeDetailsView: React.FC<DevoteeDetailsViewProps> = ({
           <Text style={[styles.stepSubtitle, { fontSize: scaleFont(12) }]}>
             {strings.enterSankalpDetails}
           </Text>
+          {devotees.length > 1 && (
+            <View
+              style={[
+                styles.minOneNoteBox,
+                {
+                  borderRadius: scaleWidth(10),
+                  paddingHorizontal: scaleWidth(10),
+                  paddingVertical: scaleHeight(8),
+                  marginTop: scaleHeight(8),
+                },
+              ]}
+            >
+              <Ionicons name="information-circle-outline" size={scaleFont(15)} color="#B45309" />
+              <Text style={[styles.minOneNoteText, { fontSize: scaleFont(11.5), marginLeft: scaleWidth(6) }]}>
+                {strings.minOneDevoteeNote}
+              </Text>
+            </View>
+          )}
         </View>
 
         {/* Devotees Forms */}
-        {devotees.map((devotee, index) => (
-          <View
-            key={index}
-            style={[styles.devoteeCard, { borderRadius: scaleWidth(14), padding: scaleWidth(14), marginBottom: scaleHeight(14) }]}
-          >
-            {/* Devotee Header */}
-            <View style={styles.devoteeCardHeader}>
-              <Text style={[styles.devoteeIcon, { fontSize: scaleFont(16) }]}>👤</Text>
-              <Text style={[styles.devoteeTitle, { fontSize: scaleFont(16), marginLeft: scaleWidth(8) }]}>
-                {strings.devoteeNumber} {index + 1}
-              </Text>
-            </View>
+        {devotees.map((devotee, index) => {
+          const isOptionalSlot = index > 0;
+          const hasStartedOptional =
+            isOptionalSlot &&
+            Boolean(devotee.name?.trim() || devotee.gender?.trim() || devotee.gotra?.trim());
+          const isFieldRequired = !isOptionalSlot || hasStartedOptional;
 
-            {/* Full Name Input */}
-            <View style={{ marginTop: scaleHeight(10) }}>
-              <Text style={[styles.inputLabel, { fontSize: scaleFont(12) }]}>
-                {strings.fullName} *
-              </Text>
-              <TextInput
-                style={[styles.textInput, { height: scaleHeight(42), borderRadius: scaleWidth(8), fontSize: scaleFont(13) }]}
-                placeholder={strings.fullNamePlaceholder}
-                placeholderTextColor="#A0AAB8"
-                value={devotee.name}
-                onChangeText={(val) => updateDevotee(index, 'name', val)}
-              />
-            </View>
-
-            {/* Gender Picker */}
-            <View style={{ marginTop: scaleHeight(10) }}>
-              <Text style={[styles.inputLabel, { fontSize: scaleFont(12) }]}>
-                {strings.gender} *
-              </Text>
-              <TouchableOpacity
-                style={[styles.dropdownTrigger, { height: scaleHeight(42), borderRadius: scaleWidth(8) }]}
-                onPress={() => setGenderPickerIndex(index)}
-                activeOpacity={0.8}
-              >
-                <Text
-                  style={[
-                    styles.dropdownValue,
-                    { fontSize: scaleFont(13) },
-                    !devotee.gender && styles.dropdownPlaceholder,
-                  ]}
-                >
-                  {devotee.gender || strings.selectGender}
+          return (
+            <View
+              key={index}
+              style={[styles.devoteeCard, { borderRadius: scaleWidth(14), padding: scaleWidth(14), marginBottom: scaleHeight(14) }]}
+            >
+              {/* Devotee Header */}
+              <View style={styles.devoteeCardHeader}>
+                <Text style={[styles.devoteeIcon, { fontSize: scaleFont(16) }]}>👤</Text>
+                <Text style={[styles.devoteeTitle, { fontSize: scaleFont(16), marginLeft: scaleWidth(8) }]}>
+                  {strings.devoteeNumber} {index + 1}
+                  {isOptionalSlot && (
+                    <Text style={{ fontSize: scaleFont(11), color: '#94A3B8', fontWeight: '400' }}>
+                      {' '}({strings.optionalTag})
+                    </Text>
+                  )}
                 </Text>
-                <Text style={[styles.dropdownChevron, { fontSize: scaleFont(13) }]}>⌵</Text>
-              </TouchableOpacity>
-            </View>
+              </View>
 
-            {/* Gotra Input */}
-            <View style={{ marginTop: scaleHeight(10) }}>
-              <Text style={[styles.inputLabel, { fontSize: scaleFont(12) }]}>{strings.gotra}</Text>
-              <TextInput
-                style={[styles.textInput, { height: scaleHeight(42), borderRadius: scaleWidth(8), fontSize: scaleFont(13) }]}
-                placeholder={strings.gotraPlaceholder}
-                placeholderTextColor="#A0AAB8"
-                value={devotee.gotra}
-                onChangeText={(val) => updateDevotee(index, 'gotra', val)}
-              />
+              {/* Full Name Input */}
+              <View ref={assignTargetRef(`name-${index}`)} style={{ marginTop: scaleHeight(10) }}>
+                <Text style={[styles.inputLabel, { fontSize: scaleFont(12) }]}>
+                  {strings.fullName}{isFieldRequired ? ' *' : ''}
+                </Text>
+                <TextInput
+                  style={[styles.textInput, { height: scaleHeight(42), borderRadius: scaleWidth(8), fontSize: scaleFont(13) }]}
+                  placeholder={strings.fullNamePlaceholder}
+                  placeholderTextColor="#A0AAB8"
+                  value={devotee.name}
+                  onFocus={() => keepElementAboveKeyboard(getTargetRef(`name-${index}`))}
+                  onChangeText={(val) => updateDevotee(index, 'name', val)}
+                />
+              </View>
+
+              {/* Gender Picker */}
+              <View style={{ marginTop: scaleHeight(10) }}>
+                <Text style={[styles.inputLabel, { fontSize: scaleFont(12) }]}>
+                  {strings.gender}{isFieldRequired ? ' *' : ''}
+                </Text>
+                <TouchableOpacity
+                  style={[styles.dropdownTrigger, { height: scaleHeight(42), borderRadius: scaleWidth(8) }]}
+                  onPress={() => setGenderPickerIndex(index)}
+                  activeOpacity={0.8}
+                >
+                  <Text
+                    style={[
+                      styles.dropdownValue,
+                      { fontSize: scaleFont(13) },
+                      !devotee.gender && styles.dropdownPlaceholder,
+                    ]}
+                  >
+                    {getLocalizedGenderLabel(devotee.gender, strings) || strings.selectGender}
+                  </Text>
+                  <Text style={[styles.dropdownChevron, { fontSize: scaleFont(13) }]}>⌵</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Gotra Input */}
+              <View ref={assignTargetRef(`gotra-${index}`)} style={{ marginTop: scaleHeight(10) }}>
+                <Text style={[styles.inputLabel, { fontSize: scaleFont(12) }]}>{strings.gotra}</Text>
+                <TextInput
+                  style={[styles.textInput, { height: scaleHeight(42), borderRadius: scaleWidth(8), fontSize: scaleFont(13) }]}
+                  placeholder={strings.gotraPlaceholder}
+                  placeholderTextColor="#A0AAB8"
+                  value={devotee.gotra}
+                  onFocus={() => keepElementAboveKeyboard(getTargetRef(`gotra-${index}`))}
+                  onChangeText={(val) => updateDevotee(index, 'gotra', val)}
+                />
+              </View>
             </View>
-          </View>
-        ))}
+          );
+        })}
 
         {/* Contact Details Card (Optional) */}
         <View style={[styles.devoteeCard, { borderRadius: scaleWidth(14), padding: scaleWidth(14), marginBottom: scaleHeight(14) }]}>
@@ -225,28 +290,32 @@ export const DevoteeDetailsView: React.FC<DevoteeDetailsViewProps> = ({
             <Text style={[styles.devoteeIcon, { fontSize: scaleFont(16) }]}>📞</Text>
             <Text style={[styles.devoteeTitle, { fontSize: scaleFont(16), marginLeft: scaleWidth(8) }]}>
               {strings.contactDetails}{' '}
-              <Text style={{ fontSize: scaleFont(11), color: '#94A3B8', fontWeight: '400' }}>(Optional)</Text>
+              <Text style={{ fontSize: scaleFont(11), color: '#94A3B8', fontWeight: '400' }}>
+                ({strings.optionalTag})
+              </Text>
             </Text>
           </View>
 
-          <View style={{ marginTop: scaleHeight(10) }}>
+          <View ref={assignTargetRef('contact-phone')} style={{ marginTop: scaleHeight(10) }}>
             <Text style={[styles.inputLabel, { fontSize: scaleFont(12) }]}>{strings.phone}</Text>
             <TextInput
               style={[styles.textInput, { height: scaleHeight(42), borderRadius: scaleWidth(8), fontSize: scaleFont(13) }]}
               value={contactPhone}
               onChangeText={onChangeContactPhone}
+              onFocus={() => keepElementAboveKeyboard(getTargetRef('contact-phone'))}
               placeholder="+91 98765 00000"
               placeholderTextColor="#A0AAB8"
               keyboardType="phone-pad"
             />
           </View>
 
-          <View style={{ marginTop: scaleHeight(10) }}>
+          <View ref={assignTargetRef('contact-email')} style={{ marginTop: scaleHeight(10) }}>
             <Text style={[styles.inputLabel, { fontSize: scaleFont(12) }]}>{strings.email}</Text>
             <TextInput
               style={[styles.textInput, { height: scaleHeight(42), borderRadius: scaleWidth(8), fontSize: scaleFont(13) }]}
               value={contactEmail}
               onChangeText={onChangeContactEmail}
+              onFocus={() => keepElementAboveKeyboard(getTargetRef('contact-email'))}
               placeholder="devotee@example.com"
               placeholderTextColor="#A0AAB8"
               keyboardType="email-address"
@@ -278,6 +347,8 @@ export const DevoteeDetailsView: React.FC<DevoteeDetailsViewProps> = ({
       <Modal
         visible={genderPickerIndex !== null}
         transparent
+        statusBarTranslucent={true}
+        navigationBarTranslucent={true}
         animationType="fade"
         onRequestClose={() => setGenderPickerIndex(null)}
       >
@@ -309,57 +380,57 @@ export const DevoteeDetailsView: React.FC<DevoteeDetailsViewProps> = ({
       </Modal>
 
       {/* Sticky Bottom Footer */}
-      <View
-        style={[
-          styles.bottomBar,
-          {
-            paddingHorizontal: horizontalPadding,
-            paddingTop: scaleHeight(10),
-            paddingBottom: Math.max(insets.bottom, scaleHeight(12)) + scaleHeight(4),
-          },
-        ]}
-      >
-        {!isDevoteeDetailsFilled && (
-          <View style={styles.inlineValidationRow}>
-            <Ionicons name="information-circle-outline" size={scaleFont(14)} color="#B45309" />
-            <Text style={[styles.inlineValidationText, { fontSize: scaleFont(11), marginLeft: scaleWidth(4) }]}>
-              {requiresShipping && !selectedAddress
-                ? (strings.addressRequiredError || 'Please select a delivery address for sacred prasad delivery')
-                : 'Please fill full name and select gender for each devotee to proceed'}
-            </Text>
-          </View>
-        )}
-        <View style={styles.bottomBarButtonsRow}>
-          <TouchableOpacity
-            style={[styles.backButton, { height: scaleHeight(40), borderRadius: scaleWidth(8), paddingHorizontal: scaleWidth(14) }]}
-            onPress={onBackToPackages}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.backButtonText, { fontSize: scaleFont(13) }]}>← {strings.back}</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.continueButton,
-              { height: scaleHeight(44), borderRadius: scaleWidth(8), paddingHorizontal: scaleWidth(24) },
-              !isDevoteeDetailsFilled && styles.continueButtonDisabled,
-            ]}
-            onPress={onContinue}
-            disabled={!isDevoteeDetailsFilled}
-            activeOpacity={0.88}
-          >
-            <Text
-              style={[
-                styles.continueButtonText,
-                { fontSize: scaleFont(14) },
-                !isDevoteeDetailsFilled && styles.continueButtonTextDisabled,
-              ]}
+      {!isKeyboardVisible && (
+        <View
+          style={[
+            styles.bottomBar,
+            {
+              paddingHorizontal: horizontalPadding,
+              paddingTop: scaleHeight(10),
+              paddingBottom: Math.max(insets.bottom, scaleHeight(12)) + scaleHeight(4),
+            },
+          ]}
+        >
+          {!isDevoteeDetailsFilled && Boolean(validationError) && (
+            <View style={styles.inlineValidationRow}>
+              <Ionicons name="information-circle-outline" size={scaleFont(14)} color="#B45309" />
+              <Text style={[styles.inlineValidationText, { fontSize: scaleFont(11), marginLeft: scaleWidth(4) }]}>
+                {validationError}
+              </Text>
+            </View>
+          )}
+          <View style={styles.bottomBarButtonsRow}>
+            <TouchableOpacity
+              style={[styles.backButton, { height: scaleHeight(40), borderRadius: scaleWidth(8), paddingHorizontal: scaleWidth(14) }]}
+              onPress={onBackToPackages}
+              activeOpacity={0.7}
             >
-              {strings.continue}  →
-            </Text>
-          </TouchableOpacity>
+              <Text style={[styles.backButtonText, { fontSize: scaleFont(13) }]}>← {strings.back}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.continueButton,
+                { height: scaleHeight(44), borderRadius: scaleWidth(8), paddingHorizontal: scaleWidth(24) },
+                !isDevoteeDetailsFilled && styles.continueButtonDisabled,
+              ]}
+              onPress={onContinue}
+              disabled={!isDevoteeDetailsFilled}
+              activeOpacity={0.88}
+            >
+              <Text
+                style={[
+                  styles.continueButtonText,
+                  { fontSize: scaleFont(14) },
+                  !isDevoteeDetailsFilled && styles.continueButtonTextDisabled,
+                ]}
+              >
+                {strings.continue}  →
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
-      </View>
+      )}
     </View>
   );
 };
@@ -485,6 +556,18 @@ const styles = StyleSheet.create({
   },
   stepSubtitle: {
     color: '#555E6D',
+  },
+  minOneNoteBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  minOneNoteText: {
+    flex: 1,
+    color: '#92400E',
+    fontWeight: '600',
   },
   devoteeCard: {
     backgroundColor: '#FFFFFF',

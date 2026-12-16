@@ -244,7 +244,7 @@ export const ChadhavaExploreView: React.FC<ChadhavaExploreViewProps> = ({
                       borderColor: '#D4AF37',
                       backgroundColor: '#FFFBEB',
                     }}
-                    resizeMode="cover"
+                    resizeMode="stretch"
                   />
                 ) : null}
               </View>
@@ -530,7 +530,7 @@ export const ChadhavaExploreView: React.FC<ChadhavaExploreViewProps> = ({
                     onPress={() => onSelectChadhava(item.id)}
                   >
                     <View style={[styles.cardImageWrap, { height: coverHeight }]}>
-                      <RitualImage source={item.image} style={styles.cardImage} resizeMode="contain" iconSize={32} />
+                      <RitualImage source={item.image} style={styles.cardImage} resizeMode="stretch" iconSize={32} />
                       <View style={styles.cardBadgesOverlay}>
                         {item.categoryName ? (
                           <View style={styles.categoryTagBadge}>

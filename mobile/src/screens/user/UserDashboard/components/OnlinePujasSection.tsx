@@ -99,7 +99,7 @@ export default function OnlinePujasSection({
                 <RitualImage
                   source={puja.image}
                   style={styles.pujaImage}
-                  resizeMode="cover"
+                  resizeMode="stretch"
                 />
               </View>
 

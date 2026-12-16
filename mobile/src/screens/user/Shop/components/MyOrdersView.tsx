@@ -5,7 +5,6 @@ import {
   TextInput,
   Image,
   Modal,
-  Linking,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
@@ -20,6 +19,7 @@ import { fetchUserOrdersApi, requestRefundOrCancelApi } from '../../../../api/ap
 import { getTranslation } from '../../../../i18n/translations';
 import { getPaymentTranslation } from '../../../../i18n/paymentTranslations';
 import DivineConfirmModal from '../../common/DivineConfirmModal';
+import InAppWebViewModal from '../../../common/InAppWebViewModal';
 import { resolveStoreImage } from '../../../../utils/productImageUtils';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { OrderListSkeleton } from '../../common/Skeleton';
@@ -103,6 +103,11 @@ export default function MyOrdersView({
   const [refundTargetOrder, setRefundTargetOrder] = useState<any | null>(null);
   const [isRefunding, setIsRefunding] = useState(false);
   const [refundFeedback, setRefundFeedback] = useState<{ title: string; message: string; isError?: boolean } | null>(null);
+  const [trackingWebModal, setTrackingWebModal] = useState<{ visible: boolean; url: string; title: string }>({
+    visible: false,
+    url: '',
+    title: '',
+  });
   const scrollViewRef = useRef<React.ElementRef<typeof ScrollView> | null>(null);
   const cardOffsetsRef = useRef<Record<string, number>>({});
   const focusedTargetRef = useRef<string>('');
@@ -447,7 +452,7 @@ export default function MyOrdersView({
                         <Image
                           source={itemImgSource}
                           style={styles.itemThumbImage}
-                          resizeMode="cover"
+                          resizeMode="stretch"
                         />
                       </TouchableOpacity>
                       <Text style={[styles.itemTitle, { fontSize: scaleFont(13) }]} numberOfLines={2}>
@@ -491,7 +496,11 @@ export default function MyOrdersView({
                         onPress={() => {
                           const raw = String(order.trackingLink || '').trim();
                           const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-                          Linking.openURL(url).catch(() => {});
+                          setTrackingWebModal({
+                            visible: true,
+                            url,
+                            title: order.courierPartner || 'Order Tracking',
+                          });
                         }}
                         style={{ flexDirection: 'row', alignItems: 'center', marginTop: scaleHeight(5) }}
                       >
@@ -643,6 +652,13 @@ export default function MyOrdersView({
           )}
         </View>
       </Modal>
+
+      <InAppWebViewModal
+        visible={trackingWebModal.visible}
+        url={trackingWebModal.url}
+        title={trackingWebModal.title}
+        onClose={() => setTrackingWebModal({ visible: false, url: '', title: '' })}
+      />
     </View>
   );
 }

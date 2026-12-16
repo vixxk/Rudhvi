@@ -91,6 +91,7 @@ export async function renderCashfreeCheckoutPage(req: Request, res: Response): P
   const paymentOrderId = String(req.params?.paymentOrderId || '').trim();
   const origin = getRequestOrigin(req);
   const queryReturnUrl = sanitizeAppReturnUrl(req.query?.app_return_url);
+  const inApp = String(req.query?.in_app || '').trim() === '1';
 
   // Relax Helmet CSP so Cashfree's external v3 Web SDK can initialize cleanly in browser/WebView
   res.removeHeader('Content-Security-Policy');
@@ -101,7 +102,9 @@ export async function renderCashfreeCheckoutPage(req: Request, res: Response): P
     const appReturnUrl = queryReturnUrl || sanitizeAppReturnUrl(tx?.businessPayload?.appReturnUrl);
     const callbackUrl = `${origin}${env.API_PREFIX}/payments/callback?order_id=${encodeURIComponent(
       paymentOrderId
-    )}${appReturnUrl ? `&app_return_url=${encodeURIComponent(appReturnUrl)}` : ''}`;
+    )}${appReturnUrl ? `&app_return_url=${encodeURIComponent(appReturnUrl)}` : ''}${
+      inApp ? '&in_app=1' : ''
+    }`;
 
     if (!tx) {
       const notFoundDeepLink = buildAppDeepLink(appReturnUrl, paymentOrderId, 'FAILED');
@@ -244,6 +247,14 @@ export async function renderCashfreeCheckoutPage(req: Request, res: Response): P
         }).then(function(result) {
           if (result && result.error) {
             statusEl.textContent = result.error.message || 'Payment window closed or failed.';
+            if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function') {
+              try {
+                window.ReactNativeWebView.postMessage(JSON.stringify({
+                  type: 'RUDHVI_PAYMENT_SDK_RESULT',
+                  error: result.error.message || 'Payment window closed or failed.'
+                }));
+              } catch (postErr) {}
+            }
           } else if (result && result.paymentDetails) {
             statusEl.textContent = 'Verifying payment with Rudhvi...';
             window.location.href = callbackUrl;
@@ -268,6 +279,7 @@ export async function renderCashfreeCheckoutPage(req: Request, res: Response): P
 export async function handlePaymentCallback(req: Request, res: Response): Promise<void> {
   const paymentOrderId = String(req.query?.order_id || req.query?.paymentOrderId || '').trim();
   const queryReturnUrl = sanitizeAppReturnUrl(req.query?.app_return_url);
+  const inApp = String(req.query?.in_app || '').trim() === '1';
   res.removeHeader('Content-Security-Policy');
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
 
@@ -372,11 +384,33 @@ export async function handlePaymentCallback(req: Request, res: Response): Promis
   <script>
     (function() {
       var target = ${JSON.stringify(deepLink)};
+      var isInAppQuery = ${JSON.stringify(inApp)};
+      var isInWebView = Boolean(window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function');
+      var callbackPayload = JSON.stringify({
+        type: 'RUDHVI_PAYMENT_CALLBACK',
+        paymentOrderId: ${JSON.stringify(paymentOrderId)},
+        status: ${JSON.stringify(status)},
+        cfPaymentId: ${JSON.stringify(cfPaymentId)}
+      });
       var btn = document.getElementById('returnBtn');
       var hint = document.getElementById('returnHint');
 
+      function notifyApp() {
+        if (isInWebView) {
+          try {
+            window.ReactNativeWebView.postMessage(callbackPayload);
+            return true;
+          } catch (e) {}
+        }
+        return false;
+      }
+
       if (btn) {
-        btn.addEventListener('click', function() {
+        btn.addEventListener('click', function(ev) {
+          if (notifyApp()) {
+            ev.preventDefault();
+            return;
+          }
           setTimeout(function() {
             if (!document.hidden && hint) {
               hint.style.display = 'block';
@@ -385,9 +419,11 @@ export async function handlePaymentCallback(req: Request, res: Response): Promis
         });
       }
 
-      setTimeout(function() {
-        try { window.location.href = target; } catch (e) {}
-      }, 500);
+      if (!notifyApp() && !isInAppQuery) {
+        setTimeout(function() {
+          try { window.location.href = target; } catch (e) {}
+        }, 500);
+      }
     })();
   </script>
 </body>

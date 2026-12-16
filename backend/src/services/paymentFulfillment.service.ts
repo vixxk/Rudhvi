@@ -23,6 +23,7 @@ import PushService from './pushService';
 import sseService from './sseService';
 import CashfreeService, { formatPaymentMethodLabel } from './cashfree.service';
 import { env } from '../config/env';
+import { sanitizeAndValidateDevotees } from '../utils/devoteeValidation';
 
 export const DEFAULT_WALLET_PLANS = [
   { planId: 'plan_100', amount: 100, bonusAmount: 0, bonusPercentage: 0, totalCredit: 100, title: 'Starter Talktime', subtitle: 'Quick consult balance', popularTag: '', badgeColor: '#9E1B22' },
@@ -392,6 +393,14 @@ export async function initiatePaymentFlow(params: {
     purpose === 'chadhava_subscription'
   ) {
     const isChadhava = purpose !== 'puja_booking' || body.moduleType === 'chadhava';
+    const devoteeCheck = sanitizeAndValidateDevotees(body.devotees);
+    if (!devoteeCheck.valid) {
+      const err: any = new Error(
+        devoteeCheck.errorMessage || "Minimum 1 devotee's details (name and gender) are required."
+      );
+      err.statusCode = 400;
+      throw err;
+    }
     if (body.pujaId && mongoose.connection.readyState === 1) {
       const targetPuja = await PujaConfig.findOne({ pujaId: String(body.pujaId) }).lean();
       if (
@@ -465,7 +474,7 @@ export async function initiatePaymentFlow(params: {
         price: pkgPrice,
       },
       selectedPackages,
-      devotees: Array.isArray(body.devotees) ? body.devotees : [],
+      devotees: devoteeCheck.devotees,
       contactDetails: {
         phone: userCtx.customerPhone,
         email: userCtx.customerEmail,

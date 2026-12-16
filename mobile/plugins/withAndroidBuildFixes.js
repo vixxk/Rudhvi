@@ -27,15 +27,34 @@ ${PROGUARD_MARKER}
 -dontwarn com.onesignal.**
 `;
 
+const UPI_QUERY_SCHEMES = ['upi', 'tez', 'gpay', 'phonepe', 'paytmmp', 'bhim', 'credpay', 'amazonpay'];
+
 const withCleartextManifest = (config) =>
   withAndroidManifest(config, (config) => {
     const manifest = config.modResults.manifest;
     const app = Array.isArray(manifest.application) ? manifest.application[0] : null;
-    if (!app) return config;
+    if (app) {
+      app.$ = app.$ || {};
+      app.$['android:usesCleartextTraffic'] = 'true';
+      app.$['android:networkSecurityConfig'] = '@xml/network_security_config';
+    }
 
-    app.$ = app.$ || {};
-    app.$['android:usesCleartextTraffic'] = 'true';
-    app.$['android:networkSecurityConfig'] = '@xml/network_security_config';
+    manifest.queries = Array.isArray(manifest.queries) ? manifest.queries : [];
+    const existingIntents = manifest.queries.flatMap((q) => (Array.isArray(q.intent) ? q.intent : []));
+    const existingSchemes = new Set(
+      existingIntents
+        .flatMap((i) => (Array.isArray(i.data) ? i.data : []))
+        .map((d) => d?.$?.['android:scheme'])
+        .filter(Boolean)
+    );
+    const missingIntents = UPI_QUERY_SCHEMES.filter((s) => !existingSchemes.has(s)).map((scheme) => ({
+      action: [{ $: { 'android:name': 'android.intent.action.VIEW' } }],
+      data: [{ $: { 'android:scheme': scheme } }],
+    }));
+    if (missingIntents.length > 0) {
+      manifest.queries.push({ intent: missingIntents });
+    }
+
     return config;
   });
 

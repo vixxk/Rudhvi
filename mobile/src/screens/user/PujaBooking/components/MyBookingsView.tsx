@@ -10,7 +10,6 @@ import {
   Alert,
   ActivityIndicator,
   RefreshControl,
-  Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -26,6 +25,7 @@ import { getS3ImageUrl } from '../../../../utils/s3';
 import { useSSE } from '../../../../utils/useSSE';
 import { BookingListSkeleton } from '../../common/Skeleton';
 import DivineConfirmModal from '../../common/DivineConfirmModal';
+import InAppWebViewModal from '../../../common/InAppWebViewModal';
 import { getRevisionTranslation } from '../../../../i18n/revisionTranslations';
 import { getPaymentTranslation } from '../../../../i18n/paymentTranslations';
 
@@ -114,6 +114,11 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
   const [refundTargetBooking, setRefundTargetBooking] = useState<PujaBookingRecord | null>(null);
   const [isRefunding, setIsRefunding] = useState(false);
   const [refundFeedback, setRefundFeedback] = useState<{ title: string; message: string; isError?: boolean } | null>(null);
+  const [trackingWebModal, setTrackingWebModal] = useState<{ visible: boolean; url: string; title: string }>({
+    visible: false,
+    url: '',
+    title: '',
+  });
   const scrollViewRef = useRef<React.ElementRef<typeof ScrollView> | null>(null);
   const cardOffsetsRef = useRef<Record<string, number>>({});
   const appliedFocusRef = useRef<string>('');
@@ -598,7 +603,15 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
                     </View>
                     {booking.trackingLink ? (
                       <TouchableOpacity
-                        onPress={() => Linking.openURL(booking.trackingLink!).catch(() => {})}
+                        onPress={() => {
+                          const raw = String(booking.trackingLink || '').trim();
+                          const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+                          setTrackingWebModal({
+                            visible: true,
+                            url,
+                            title: booking.courierPartner || 'Prasad Tracking',
+                          });
+                        }}
                         style={{
                           paddingHorizontal: scaleWidth(10),
                           paddingVertical: scaleHeight(5),
@@ -638,7 +651,7 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
                             borderRadius: scaleWidth(8),
                             marginTop: scaleHeight(8),
                           }}
-                          resizeMode="cover"
+                          resizeMode="stretch"
                         />
                         <View style={[styles.mediaActionsRow, { marginTop: scaleHeight(10), gap: scaleWidth(8) }]}>
                           <TouchableOpacity
@@ -931,6 +944,13 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
           </View>
         </View>
       </Modal>
+
+      <InAppWebViewModal
+        visible={trackingWebModal.visible}
+        url={trackingWebModal.url}
+        title={trackingWebModal.title}
+        onClose={() => setTrackingWebModal({ visible: false, url: '', title: '' })}
+      />
     </View>
   );
 };

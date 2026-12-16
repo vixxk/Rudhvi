@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   AppState,
   DeviceEventEmitter,
-  Linking,
   Modal,
   StyleSheet,
   Text,
@@ -11,10 +10,17 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  WebView,
+  WebViewMessageEvent,
+  WebViewNavigation,
+} from 'react-native-webview';
 import { useResponsive } from '../../theme/useResponsive';
 import { useWallet } from '../../context/WalletContext';
 import { cancelPaymentApi, verifyPaymentApi } from '../../api/apiClient';
 import { getPaymentTranslation } from '../../i18n/paymentTranslations';
+import { handleInAppWebViewNavigationRequest } from '../../utils/inAppWebViewUtils';
 
 interface CashfreeCheckoutModalProps {
   visible: boolean;
@@ -70,6 +76,7 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
   onCancelOrClose,
   onRetry,
 }) => {
+  const insets = useSafeAreaInsets();
   const { scaleWidth, scaleHeight, scaleFont } = useResponsive();
   const { refreshBalance } = useWallet();
   const pt = useMemo(() => getPaymentTranslation(currentLanguage), [currentLanguage]);
@@ -79,7 +86,15 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
   const [verifiedData, setVerifiedData] = useState<any>(null);
   const [isChecking, setIsChecking] = useState(false);
 
+  // In-app WebView state (keeps all Cashfree checkout steps inside the app)
+  const [showWebView, setShowWebView] = useState(false);
+  const [webViewUrl, setWebViewUrl] = useState<string>('');
+  const [webViewLoading, setWebViewLoading] = useState(true);
+  const [webViewCanGoBack, setWebViewCanGoBack] = useState(false);
+
+  const webViewRef = useRef<React.ElementRef<typeof WebView> | null>(null);
   const openedOrderRef = useRef<string | null>(null);
+  const callbackHandledRef = useRef(false);
   const isCheckingRef = useRef(false);
   const pendingExplicitCheckRef = useRef(false);
   const completedRef = useRef(false);
@@ -93,13 +108,14 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
     if (!checkoutUrl) return null;
     const base = getAppCallbackDeepLinkBase();
     const sep = checkoutUrl.includes('?') ? '&' : '?';
-    return `${checkoutUrl}${sep}app_return_url=${encodeURIComponent(base)}`;
+    return `${checkoutUrl}${sep}app_return_url=${encodeURIComponent(base)}&in_app=1`;
   }, [checkoutUrl]);
 
   const handleContinueSuccess = useCallback(
     (dataOverride?: any) => {
       if (hasNotifiedSuccessRef.current) return;
       hasNotifiedSuccessRef.current = true;
+      setShowWebView(false);
       onSuccessRef.current(
         dataOverride || verifiedDataRef.current || { paymentOrderId, status: 'PAID' }
       );
@@ -135,6 +151,7 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
           setVerifiedData(data);
           setStatus('paid');
           setErrorMsg('');
+          setShowWebView(false);
           await refreshBalance().catch(() => {});
           if (autoContinueOnPaidRef.current) {
             setTimeout(() => handleContinueSuccess(data), 120);
@@ -154,6 +171,7 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
           setVerifiedData(data);
           setStatus('failed');
           setErrorMsg(data?.failureReason || res?.message || pt.cfFailedTitle);
+          setShowWebView(false);
           await refreshBalance().catch(() => {});
           return;
         }
@@ -164,6 +182,7 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
           autoContinueOnPaidRef.current = false;
           setStatus('cancelled');
           setErrorMsg(data?.failureReason || pt.cfCancelledTitle);
+          setShowWebView(false);
           await refreshBalance().catch(() => {});
           return;
         }
@@ -199,21 +218,27 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
     [handleContinueSuccess, paymentOrderId, pt.cfCancelledTitle, pt.cfFailedTitle, refreshBalance]
   );
 
-  // Reset state whenever a new order opens & launch hosted Cashfree checkout
+  // Reset state whenever a new order opens & launch in-app Cashfree checkout WebView
   useEffect(() => {
     if (!visible || !paymentOrderId) {
       openedOrderRef.current = null;
+      callbackHandledRef.current = false;
       completedRef.current = false;
       pendingExplicitCheckRef.current = false;
       hasNotifiedSuccessRef.current = false;
       autoContinueOnPaidRef.current = false;
       verifiedDataRef.current = null;
+      setShowWebView(false);
+      setWebViewUrl('');
+      setWebViewLoading(true);
+      setWebViewCanGoBack(false);
       setStatus('waiting');
       setErrorMsg('');
       setVerifiedData(null);
       return;
     }
 
+    callbackHandledRef.current = false;
     completedRef.current = false;
     pendingExplicitCheckRef.current = false;
     hasNotifiedSuccessRef.current = false;
@@ -225,29 +250,33 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
 
     if (effectiveCheckoutUrl && openedOrderRef.current !== paymentOrderId) {
       openedOrderRef.current = paymentOrderId;
-      Linking.openURL(effectiveCheckoutUrl).catch(() => {});
+      setWebViewUrl(effectiveCheckoutUrl);
+      setWebViewLoading(true);
+      setWebViewCanGoBack(false);
+      setShowWebView(true);
     }
   }, [visible, paymentOrderId, effectiveCheckoutUrl]);
 
-  // Listen for app return, deep link callback, SSE push & periodic background polling
+  // Listen for app return (e.g. from UPI app), deep link callback, SSE push & periodic background polling
   useEffect(() => {
     if (!visible || !paymentOrderId) return;
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active' && !completedRef.current) {
-        checkPaymentNow(true);
+        checkPaymentNow(false);
       }
     });
 
     const eventSub = DeviceEventEmitter.addListener('RUDHVI_PAYMENT_CALLBACK', (payload: any) => {
       if (!payload?.paymentOrderId || payload.paymentOrderId === paymentOrderId) {
-        if (payload?.source === 'deep_link') {
+        if (payload?.source === 'deep_link' || payload?.source === 'in_app_webview') {
           autoContinueOnPaidRef.current = true;
         }
         if (
           completedRef.current &&
           (verifiedDataRef.current?.status === 'PAID' || verifiedDataRef.current?.fulfilled)
         ) {
+          setShowWebView(false);
           if (autoContinueOnPaidRef.current) {
             setTimeout(() => handleContinueSuccess(verifiedDataRef.current), 120);
           }
@@ -270,12 +299,40 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
     };
   }, [visible, paymentOrderId, checkPaymentNow, handleContinueSuccess]);
 
+  const handleInAppCallbackDetected = useCallback(() => {
+    if (callbackHandledRef.current) return;
+    callbackHandledRef.current = true;
+    autoContinueOnPaidRef.current = true;
+    setShowWebView(false);
+    checkPaymentNow(true);
+  }, [checkPaymentNow]);
+
   const handleOpenGateway = () => {
     if (!effectiveCheckoutUrl) return;
-    Linking.openURL(effectiveCheckoutUrl).catch(() => {});
+    callbackHandledRef.current = false;
+    setWebViewUrl(effectiveCheckoutUrl);
+    setWebViewLoading(true);
+    setWebViewCanGoBack(false);
+    setShowWebView(true);
+  };
+
+  const handleMinimizeWebView = () => {
+    setShowWebView(false);
+    if (!completedRef.current) {
+      checkPaymentNow(true);
+    }
+  };
+
+  const handleWebViewBack = () => {
+    if (webViewCanGoBack) {
+      webViewRef.current?.goBack();
+    } else {
+      handleMinimizeWebView();
+    }
   };
 
   const handleCancelOrder = async () => {
+    setShowWebView(false);
     if (!paymentOrderId) {
       onCancelOrClose('Cancelled');
       return;
@@ -290,240 +347,481 @@ export const CashfreeCheckoutModal: React.FC<CashfreeCheckoutModalProps> = ({
     onCancelOrClose('Cancelled');
   };
 
+  const handleWebViewNavigationStateChange = (navState: WebViewNavigation) => {
+    setWebViewCanGoBack(Boolean(navState.canGoBack));
+    const currentUrl = String(navState.url || '');
+    if (currentUrl.includes('/payments/callback') && !navState.loading) {
+      handleInAppCallbackDetected();
+    }
+  };
+
+  const handleWebViewMessage = (event: WebViewMessageEvent) => {
+    try {
+      const data = JSON.parse(event?.nativeEvent?.data || '{}');
+      if (data?.type === 'RUDHVI_PAYMENT_CALLBACK') {
+        handleInAppCallbackDetected();
+      } else if (data?.type === 'RUDHVI_PAYMENT_SDK_RESULT' && data?.error) {
+        setErrorMsg(String(data.error));
+      }
+    } catch {}
+  };
+
   const isTerminalFail = status === 'failed' || status === 'cancelled';
+  const payableNow = gatewayAmount || totalAmount;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={() => {
-      if (status === 'paid') handleContinueSuccess();
-      else if (isTerminalFail) onCancelOrClose(errorMsg);
-    }}>
-      <View style={styles.backdrop}>
+    <Modal
+      visible={visible}
+      transparent={!showWebView}
+      statusBarTranslucent
+      navigationBarTranslucent
+      animationType="fade"
+      onRequestClose={() => {
+        if (showWebView) {
+          handleWebViewBack();
+          return;
+        }
+        if (status === 'paid') handleContinueSuccess();
+        else if (isTerminalFail) onCancelOrClose(errorMsg);
+      }}
+    >
+      {showWebView && Boolean(webViewUrl) ? (
         <View
           style={[
-            styles.card,
+            styles.webViewModalRoot,
             {
-              padding: scaleWidth(20),
-              borderRadius: scaleWidth(20),
-              width: '90%',
-              maxWidth: 420,
+              paddingTop: insets.top,
+              paddingBottom: insets.bottom,
             },
           ]}
         >
-          {/* Header */}
-          <View style={styles.headerRow}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-              <View style={[styles.iconBadge, { width: scaleWidth(34), height: scaleWidth(34) }]}>
-                <Ionicons
-                  name={
-                    status === 'paid'
-                      ? 'checkmark-circle'
-                      : isTerminalFail
-                      ? 'close-circle'
-                      : 'shield-checkmark'
-                  }
-                  size={scaleFont(20)}
-                  color={status === 'paid' ? '#2E7D32' : isTerminalFail ? '#C62828' : '#800000'}
-                />
-              </View>
-              <Text
-                style={[styles.title, { fontSize: scaleFont(16), marginLeft: scaleWidth(10) }]}
-                numberOfLines={1}
-              >
-                {status === 'paid'
-                  ? pt.cfSuccessTitle
-                  : status === 'failed'
-                  ? pt.cfFailedTitle
-                  : status === 'cancelled'
-                  ? pt.cfCancelledTitle
-                  : status === 'pending'
-                  ? pt.cfPendingTitle
-                  : pt.cfModalTitle}
-              </Text>
-            </View>
-            {environment === 'sandbox' && (
-              <View style={styles.sandboxBadge}>
-                <Text style={[styles.sandboxText, { fontSize: scaleFont(9.5) }]}>
-                  {pt.sandboxModeBadge}
-                </Text>
-              </View>
-            )}
-          </View>
-
-          {/* Amount Breakdown Box */}
+          {/* In-App Checkout Top Bar */}
           <View
             style={[
-              styles.summaryBox,
+              styles.webViewHeader,
               {
-                marginTop: scaleHeight(14),
-                padding: scaleWidth(14),
-                borderRadius: scaleWidth(14),
+                paddingHorizontal: scaleWidth(14),
+                paddingVertical: scaleHeight(10),
               },
             ]}
           >
-            <View style={styles.summaryRow}>
-              <Text style={[styles.summaryLabel, { fontSize: scaleFont(12) }]}>
-                {pt.cfOrderRef}
-              </Text>
-              <Text style={[styles.summaryRef, { fontSize: scaleFont(11.5) }]} numberOfLines={1}>
-                {paymentOrderId || '—'}
+            <TouchableOpacity
+              onPress={handleWebViewBack}
+              style={[
+                styles.webHeaderBtn,
+                { width: scaleWidth(36), height: scaleWidth(36), borderRadius: scaleWidth(18) },
+              ]}
+              activeOpacity={0.75}
+            >
+              <Ionicons
+                name={webViewCanGoBack ? 'chevron-back' : 'shield-checkmark'}
+                size={scaleFont(19)}
+                color="#800000"
+              />
+            </TouchableOpacity>
+
+            <View style={[styles.webHeaderCenter, { marginHorizontal: scaleWidth(10) }]}>
+              <View style={styles.webHeaderTitleRow}>
+                <Text style={[styles.webHeaderTitle, { fontSize: scaleFont(14.5) }]} numberOfLines={1}>
+                  {pt.cfModalTitle}
+                </Text>
+                {environment === 'sandbox' && (
+                  <View style={[styles.sandboxBadge, { marginLeft: scaleWidth(6) }]}>
+                    <Text style={[styles.sandboxText, { fontSize: scaleFont(8.5) }]}>
+                      {pt.sandboxModeBadge}
+                    </Text>
+                  </View>
+                )}
+              </View>
+              <Text style={[styles.webHeaderSub, { fontSize: scaleFont(11) }]} numberOfLines={1}>
+                ₹{payableNow.toLocaleString('en-IN')} • {paymentOrderId || ''}
               </Text>
             </View>
 
-            {walletUsedAmount > 0 && (
-              <View style={[styles.summaryRow, { marginTop: scaleHeight(6) }]}>
-                <Text style={[styles.summaryLabel, { fontSize: scaleFont(12) }]}>
-                  {pt.walletPortion}
-                </Text>
-                <Text style={[styles.summaryVal, { fontSize: scaleFont(12.5) }]}>
-                  ₹{walletUsedAmount.toLocaleString('en-IN')}
+            <TouchableOpacity
+              onPress={handleMinimizeWebView}
+              style={[
+                styles.webHeaderBtn,
+                { width: scaleWidth(36), height: scaleWidth(36), borderRadius: scaleWidth(18) },
+              ]}
+              activeOpacity={0.75}
+            >
+              <Ionicons name="close" size={scaleFont(20)} color="#800000" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Embedded Cashfree WebView */}
+          <View style={styles.webViewContainer}>
+            <WebView
+              ref={webViewRef}
+              source={{ uri: webViewUrl }}
+              javaScriptEnabled
+              domStorageEnabled
+              thirdPartyCookiesEnabled
+              sharedCookiesEnabled
+              setSupportMultipleWindows={false}
+              javaScriptCanOpenWindowsAutomatically
+              mixedContentMode="compatibility"
+              originWhitelist={['*']}
+              onShouldStartLoadWithRequest={(request) =>
+                handleInAppWebViewNavigationRequest({
+                  url: request.url,
+                  onPaymentCallbackDeepLink: handleInAppCallbackDetected,
+                  onFallbackHttpUrl: (fb) => setWebViewUrl(fb),
+                })
+              }
+              onOpenWindow={(event) => {
+                const targetUrl = String(event?.nativeEvent?.targetUrl || '').trim();
+                if (/^https?:\/\//i.test(targetUrl)) {
+                  setWebViewUrl(targetUrl);
+                }
+              }}
+              onNavigationStateChange={handleWebViewNavigationStateChange}
+              onMessage={handleWebViewMessage}
+              onLoadProgress={({ nativeEvent }) => {
+                if (nativeEvent.progress >= 0.85) setWebViewLoading(false);
+              }}
+              onLoadEnd={() => setWebViewLoading(false)}
+              renderError={() => (
+                <View style={[styles.webErrorBox, { padding: scaleWidth(24) }]}>
+                  <Ionicons name="cloud-offline-outline" size={scaleFont(42)} color="#9E1B22" />
+                  <Text style={[styles.statusText, { fontSize: scaleFont(13.5), marginTop: scaleHeight(10) }]}>
+                    {pt.cfWaitingPayment}
+                  </Text>
+                  <TouchableOpacity
+                    style={[
+                      styles.primaryBtn,
+                      {
+                        marginTop: scaleHeight(16),
+                        paddingHorizontal: scaleWidth(22),
+                        paddingVertical: scaleHeight(11),
+                        borderRadius: scaleWidth(10),
+                      },
+                    ]}
+                    onPress={() => {
+                      setWebViewLoading(true);
+                      webViewRef.current?.reload();
+                    }}
+                  >
+                    <Text style={[styles.primaryBtnText, { fontSize: scaleFont(13.5) }]}>
+                      {pt.cfRetryPayment}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.verifyBtn,
+                      {
+                        marginTop: scaleHeight(10),
+                        paddingHorizontal: scaleWidth(22),
+                        paddingVertical: scaleHeight(10),
+                        borderRadius: scaleWidth(10),
+                      },
+                    ]}
+                    onPress={handleMinimizeWebView}
+                  >
+                    <Text style={[styles.verifyBtnText, { fontSize: scaleFont(13) }]}>
+                      {pt.cfVerifyStatusNow}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            />
+
+            {webViewLoading && (
+              <View style={styles.webLoadingOverlay} pointerEvents="none">
+                <ActivityIndicator size="large" color="#9E1B22" />
+                <Text style={[styles.statusText, { fontSize: scaleFont(12.5), marginTop: scaleHeight(10) }]}>
+                  {pt.cfOpeningCheckout}
                 </Text>
               </View>
             )}
-
-            <View style={[styles.summaryRow, { marginTop: scaleHeight(6) }]}>
-              <Text style={[styles.summaryLabel, { fontSize: scaleFont(13), fontWeight: '700', color: '#2E1A1A' }]}>
-                {pt.cfAmountToPay}
-              </Text>
-              <Text style={[styles.amountHighlight, { fontSize: scaleFont(18) }]}>
-                ₹{(gatewayAmount || totalAmount).toLocaleString('en-IN')}
-              </Text>
-            </View>
           </View>
-
-          {walletUsedAmount > 0 && status !== 'paid' && (
-            <Text style={[styles.holdNote, { fontSize: scaleFont(11.5), marginTop: scaleHeight(8) }]}>
-              {pt.cfWalletHoldNote}
-            </Text>
-          )}
-
-          {/* Status Body */}
-          <View style={{ alignItems: 'center', marginVertical: scaleHeight(18) }}>
-            {(status === 'waiting' || status === 'verifying' || isChecking) && (
-              <>
-                <ActivityIndicator size="large" color="#9E1B22" />
-                <Text
-                  style={[
-                    styles.statusText,
-                    { fontSize: scaleFont(13), marginTop: scaleHeight(10) },
-                  ]}
-                >
-                  {status === 'verifying' || isChecking
-                    ? pt.cfVerifyingPayment
-                    : pt.cfWaitingPayment}
-                </Text>
-              </>
-            )}
-
-            {status === 'pending' && !isChecking && (
-              <Text style={[styles.statusText, { fontSize: scaleFont(13), color: '#B45309' }]}>
-                {errorMsg || pt.cfWaitingPayment}
-              </Text>
-            )}
-
-            {status === 'paid' && (
-              <>
-                <Ionicons name="checkmark-circle" size={scaleFont(48)} color="#2E7D32" />
-                <Text
-                  style={[
-                    styles.statusText,
-                    { fontSize: scaleFont(13.5), marginTop: scaleHeight(8), color: '#1B5E20' },
-                  ]}
-                >
-                  {pt.cfSuccessMsg}
-                </Text>
-                {verifiedData?.cfPaymentId ? (
-                  <Text style={[styles.refChip, { fontSize: scaleFont(11), marginTop: scaleHeight(6) }]}>
-                    {pt.gatewayRefLabel}: {verifiedData.cfPaymentId}
-                  </Text>
-                ) : null}
-              </>
-            )}
-
-            {isTerminalFail && (
-              <>
-                <Ionicons name="alert-circle" size={scaleFont(46)} color="#C62828" />
-                <Text
-                  style={[
-                    styles.statusText,
-                    { fontSize: scaleFont(13), marginTop: scaleHeight(8), color: '#B71C1C' },
-                  ]}
-                >
-                  {errorMsg || pt.cfFailedTitle}
-                </Text>
-              </>
-            )}
-          </View>
-
-          {/* Actions */}
-          {status === 'paid' ? (
-            <TouchableOpacity
-              style={[styles.primaryBtn, { paddingVertical: scaleHeight(13), borderRadius: scaleWidth(12) }]}
-              onPress={() => handleContinueSuccess()}
-            >
-              <Text style={[styles.primaryBtnText, { fontSize: scaleFont(14.5) }]}>
-                {pt.cfDoneContinue}
-              </Text>
-            </TouchableOpacity>
-          ) : isTerminalFail ? (
-            <View style={{ gap: scaleHeight(8) }}>
-              {onRetry && (
-                <TouchableOpacity
-                  style={[styles.primaryBtn, { paddingVertical: scaleHeight(13), borderRadius: scaleWidth(12) }]}
-                  onPress={onRetry}
-                >
-                  <Text style={[styles.primaryBtnText, { fontSize: scaleFont(14.5) }]}>
-                    {pt.cfRetryPayment}
-                  </Text>
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity
-                style={[styles.secondaryBtn, { paddingVertical: scaleHeight(11), borderRadius: scaleWidth(12) }]}
-                onPress={() => onCancelOrClose(errorMsg)}
-              >
-                <Text style={[styles.secondaryBtnText, { fontSize: scaleFont(13.5) }]}>
-                  {pt.cfCloseModal}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <View style={{ gap: scaleHeight(8) }}>
-              {checkoutUrl ? (
-                <TouchableOpacity
-                  style={[styles.primaryBtn, { paddingVertical: scaleHeight(13), borderRadius: scaleWidth(12) }]}
-                  onPress={handleOpenGateway}
-                >
-                  <Text style={[styles.primaryBtnText, { fontSize: scaleFont(14) }]}>
-                    {pt.cfOpenGatewayAgain}
-                  </Text>
-                </TouchableOpacity>
-              ) : null}
-              <TouchableOpacity
-                style={[styles.verifyBtn, { paddingVertical: scaleHeight(11), borderRadius: scaleWidth(12) }]}
-                onPress={() => checkPaymentNow(true)}
-                disabled={isChecking}
-              >
-                <Text style={[styles.verifyBtnText, { fontSize: scaleFont(13.5) }]}>
-                  {pt.cfVerifyStatusNow}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.secondaryBtn, { paddingVertical: scaleHeight(10), borderRadius: scaleWidth(12) }]}
-                onPress={handleCancelOrder}
-                disabled={isChecking}
-              >
-                <Text style={[styles.secondaryBtnText, { fontSize: scaleFont(13) }]}>
-                  {pt.cfCancelAndRollback}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          )}
         </View>
-      </View>
+      ) : (
+        <View style={styles.backdrop}>
+          <View
+            style={[
+              styles.card,
+              {
+                padding: scaleWidth(20),
+                borderRadius: scaleWidth(20),
+                width: '90%',
+                maxWidth: 420,
+              },
+            ]}
+          >
+            {/* Header */}
+            <View style={styles.headerRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                <View style={[styles.iconBadge, { width: scaleWidth(34), height: scaleWidth(34) }]}>
+                  <Ionicons
+                    name={
+                      status === 'paid'
+                        ? 'checkmark-circle'
+                        : isTerminalFail
+                        ? 'close-circle'
+                        : 'shield-checkmark'
+                    }
+                    size={scaleFont(20)}
+                    color={status === 'paid' ? '#2E7D32' : isTerminalFail ? '#C62828' : '#800000'}
+                  />
+                </View>
+                <Text
+                  style={[styles.title, { fontSize: scaleFont(16), marginLeft: scaleWidth(10) }]}
+                  numberOfLines={1}
+                >
+                  {status === 'paid'
+                    ? pt.cfSuccessTitle
+                    : status === 'failed'
+                    ? pt.cfFailedTitle
+                    : status === 'cancelled'
+                    ? pt.cfCancelledTitle
+                    : status === 'pending'
+                    ? pt.cfPendingTitle
+                    : pt.cfModalTitle}
+                </Text>
+              </View>
+              {environment === 'sandbox' && (
+                <View style={styles.sandboxBadge}>
+                  <Text style={[styles.sandboxText, { fontSize: scaleFont(9.5) }]}>
+                    {pt.sandboxModeBadge}
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {/* Amount Breakdown Box */}
+            <View
+              style={[
+                styles.summaryBox,
+                {
+                  marginTop: scaleHeight(14),
+                  padding: scaleWidth(14),
+                  borderRadius: scaleWidth(14),
+                },
+              ]}
+            >
+              <View style={styles.summaryRow}>
+                <Text style={[styles.summaryLabel, { fontSize: scaleFont(12) }]}>
+                  {pt.cfOrderRef}
+                </Text>
+                <Text style={[styles.summaryRef, { fontSize: scaleFont(11.5) }]} numberOfLines={1}>
+                  {paymentOrderId || '—'}
+                </Text>
+              </View>
+
+              {walletUsedAmount > 0 && (
+                <View style={[styles.summaryRow, { marginTop: scaleHeight(6) }]}>
+                  <Text style={[styles.summaryLabel, { fontSize: scaleFont(12) }]}>
+                    {pt.walletPortion}
+                  </Text>
+                  <Text style={[styles.summaryVal, { fontSize: scaleFont(12.5) }]}>
+                    ₹{walletUsedAmount.toLocaleString('en-IN')}
+                  </Text>
+                </View>
+              )}
+
+              <View style={[styles.summaryRow, { marginTop: scaleHeight(6) }]}>
+                <Text style={[styles.summaryLabel, { fontSize: scaleFont(13), fontWeight: '700', color: '#2E1A1A' }]}>
+                  {pt.cfAmountToPay}
+                </Text>
+                <Text style={[styles.amountHighlight, { fontSize: scaleFont(18) }]}>
+                  ₹{payableNow.toLocaleString('en-IN')}
+                </Text>
+              </View>
+            </View>
+
+            {walletUsedAmount > 0 && status !== 'paid' && (
+              <Text style={[styles.holdNote, { fontSize: scaleFont(11.5), marginTop: scaleHeight(8) }]}>
+                {pt.cfWalletHoldNote}
+              </Text>
+            )}
+
+            {/* Status Body */}
+            <View style={{ alignItems: 'center', marginVertical: scaleHeight(18) }}>
+              {(status === 'waiting' || status === 'verifying' || isChecking) && (
+                <>
+                  <ActivityIndicator size="large" color="#9E1B22" />
+                  <Text
+                    style={[
+                      styles.statusText,
+                      { fontSize: scaleFont(13), marginTop: scaleHeight(10) },
+                    ]}
+                  >
+                    {status === 'verifying' || isChecking
+                      ? pt.cfVerifyingPayment
+                      : pt.cfWaitingPayment}
+                  </Text>
+                </>
+              )}
+
+              {status === 'pending' && !isChecking && (
+                <Text style={[styles.statusText, { fontSize: scaleFont(13), color: '#B45309' }]}>
+                  {errorMsg || pt.cfWaitingPayment}
+                </Text>
+              )}
+
+              {status === 'paid' && (
+                <>
+                  <Ionicons name="checkmark-circle" size={scaleFont(48)} color="#2E7D32" />
+                  <Text
+                    style={[
+                      styles.statusText,
+                      { fontSize: scaleFont(13.5), marginTop: scaleHeight(8), color: '#1B5E20' },
+                    ]}
+                  >
+                    {pt.cfSuccessMsg}
+                  </Text>
+                  {verifiedData?.cfPaymentId ? (
+                    <Text style={[styles.refChip, { fontSize: scaleFont(11), marginTop: scaleHeight(6) }]}>
+                      {pt.gatewayRefLabel}: {verifiedData.cfPaymentId}
+                    </Text>
+                  ) : null}
+                </>
+              )}
+
+              {isTerminalFail && (
+                <>
+                  <Ionicons name="alert-circle" size={scaleFont(46)} color="#C62828" />
+                  <Text
+                    style={[
+                      styles.statusText,
+                      { fontSize: scaleFont(13), marginTop: scaleHeight(8), color: '#B71C1C' },
+                    ]}
+                  >
+                    {errorMsg || pt.cfFailedTitle}
+                  </Text>
+                </>
+              )}
+            </View>
+
+            {/* Actions */}
+            {status === 'paid' ? (
+              <TouchableOpacity
+                style={[styles.primaryBtn, { paddingVertical: scaleHeight(13), borderRadius: scaleWidth(12) }]}
+                onPress={() => handleContinueSuccess()}
+              >
+                <Text style={[styles.primaryBtnText, { fontSize: scaleFont(14.5) }]}>
+                  {pt.cfDoneContinue}
+                </Text>
+              </TouchableOpacity>
+            ) : isTerminalFail ? (
+              <View style={{ gap: scaleHeight(8) }}>
+                {onRetry && (
+                  <TouchableOpacity
+                    style={[styles.primaryBtn, { paddingVertical: scaleHeight(13), borderRadius: scaleWidth(12) }]}
+                    onPress={onRetry}
+                  >
+                    <Text style={[styles.primaryBtnText, { fontSize: scaleFont(14.5) }]}>
+                      {pt.cfRetryPayment}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  style={[styles.secondaryBtn, { paddingVertical: scaleHeight(11), borderRadius: scaleWidth(12) }]}
+                  onPress={() => onCancelOrClose(errorMsg)}
+                >
+                  <Text style={[styles.secondaryBtnText, { fontSize: scaleFont(13.5) }]}>
+                    {pt.cfCloseModal}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={{ gap: scaleHeight(8) }}>
+                {checkoutUrl ? (
+                  <TouchableOpacity
+                    style={[styles.primaryBtn, { paddingVertical: scaleHeight(13), borderRadius: scaleWidth(12) }]}
+                    onPress={handleOpenGateway}
+                  >
+                    <Text style={[styles.primaryBtnText, { fontSize: scaleFont(14) }]}>
+                      {pt.cfOpenGatewayAgain}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+                <TouchableOpacity
+                  style={[styles.verifyBtn, { paddingVertical: scaleHeight(11), borderRadius: scaleWidth(12) }]}
+                  onPress={() => checkPaymentNow(true)}
+                  disabled={isChecking}
+                >
+                  <Text style={[styles.verifyBtnText, { fontSize: scaleFont(13.5) }]}>
+                    {pt.cfVerifyStatusNow}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.secondaryBtn, { paddingVertical: scaleHeight(10), borderRadius: scaleWidth(12) }]}
+                  onPress={handleCancelOrder}
+                  disabled={isChecking}
+                >
+                  <Text style={[styles.secondaryBtnText, { fontSize: scaleFont(13) }]}>
+                    {pt.cfCancelAndRollback}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        </View>
+      )}
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
+  webViewModalRoot: {
+    flex: 1,
+    backgroundColor: '#FCFAF7',
+  },
+  webViewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FCFAF7',
+    borderBottomWidth: 1,
+    borderBottomColor: '#EFE4D8',
+  },
+  webHeaderBtn: {
+    backgroundColor: '#FAF5EA',
+    borderWidth: 1,
+    borderColor: '#EADCCF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  webHeaderCenter: {
+    flex: 1,
+  },
+  webHeaderTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  webHeaderTitle: {
+    fontWeight: '700',
+    color: '#2E1A1A',
+    flexShrink: 1,
+  },
+  webHeaderSub: {
+    color: '#6E5A5A',
+    marginTop: 1,
+  },
+  webViewContainer: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+  },
+  webLoadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(252, 250, 247, 0.85)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  webErrorBox: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FCFAF7',
+  },
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(20, 8, 8, 0.65)',
@@ -640,4 +938,3 @@ const styles = StyleSheet.create({
 });
 
 export default CashfreeCheckoutModal;
-

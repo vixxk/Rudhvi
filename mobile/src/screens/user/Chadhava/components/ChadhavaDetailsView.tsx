@@ -338,7 +338,7 @@ export const ChadhavaDetailsView: React.FC<ChadhavaDetailsViewProps> = ({
                       <RitualImage
                         source={imgItem}
                         style={{ width: '100%', height: '100%' }}
-                        resizeMode="cover"
+                        resizeMode="stretch"
                       />
                     </View>
                   ))}
@@ -642,7 +642,7 @@ export const ChadhavaDetailsView: React.FC<ChadhavaDetailsViewProps> = ({
                   <RitualImage
                     source={chadhava.templeImage}
                     style={{ width: scaleWidth(62), height: scaleWidth(62), borderRadius: scaleWidth(10), marginRight: scaleWidth(10) }}
-                    resizeMode="cover"
+                    resizeMode="stretch"
                   />
                 )}
                 <View style={{ flex: 1 }}>

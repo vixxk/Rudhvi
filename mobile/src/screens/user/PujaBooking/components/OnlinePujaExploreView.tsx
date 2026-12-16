@@ -376,7 +376,7 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
             ]}
           >
             {resolvedBanner ? (
-              <Image source={resolvedBanner} style={styles.heroImage} resizeMode="cover" />
+              <Image source={resolvedBanner} style={styles.heroImage} resizeMode="stretch" />
             ) : null}
             {(bannerHeadline || bannerSubtitle) && (
               <View style={styles.heroOverlay}>
@@ -550,7 +550,7 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
               onPress={() => onSelectPuja(item.id, bookForType)}
               activeOpacity={0.88}
             >
-              <RitualImage source={item.image} style={[styles.pujaCardImage, { width: scaleWidth(110) }]} resizeMode="contain" />
+              <RitualImage source={item.image} style={[styles.pujaCardImage, { width: scaleWidth(110) }]} resizeMode="stretch" />
 
               <View style={[styles.pujaCardDetails, { padding: scaleWidth(10) }]}>
                 {/* Title and Popular badge */}

@@ -126,7 +126,7 @@ export const OptionalSevaView: React.FC<OptionalSevaViewProps> = ({
           <RitualImage
             source={seva.image}
             style={[styles.sevaImage, { width: scaleWidth(96), height: scaleWidth(68), borderRadius: scaleWidth(8) }]}
-            resizeMode="cover"
+            resizeMode="stretch"
           />
 
           <View style={[styles.sevaInfo, { marginLeft: scaleWidth(12) }]}>
@@ -184,7 +184,7 @@ export const OptionalSevaView: React.FC<OptionalSevaViewProps> = ({
           <RitualImage
             source={pujaImage}
             style={[styles.summaryImage, { width: scaleWidth(74), height: scaleHeight(54), borderRadius: scaleWidth(8) }]}
-            resizeMode="cover"
+            resizeMode="stretch"
           />
           <View style={[styles.summaryTextGroup, { marginLeft: scaleWidth(12) }]}>
             <Text style={[styles.summaryPujaTitle, { fontSize: scaleFont(14) }]} numberOfLines={1}>

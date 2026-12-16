@@ -170,7 +170,7 @@ export const ChadhavaConfirmOfferingView: React.FC<ChadhavaConfirmOfferingViewPr
               borderRadius: scaleWidth(10),
               overflow: 'hidden',
             }}
-            resizeMode="cover"
+            resizeMode="stretch"
             iconSize={scaleFont(20)}
           />
           <View style={{ flex: 1, marginLeft: scaleWidth(12) }}>
@@ -224,7 +224,7 @@ export const ChadhavaConfirmOfferingView: React.FC<ChadhavaConfirmOfferingViewPr
                       borderRadius: scaleWidth(8),
                       overflow: 'hidden',
                     }}
-                    resizeMode="cover"
+                    resizeMode="stretch"
                     iconSize={scaleFont(15)}
                   />
                   <View style={{ flex: 1, marginLeft: scaleWidth(10), marginRight: scaleWidth(8) }}>

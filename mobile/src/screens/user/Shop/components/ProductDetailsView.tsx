@@ -130,6 +130,7 @@ export default function ProductDetailsView({
   const rev = useMemo(() => getRevisionTranslation(currentLanguage), [currentLanguage]);
   const { scaleFont, scaleWidth, scaleHeight, horizontalPadding, contentWidth } = useResponsive();
   const sliderRef = useRef<any>(null);
+  const [variantsRowWidth, setVariantsRowWidth] = useState<number>(contentWidth);
 
   const [product, setProduct] = useState<Product>(initialProduct);
   const [storeSettings, setStoreSettings] = useState<StoreSettingsData | null>(
@@ -771,7 +772,7 @@ export default function ProductDetailsView({
                             height: slideHeight,
                             backgroundColor: '#F3EEE6',
                           }}
-                          resizeMode="contain"
+                          resizeMode="stretch"
                         />
                       </TouchableOpacity>
                     ))}
@@ -867,60 +868,88 @@ export default function ProductDetailsView({
         </View>
 
         {/* 4. VARIANTS */}
-        {product.variants && product.variants.length > 0 && (
-          <View style={[styles.sectionBlock, { marginBottom: scaleHeight(14) }]}>
-            <Text style={[styles.sectionLabel, { fontSize: scaleFont(13), marginBottom: scaleHeight(8) }]}>
-              {rev.selectVariant}
-            </Text>
-            <View style={styles.variantsWrap}>
-              {product.variants.map((v) => {
-                const isSelected = selectedVariant?.id === v.id;
-                const disabled = v.inStock === false;
-                return (
-                  <TouchableOpacity
-                    key={v.id}
-                    activeOpacity={disabled ? 1 : 0.8}
-                    disabled={disabled}
-                    onPress={() => handleSelectVariant(v)}
-                    style={[
-                      styles.variantPill,
-                      {
-                        paddingHorizontal: scaleWidth(12),
-                        paddingVertical: scaleHeight(8),
-                        borderRadius: scaleWidth(10),
-                        marginRight: scaleWidth(8),
-                        marginBottom: scaleHeight(8),
-                      },
-                      isSelected && styles.variantPillSelected,
-                      disabled && styles.variantPillDisabled,
-                    ]}
-                  >
-                    <Text
+        {product.variants && product.variants.length > 0 && (() => {
+          const variantGap = scaleWidth(8);
+          const effectiveWidth = variantsRowWidth > 0 ? variantsRowWidth : contentWidth;
+          const variantColWidth = Math.floor((effectiveWidth - variantGap) / 2);
+          return (
+            <View
+              style={[styles.sectionBlock, { marginBottom: scaleHeight(14) }]}
+              onLayout={(e) => {
+                const w = Math.floor(e.nativeEvent.layout.width);
+                if (w > 0 && w !== variantsRowWidth) {
+                  setVariantsRowWidth(w);
+                }
+              }}
+            >
+              <Text style={[styles.sectionLabel, { fontSize: scaleFont(13), marginBottom: scaleHeight(8) }]}>
+                {rev.selectVariant}
+              </Text>
+              <View style={styles.variantsWrap}>
+                {product.variants.map((v, idx) => {
+                  const isSelected = selectedVariant?.id === v.id;
+                  const disabled = v.inStock === false;
+                  const isLeftCol = idx % 2 === 0;
+                  return (
+                    <TouchableOpacity
+                      key={v.id}
+                      activeOpacity={disabled ? 1 : 0.8}
+                      disabled={disabled}
+                      onPress={() => handleSelectVariant(v)}
                       style={[
-                        styles.variantText,
-                        { fontSize: scaleFont(12.5) },
-                        isSelected && styles.variantTextSelected,
-                        disabled && styles.variantTextDisabled,
+                        styles.variantPill,
+                        {
+                          width: variantColWidth,
+                          paddingHorizontal: scaleWidth(10),
+                          paddingVertical: scaleHeight(8),
+                          borderRadius: scaleWidth(10),
+                          marginRight: isLeftCol ? variantGap : 0,
+                          marginBottom: scaleHeight(8),
+                        },
+                        isSelected && styles.variantPillSelected,
+                        disabled && styles.variantPillDisabled,
                       ]}
                     >
-                      {v.label} • ₹{v.price}
-                    </Text>
-                    {v.weight || v.size ? (
-                      <Text style={[styles.variantMeta, { fontSize: scaleFont(10.5) }]}>
-                        {[v.size, v.weight].filter(Boolean).join(' • ')}
-                        {disabled ? ` • ${rev.outOfStockLabel}` : ''}
+                      <Text
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.78}
+                        ellipsizeMode="tail"
+                        style={[
+                          styles.variantText,
+                          { fontSize: scaleFont(12) },
+                          isSelected && styles.variantTextSelected,
+                          disabled && styles.variantTextDisabled,
+                        ]}
+                      >
+                        {v.label} • ₹{v.price}
                       </Text>
-                    ) : disabled ? (
-                      <Text style={[styles.variantMeta, { fontSize: scaleFont(10.5), color: '#DC2626' }]}>
-                        {rev.outOfStockLabel}
-                      </Text>
-                    ) : null}
-                  </TouchableOpacity>
-                );
-              })}
+                      {v.weight || v.size ? (
+                        <Text
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.82}
+                          ellipsizeMode="tail"
+                          style={[styles.variantMeta, { fontSize: scaleFont(10.5) }]}
+                        >
+                          {[v.size, v.weight].filter(Boolean).join(' • ')}
+                          {disabled ? ` • ${rev.outOfStockLabel}` : ''}
+                        </Text>
+                      ) : disabled ? (
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.variantMeta, { fontSize: scaleFont(10.5), color: '#DC2626' }]}
+                        >
+                          {rev.outOfStockLabel}
+                        </Text>
+                      ) : null}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
             </View>
-          </View>
-        )}
+          );
+        })()}
 
         {/* 5. ADD-ON OFFERS */}
         {product.addOnOffers && product.addOnOffers.length > 0 && (
@@ -960,6 +989,7 @@ export default function ProductDetailsView({
                       marginLeft: scaleWidth(10),
                       backgroundColor: '#F3EEE6',
                     }}
+                    resizeMode="stretch"
                   />
                   <View style={{ flex: 1, marginLeft: scaleWidth(10) }}>
                     <Text style={[styles.addOnTitle, { fontSize: scaleFont(13) }]}>{offer.title}</Text>
@@ -1336,6 +1366,7 @@ export default function ProductDetailsView({
                         borderRadius: scaleWidth(8),
                         backgroundColor: '#F3EEE6',
                       }}
+                      resizeMode="stretch"
                     />
                     <Text
                       numberOfLines={2}
@@ -2036,6 +2067,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#E5DDD3',
+    justifyContent: 'center',
   },
   variantPillSelected: {
     backgroundColor: '#FDF3EC',

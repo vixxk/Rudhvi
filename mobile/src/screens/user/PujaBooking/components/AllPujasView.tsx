@@ -483,7 +483,7 @@ export const AllPujasView: React.FC<AllPujasViewProps> = ({
               >
                 {/* Image Section with badges */}
                 <View style={styles.cardImageContainer}>
-                  <RitualImage source={item.image} style={styles.cardCoverImage} resizeMode="contain" iconSize={32} />
+                  <RitualImage source={item.image} style={styles.cardCoverImage} resizeMode="stretch" iconSize={32} />
 
                   {/* Top Badge Overlay */}
                   <View style={styles.badgeRow}>

@@ -25,6 +25,7 @@ import { PrasadDeliveryAddressCard } from './PrasadDeliveryAddressCard';
 import { SavedAddress } from '../../Shop/components/CartView';
 import { CouponCodeBox } from '../../common/CouponCodeBox';
 import { useKeyboardAwareScroll } from '../../common/useKeyboardAwareScroll';
+import { getCompletedDevotees, getLocalizedGenderLabel } from '../../../../utils/pujaDevoteeUtils';
 
 interface ConfirmBookingViewProps {
   strings: PujaTranslationDictionary;
@@ -107,6 +108,11 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
   const couponDiscount = appliedCoupon?.valid ? Math.round(appliedCoupon.discountAmount || 0) : 0;
   const totalAmount = Math.max(0, grossTotal - couponDiscount);
 
+  const filledDevotees = useMemo(() => {
+    const completed = getCompletedDevotees(devotees);
+    return completed.length > 0 ? completed : devotees;
+  }, [devotees]);
+
   const couponItems = useMemo(
     () => [
       {
@@ -154,7 +160,7 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
           <RitualImage
             source={pujaImage}
             style={[styles.summaryImage, { width: scaleWidth(74), height: scaleHeight(54), borderRadius: scaleWidth(8) }]}
-            resizeMode="cover"
+            resizeMode="stretch"
           />
           <View style={[styles.summaryTextGroup, { marginLeft: scaleWidth(12) }]}>
             <Text style={[styles.summaryPujaTitle, { fontSize: scaleFont(14) }]}>
@@ -245,21 +251,24 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
             </TouchableOpacity>
           </View>
           <View style={{ marginTop: scaleHeight(8) }}>
-            {devotees.map((dev, idx) => (
-              <View key={idx} style={{ marginBottom: scaleHeight(6) }}>
-                <View style={styles.devoteeLineRow}>
-                  <Text style={[styles.devoteeIndexLabel, { fontSize: scaleFont(12) }]}>
-                    {strings.devoteeNumber} {idx + 1}
-                  </Text>
-                  <Text style={[styles.devoteeNameText, { fontSize: scaleFont(13), marginLeft: scaleWidth(12) }]}>
-                    {dev.name || `Devotee ${idx + 1}`} {dev.gender ? `(${dev.gender})` : ''}
+            {filledDevotees.map((dev, idx) => {
+              const genderLabel = getLocalizedGenderLabel(dev.gender, strings);
+              return (
+                <View key={idx} style={{ marginBottom: scaleHeight(6) }}>
+                  <View style={styles.devoteeLineRow}>
+                    <Text style={[styles.devoteeIndexLabel, { fontSize: scaleFont(12) }]}>
+                      {strings.devoteeNumber} {idx + 1}
+                    </Text>
+                    <Text style={[styles.devoteeNameText, { fontSize: scaleFont(13), marginLeft: scaleWidth(12) }]}>
+                      {dev.name || `${strings.devoteeNumber} ${idx + 1}`} {genderLabel ? `(${genderLabel})` : ''}
+                    </Text>
+                  </View>
+                  <Text style={[styles.gotraSubText, { fontSize: scaleFont(12), marginLeft: scaleWidth(68) }]}>
+                    {strings.gotra}: {dev.gotra ? dev.gotra : strings.notSpecified}
                   </Text>
                 </View>
-                <Text style={[styles.gotraSubText, { fontSize: scaleFont(12), marginLeft: scaleWidth(68) }]}>
-                  {strings.gotra}: {dev.gotra ? dev.gotra : strings.notSpecified}
-                </Text>
-              </View>
-            ))}
+              );
+            })}
           </View>
         </View>
 
@@ -296,7 +305,7 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
           <PrasadDeliveryAddressCard
             strings={strings}
             selectedAddress={selectedAddress}
-            fallbackName={devotees[0]?.name || 'Devotee'}
+            fallbackName={filledDevotees[0]?.name || 'Devotee'}
             fallbackPhone={contactPhone}
             onOpenAddressModal={onEditAddress || onEditDevotees}
           />
@@ -329,7 +338,7 @@ export const ConfirmBookingView: React.FC<ConfirmBookingViewProps> = ({
                       styles.sevaReviewThumb,
                       { width: scaleWidth(56), height: scaleHeight(42), borderRadius: scaleWidth(8) },
                     ]}
-                    resizeMode="cover"
+                    resizeMode="stretch"
                     iconSize={scaleFont(16)}
                   />
                   <View style={[styles.sevaReviewInfo, { marginLeft: scaleWidth(10) }]}>

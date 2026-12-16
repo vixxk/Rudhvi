@@ -8,12 +8,20 @@ import Notification from '../models/notification.model';
 import PushService from '../services/pushService';
 import sseService from '../services/sseService';
 import { sendSuccess, sendError } from '../utils/apiResponse';
+import { sanitizeAndValidateDevotees } from '../utils/devoteeValidation';
 
 export const inMemoryPujaBookings = new Map<string, any>();
 
 export async function createPujaBooking(req: Request, res: Response): Promise<void> {
   try {
     const bookingData = req.body || {};
+
+    const devoteeCheck = sanitizeAndValidateDevotees(bookingData.devotees);
+    if (!devoteeCheck.valid) {
+      sendError(res, 400, devoteeCheck.errorMessage || "Minimum 1 devotee's details are required.");
+      return;
+    }
+    bookingData.devotees = devoteeCheck.devotees;
 
     // Enforce booking deadline if pujaId is provided
     if (bookingData.pujaId) {

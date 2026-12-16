@@ -357,7 +357,7 @@ export const ChadhavaOfferingSelectorSection: React.FC<ChadhavaDirectOfferingSec
                 borderRadius: scaleWidth(12),
                 backgroundColor: '#F5EFE6',
               }}
-              resizeMode="cover"
+              resizeMode="stretch"
             />
             <View style={{ flex: 1, marginLeft: scaleWidth(12) }}>
               <Text style={[styles.packageTitle, { fontSize: scaleFont(16.5), lineHeight: scaleFont(21.5) }]}>

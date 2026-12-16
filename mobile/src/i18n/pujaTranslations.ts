@@ -165,6 +165,13 @@ export interface PujaTranslationDictionary {
   addressRequiredError: string;
   prasadDeliveryIncluded: string;
   noDeliveryAddress: string;
+  optionalTag: string;
+  minOneDevoteeNote: string;
+  minOneDevoteeError: string;
+  devoteeGenderRequired: string;
+  devoteeNameRequired: string;
+  detailsRequiredTitle: string;
+  understoodBtn: string;
 }
 
 export const PUJA_TRANSLATIONS: Record<string, PujaTranslationDictionary> = {
@@ -321,6 +328,13 @@ export const PUJA_TRANSLATIONS: Record<string, PujaTranslationDictionary> = {
     addressRequiredError: 'Please add or select a delivery address for sacred prasad delivery.',
     prasadDeliveryIncluded: 'Includes consecrated Prasad doorstep delivery',
     noDeliveryAddress: 'No delivery address selected',
+    optionalTag: 'Optional',
+    minOneDevoteeNote: "Minimum 1 devotee's details are required; other devotees are optional.",
+    minOneDevoteeError: 'Please fill full name and select gender for at least 1 devotee to proceed.',
+    devoteeGenderRequired: 'Please select gender for {devotee}.',
+    devoteeNameRequired: 'Please enter full name for {devotee}.',
+    detailsRequiredTitle: 'Details Required',
+    understoodBtn: 'Understood',
   },
   'हिन्दी (Hindi)': {
     allPujasTitle: 'सभी पूजाएँ',
@@ -475,6 +489,13 @@ export const PUJA_TRANSLATIONS: Record<string, PujaTranslationDictionary> = {
     addressRequiredError: 'कृपया पवित्र प्रसाद वितरण के लिए डिलीवरी पता चुनें या जोड़ें।',
     prasadDeliveryIncluded: 'पवित्र प्रसाद की घर पर डिलीवरी शामिल है',
     noDeliveryAddress: 'कोई डिलीवरी पता नहीं चुना गया',
+    optionalTag: 'वैकल्पिक',
+    minOneDevoteeNote: 'कम से कम 1 भक्त का विवरण आवश्यक है; अन्य भक्त वैकल्पिक हैं।',
+    minOneDevoteeError: 'आगे बढ़ने के लिए कृपया कम से कम 1 भक्त का पूरा नाम दर्ज करें और लिंग चुनें।',
+    devoteeGenderRequired: 'कृपया {devotee} का लिंग चुनें।',
+    devoteeNameRequired: 'कृपया {devotee} का पूरा नाम दर्ज करें।',
+    detailsRequiredTitle: 'विवरण आवश्यक',
+    understoodBtn: 'समझ गया',
   },
   'বাংলা (Bengali)': {
     allPujasTitle: 'সকল পূজা',
@@ -629,6 +650,13 @@ export const PUJA_TRANSLATIONS: Record<string, PujaTranslationDictionary> = {
     addressRequiredError: 'পবিত্র প্রসাদ গ্রহণের জন্য অনুগ্রহ করে ডেলিভারি ঠিকানা নির্বাচন বা যোগ করুন।',
     prasadDeliveryIncluded: 'পবিত্র প্রসাদ হোম ডেলিভারি অন্তর্ভুক্ত',
     noDeliveryAddress: 'কোনো ডেলিভারি ঠিকানা নির্বাচিত নেই',
+    optionalTag: 'ঐচ্ছিক',
+    minOneDevoteeNote: 'ন্যূনতম ১ জন ভক্তের বিবরণ আবশ্যক; অন্যান্য ভক্তের বিবরণ ঐচ্ছিক।',
+    minOneDevoteeError: 'এগিয়ে যেতে অনুগ্রহ করে অন্তত ১ জন ভক্তের পুরো নাম লিখুন এবং লিঙ্গ নির্বাচন করুন।',
+    devoteeGenderRequired: 'অনুগ্রহ করে {devotee}-এর লিঙ্গ নির্বাচন করুন।',
+    devoteeNameRequired: 'অনুগ্রহ করে {devotee}-এর পুরো নাম লিখুন।',
+    detailsRequiredTitle: 'বিবরণ আবশ্যক',
+    understoodBtn: 'বুঝেছি',
   },
   'తెలుగు (Telugu)': {
     allPujasTitle: 'అన్ని పూజలు',
@@ -783,6 +811,13 @@ export const PUJA_TRANSLATIONS: Record<string, PujaTranslationDictionary> = {
     addressRequiredError: 'పవిత్ర ప్రసాదం డెలివరీ కోసం దయచేసి డెలివరీ చిరునామాను ఎంచుకోండి లేదా జోడించండి.',
     prasadDeliveryIncluded: 'పవిత్ర ప్రసాదం ఇంటి డెలివరీ చేర్చబడింది',
     noDeliveryAddress: 'ఎలాంటి డెలివరీ చిరునామా ఎంచుకోలేదు',
+    optionalTag: 'ఐచ్ఛికం',
+    minOneDevoteeNote: 'కనీసం 1 భక్తుని వివరాలు తప్పనిసరి; ఇతర భక్తుల వివరాలు ఐచ్ఛికం.',
+    minOneDevoteeError: 'కొనసాగడానికి దయచేసి కనీసం 1 భక్తుని పూర్తి పేరు నమోదు చేసి లింగాన్ని ఎంచుకోండి.',
+    devoteeGenderRequired: 'దయచేసి {devotee} యొక్క లింగాన్ని ఎంచుకోండి.',
+    devoteeNameRequired: 'దయచేసి {devotee} యొక్క పూర్తి పేరు నమోదు చేయండి.',
+    detailsRequiredTitle: 'వివరాలు అవసరం',
+    understoodBtn: 'సరే, అర్థమైంది',
   },
   'मराठी (Marathi)': {
     allPujasTitle: 'सर्व पूजा',
@@ -937,6 +972,13 @@ export const PUJA_TRANSLATIONS: Record<string, PujaTranslationDictionary> = {
     addressRequiredError: 'कृपया पवित्र प्रसाद वितरणासाठी डिलिव्हरी पत्ता निवडा किंवा जोडा.',
     prasadDeliveryIncluded: 'पवित्र प्रसाद घरपोच वितरण समाविष्ट आहे',
     noDeliveryAddress: 'कोणताही डिलिव्हरी पत्ता निवडलेला नाही',
+    optionalTag: 'पर्यायी',
+    minOneDevoteeNote: 'किमान १ भाविकाचे तपशील आवश्यक आहेत; इतर भाविक पर्यायी आहेत.',
+    minOneDevoteeError: 'पुढे जाण्यासाठी कृपया किमान १ भाविकाचे पूर्ण नाव टाका आणि लिंग निवडा.',
+    devoteeGenderRequired: 'कृपया {devotee} चे लिंग निवडा.',
+    devoteeNameRequired: 'कृपया {devotee} चे पूर्ण नाव प्रविष्ट करा.',
+    detailsRequiredTitle: 'तपशील आवश्यक',
+    understoodBtn: 'समजले',
   },
   'தமிழ் (Tamil)': {
     allPujasTitle: 'அனைத்து பூஜைகளும்',
@@ -1091,6 +1133,13 @@ export const PUJA_TRANSLATIONS: Record<string, PujaTranslationDictionary> = {
     addressRequiredError: 'புனித பிரசாத விநியோகத்திற்கு டெலிவரி முகவரியைத் தேர்ந்தெடுக்கவும் அல்லது சேர்க்கவும்.',
     prasadDeliveryIncluded: 'புனித பிரசாத ஹோம் டெலிவரி அடங்கும்',
     noDeliveryAddress: 'டெலிவரி முகவரி எதுவும் தேர்ந்தெடுக்கப்படவில்லை',
+    optionalTag: 'விருப்பமானது',
+    minOneDevoteeNote: 'குறைந்தபட்சம் 1 பக்தரின் விவரங்கள் கட்டாயம்; மற்ற பக்தர்கள் விருப்பமானவர்கள்.',
+    minOneDevoteeError: 'தொடர குறைந்தபட்சம் 1 பக்தரின் முழுப் பெயரை உள்ளிட்டு பாலினத்தைத் தேர்ந்தெடுக்கவும்.',
+    devoteeGenderRequired: 'தயவுசெய்து {devotee}-க்கு பாலினத்தைத் தேர்ந்தெடுக்கவும்.',
+    devoteeNameRequired: 'தயவுசெய்து {devotee}-க்கு முழுப் பெயரை உள்ளிடவும்.',
+    detailsRequiredTitle: 'விவரங்கள் தேவை',
+    understoodBtn: 'புரிந்தது',
   },
   'ગુજરાતી (Gujarati)': {
     allPujasTitle: 'બધી પૂજાઓ',
@@ -1245,6 +1294,13 @@ export const PUJA_TRANSLATIONS: Record<string, PujaTranslationDictionary> = {
     addressRequiredError: 'કૃપા કરીને પવિત્ર પ્રસાદ વિતરણ માટે ડિલિવરી સરનામું પસંદ કરો અથવા ઉમેરો.',
     prasadDeliveryIncluded: 'પવિત્ર પ્રસાદ હોમ ડિલિવરી શામેલ છે',
     noDeliveryAddress: 'કોઈ ડિલિવરી સરનામું પસંદ કરેલ નથી',
+    optionalTag: 'વૈકલ્પિક',
+    minOneDevoteeNote: 'ઓછામાં ઓછા 1 ભક્તની વિગતો ફરજિયાત છે; અન્ય ભક્તો વૈકલ્પિક છે.',
+    minOneDevoteeError: 'આગળ વધવા માટે કૃપા કરીને ઓછામાં ઓછા 1 ભક્તનું પૂરું નામ દાખલ કરો અને જાતિ પસંદ કરો.',
+    devoteeGenderRequired: 'કૃપા કરીને {devotee} ની જાતિ પસંદ કરો.',
+    devoteeNameRequired: 'કૃપા કરીને {devotee} નું પૂરું નામ દાખલ કરો.',
+    detailsRequiredTitle: 'વિગતો જરૂરી',
+    understoodBtn: 'સમજાયું',
   },
   'ಕನ್ನಡ (Kannada)': {
     allPujasTitle: 'ಎಲ್ಲಾ ಪೂಜೆಗಳು',
@@ -1399,6 +1455,13 @@ export const PUJA_TRANSLATIONS: Record<string, PujaTranslationDictionary> = {
     addressRequiredError: 'ಪವಿತ್ರ ಪ್ರಸಾದ ವಿತರಣೆಗಾಗಿ ದಯವಿಟ್ಟು ಡೆಲಿವರಿ ವಿಳಾಸವನ್ನು ಆಯ್ಕೆಮಾಡಿ ಅಥವಾ ಸೇರಿಸಿ.',
     prasadDeliveryIncluded: 'ಪವಿತ್ರ ಪ್ರಸಾದ ಹೋಮ್ ಡೆಲಿವರಿ ಒಳಗೊಂಡಿದೆ',
     noDeliveryAddress: 'ಯಾವುದೇ ಡೆಲಿವರಿ ವಿಳಾಸ ಆಯ್ಕೆಮಾಡಿಲ್ಲ',
+    optionalTag: 'ಐಚ್ಛಿಕ',
+    minOneDevoteeNote: 'ಕನಿಷ್ಠ 1 ಭಕ್ತರ ವಿವರಗಳು ಅಗತ್ಯ; ಇತರ ಭಕ್ತರು ಐಚ್ಛಿಕ.',
+    minOneDevoteeError: 'ಮುಂದುವರಿಯಲು ದಯವಿಟ್ಟು ಕನಿಷ್ಠ 1 ಭಕ್ತರ ಪೂರ್ಣ ಹೆಸರನ್ನು ನಮೂದಿಸಿ ಮತ್ತು ಲಿಂಗವನ್ನು ಆಯ್ಕೆಮಾಡಿ.',
+    devoteeGenderRequired: 'ದಯವಿಟ್ಟು {devotee} ಅವರ ಲಿಂಗವನ್ನು ಆಯ್ಕೆಮಾಡಿ.',
+    devoteeNameRequired: 'ದಯವಿಟ್ಟು {devotee} ಅವರ ಪೂರ್ಣ ಹೆಸರನ್ನು ನಮೂದಿಸಿ.',
+    detailsRequiredTitle: 'ವಿವರಗಳು ಅಗತ್ಯ',
+    understoodBtn: 'ಅರ್ಥವಾಯಿತು',
   },
   'മലയാളം (Malayalam)': {
     allPujasTitle: 'എല്ലാ പൂജകളും',
@@ -1553,6 +1616,13 @@ export const PUJA_TRANSLATIONS: Record<string, PujaTranslationDictionary> = {
     addressRequiredError: 'പവിത്രമായ പ്രസാദം ലഭിക്കുന്നതിന് ദയവായി ഡെലിവറി വിലാസം തിരഞ്ഞെടുക്കുക അല്ലെങ്കിൽ ചേർക്കുക.',
     prasadDeliveryIncluded: 'പവിത്രമായ പ്രസാദം ഹോം ഡെലിവറി ഉൾപ്പെടുത്തിയിരിക്കുന്നു',
     noDeliveryAddress: 'ഡെലിവറി വിലാസം തിരഞ്ഞെടുത്തിട്ടില്ല',
+    optionalTag: 'ഓപ്ഷണൽ',
+    minOneDevoteeNote: 'കുറഞ്ഞത് 1 ഭക്തന്റെ വിവരങ്ങൾ നിർബന്ധമാണ്; മറ്റ് ഭക്തർ ഓപ്ഷണലാണ്.',
+    minOneDevoteeError: 'തുടരുന്നതിന് ദയവായി കുറഞ്ഞത് 1 ഭക്തന്റെ പൂർണ്ണ നാമം നൽകി ലിംഗം തിരഞ്ഞെടുക്കുക.',
+    devoteeGenderRequired: 'ദയവായി {devotee}-ന്റെ ലിംഗം തിരഞ്ഞെടുക്കുക.',
+    devoteeNameRequired: 'ദയവായി {devotee}-ന്റെ പൂർണ്ണ നാമം നൽകുക.',
+    detailsRequiredTitle: 'വിവരങ്ങൾ ആവശ്യമാണ്',
+    understoodBtn: 'മനസ്സിലായി',
   },
   'ਪੰਜਾਬੀ (Punjabi)': {
     allPujasTitle: 'ਸਾਰੀਆਂ ਪੂਜਾਵਾਂ',
@@ -1707,6 +1777,13 @@ export const PUJA_TRANSLATIONS: Record<string, PujaTranslationDictionary> = {
     addressRequiredError: 'ਕਿਰਪਾ ਕਰਕੇ ਪਵਿੱਤਰ ਪ੍ਰਸਾਦ ਵੰਡ ਲਈ ਡਿਲੀਵਰੀ ਪਤਾ ਚੁਣੋ ਜਾਂ ਸ਼ਾਮਲ ਕਰੋ।',
     prasadDeliveryIncluded: 'ਪਵਿੱਤਰ ਪ੍ਰਸਾਦ ਹੋਮ ਡਿਲੀਵਰੀ ਸ਼ਾਮਲ ਹੈ',
     noDeliveryAddress: 'ਕੋਈ ਡਿਲੀਵਰੀ ਪਤਾ ਨਹੀਂ ਚੁਣਿਆ ਗਿਆ',
+    optionalTag: 'ਵਿਕਲਪਿਕ',
+    minOneDevoteeNote: 'ਘੱਟੋ-ਘੱਟ 1 ਸ਼ਰਧਾਲੂ ਦੇ ਵੇਰਵੇ ਲਾਜ਼ਮੀ ਹਨ; ਬਾਕੀ ਸ਼ਰਧਾਲੂ ਵਿਕਲਪਿਕ ਹਨ।',
+    minOneDevoteeError: 'ਅੱਗੇ ਵਧਣ ਲਈ ਕਿਰਪਾ ਕਰਕੇ ਘੱਟੋ-ਘੱਟ 1 ਸ਼ਰਧਾਲੂ ਦਾ ਪੂਰਾ ਨਾਮ ਦਰਜ ਕਰੋ ਅਤੇ ਲਿੰਗ ਚੁਣੋ।',
+    devoteeGenderRequired: 'ਕਿਰਪਾ ਕਰਕੇ {devotee} ਲਈ ਲਿੰਗ ਚੁਣੋ।',
+    devoteeNameRequired: 'ਕਿਰਪਾ ਕਰਕੇ {devotee} ਲਈ ਪੂਰਾ ਨਾਮ ਦਰਜ ਕਰੋ।',
+    detailsRequiredTitle: 'ਵੇਰਵੇ ਲੋੜੀਂਦੇ ਹਨ',
+    understoodBtn: 'ਸਮਝ ਗਿਆ',
   },
   'ଓଡ଼ିଆ (Odia)': {
     allPujasTitle: 'ସମସ୍ତ ପୂଜା',
@@ -1861,6 +1938,13 @@ export const PUJA_TRANSLATIONS: Record<string, PujaTranslationDictionary> = {
     addressRequiredError: 'ଦୟାକରି ପବିତ୍ର ପ୍ରସାଦ ପାଇଁ ଡେଲିଭରୀ ଠିକଣା ବାଛନ୍ତୁ କିମ୍ବା ଯୋଡନ୍ତୁ।',
     prasadDeliveryIncluded: 'ପବିତ୍ର ପ୍ରସାଦ ହୋମ୍ ଡେଲିଭରୀ ଅନ୍ତର୍ଭୁକ୍ତ',
     noDeliveryAddress: 'କୌଣସି ଡେଲିଭରୀ ଠିକଣା ବଛାଯାଇ ନାହିଁ',
+    optionalTag: 'ଐଚ୍ଛିକ',
+    minOneDevoteeNote: 'ସର୍ବନିମ୍ନ ୧ ଜଣ ଭକ୍ତଙ୍କ ବିବରଣୀ ଆବଶ୍ୟକ; ଅନ୍ୟ ଭକ୍ତମାନେ ଐଚ୍ଛିକ ଅଟନ୍ତି।',
+    minOneDevoteeError: 'ଆଗକୁ ବଢ଼ିବା ପାଇଁ ଦୟାକରି ଅତି କମରେ ୧ ଜଣ ଭକ୍ତଙ୍କ ପୂରା ନାମ ଲେଖନ୍ତୁ ଏବଂ ଲିଙ୍ଗ ବାଛନ୍ତୁ।',
+    devoteeGenderRequired: 'ଦୟାକରି {devotee} ଙ୍କ ଲିଙ୍ଗ ବାଛନ୍ତୁ।',
+    devoteeNameRequired: 'ଦୟାକରି {devotee} ଙ୍କ ପୂରା ନାମ ଲେଖନ୍ତୁ।',
+    detailsRequiredTitle: 'ବିବରଣୀ ଆବଶ୍ୟକ',
+    understoodBtn: 'ବୁଝିଲି',
   },
 };
 

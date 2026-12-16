@@ -184,7 +184,7 @@ export default function ShopCategories({
                   isSelected && styles.activeImageCircle,
                 ]}
               >
-                <Image source={cat.image} style={styles.categoryImage} resizeMode="cover" />
+                <Image source={cat.image} style={styles.categoryImage} resizeMode="stretch" />
               </View>
 
               <Text

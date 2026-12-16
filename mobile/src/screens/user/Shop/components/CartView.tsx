@@ -380,7 +380,7 @@ export default function CartView({
                             borderRadius: scaleWidth(10),
                           },
                         ]}
-                        resizeMode="cover"
+                        resizeMode="stretch"
                       />
                     </TouchableOpacity>
 

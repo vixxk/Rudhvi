@@ -171,7 +171,7 @@ export const ChadhavaSankalpView: React.FC<ChadhavaSankalpViewProps> = ({
                 borderRadius: scaleWidth(10),
                 overflow: 'hidden',
               }}
-              resizeMode="cover"
+              resizeMode="stretch"
               iconSize={scaleFont(20)}
             />
             <View style={{ flex: 1, marginLeft: scaleWidth(12) }}>

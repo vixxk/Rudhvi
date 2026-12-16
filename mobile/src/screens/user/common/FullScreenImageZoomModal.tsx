@@ -476,7 +476,7 @@ export const FullScreenImageZoomModal: React.FC<FullScreenImageZoomModalProps> =
                       },
                     ]}
                   >
-                    <Image source={thumb} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                    <Image source={thumb} style={{ width: '100%', height: '100%' }} resizeMode="stretch" />
                   </TouchableOpacity>
                 );
               })}

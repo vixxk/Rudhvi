@@ -308,7 +308,7 @@ export const ChadhavaCatalogView: React.FC<ChadhavaCatalogViewProps> = ({
                     <RitualImage
                       source={item.image}
                       style={{ width: scaleWidth(86), height: scaleWidth(88), borderRadius: scaleWidth(12), backgroundColor: '#FAF5EA' }}
-                      resizeMode="contain"
+                      resizeMode="stretch"
                     />
                     <View style={{ flex: 1, marginLeft: scaleWidth(12), justifyContent: 'space-between' }}>
                       <View>

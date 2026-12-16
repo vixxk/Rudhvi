@@ -11,7 +11,7 @@
       "supportsTablet": true,
       "infoPlist": {
         "NSCameraUsageDescription": "Allow Rudhvi to access your camera for live video consultations with astrologers.",
-        "NSMicrophoneUsageDescription": "Allow Rudhvi to access your microphone for live audio and video consultations and voice search.",
+        "NSMicrophoneUsageDescription": "Allow Rudhvi to access your microphone for voice search of pujas, samagri, and rashifal.",
         "NSSpeechRecognitionUsageDescription": "Allow Rudhvi to recognize your voice for spoken queries across all languages."
       }
     },
@@ -85,9 +85,9 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "3ca0b4f9-3a2c-455e-b360-aa3ff93d6886"
+        "projectId": "9b77f7a8-7e33-41b3-9e8f-f92e71c2ee3c"
       }
     },
-    "owner": "vixxk"
+    "owner": "sampletestingwork"
   }
 }

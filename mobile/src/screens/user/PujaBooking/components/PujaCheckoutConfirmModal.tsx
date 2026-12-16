@@ -24,6 +24,7 @@ import { SavedAddress } from '../../Shop/components/CartView';
 import { RitualImage } from './PujaDetailsView';
 import PaymentMethodSelector from '../../../common/PaymentMethodSelector';
 import { MobilePaymentMode, PaymentGatewayConfigResponse } from '../../../../api/apiClient';
+import { getCompletedDevotees, getLocalizedGenderLabel } from '../../../../utils/pujaDevoteeUtils';
 
 export interface PujaCheckoutConfirmModalProps {
   visible: boolean;
@@ -89,6 +90,10 @@ export default function PujaCheckoutConfirmModal({
   const rev = getRevisionTranslation(currentLanguage);
   const cm = checkoutModalSettings;
   const chadhavaItems = isChadhava ? (selectedChadhavaItems || []) : [];
+  const filledDevotees = React.useMemo(() => {
+    const completed = getCompletedDevotees(devotees);
+    return completed.length > 0 ? completed : (devotees || []).filter((d) => Boolean(d?.name?.trim()));
+  }, [devotees]);
 
   const resolveAdminText = (
     adminVal: string | undefined,
@@ -294,24 +299,27 @@ export default function PujaCheckoutConfirmModal({
                   <View style={styles.sectionHeaderRow}>
                     <Ionicons name="people-outline" size={scaleFont(15)} color="#800000" />
                     <Text style={[styles.sectionHeading, { fontSize: scaleFont(12), marginLeft: scaleWidth(6) }]}>
-                      {devoteesSectionLabel} ({devotees.length})
+                      {devoteesSectionLabel} ({filledDevotees.length})
                     </Text>
                   </View>
-                  {devotees.map((dev, idx) => (
-                    <View key={idx} style={[styles.devoteeRow, { marginTop: scaleHeight(6) }]}>
-                      <Text style={[styles.devoteeIndex, { fontSize: scaleFont(12) }]}>#{idx + 1}</Text>
-                      <View style={{ flex: 1, marginLeft: scaleWidth(8) }}>
-                        <Text style={[styles.devoteeName, { fontSize: scaleFont(12.5) }]}>
-                          {dev.name} {dev.gender ? `(${dev.gender})` : ''}
-                        </Text>
-                        {Boolean(dev.gotra) && (
-                          <Text style={[styles.gotraText, { fontSize: scaleFont(11) }]}>
-                            {strings.gotra}: {dev.gotra}
+                  {filledDevotees.map((dev, idx) => {
+                    const genderLabel = getLocalizedGenderLabel(dev.gender, strings);
+                    return (
+                      <View key={idx} style={[styles.devoteeRow, { marginTop: scaleHeight(6) }]}>
+                        <Text style={[styles.devoteeIndex, { fontSize: scaleFont(12) }]}>#{idx + 1}</Text>
+                        <View style={{ flex: 1, marginLeft: scaleWidth(8) }}>
+                          <Text style={[styles.devoteeName, { fontSize: scaleFont(12.5) }]}>
+                            {dev.name} {genderLabel ? `(${genderLabel})` : ''}
                           </Text>
-                        )}
+                          {Boolean(dev.gotra) && (
+                            <Text style={[styles.gotraText, { fontSize: scaleFont(11) }]}>
+                              {strings.gotra}: {dev.gotra}
+                            </Text>
+                          )}
+                        </View>
                       </View>
-                    </View>
-                  ))}
+                    );
+                  })}
                 </View>
 
                 {/* Optional Sevas if any (Online Puja only) */}
@@ -335,7 +343,7 @@ export default function PujaCheckoutConfirmModal({
                               marginRight: scaleWidth(8),
                               overflow: 'hidden',
                             }}
-                            resizeMode="cover"
+                            resizeMode="stretch"
                             iconSize={scaleFont(13)}
                           />
                           <Text style={[styles.sevaName, { fontSize: scaleFont(12), flex: 1 }]} numberOfLines={2}>
@@ -390,7 +398,7 @@ export default function PujaCheckoutConfirmModal({
                       </Text>
                     </View>
                     <Text style={[styles.contactLine, { fontSize: scaleFont(12), marginTop: scaleHeight(4), fontWeight: '700' }]}>
-                      {selectedAddress.fullName || devotees[0]?.name} • {selectedAddress.phoneNumber || contactPhone}
+                      {selectedAddress.fullName || filledDevotees[0]?.name} • {selectedAddress.phoneNumber || contactPhone}
                     </Text>
                     <Text style={[styles.contactLine, { fontSize: scaleFont(11), marginTop: scaleHeight(2), color: '#475569' }]}>
                       {[selectedAddress.addressLine1, selectedAddress.addressLine2, selectedAddress.city, `${selectedAddress.state} - ${selectedAddress.pincode}`].filter(Boolean).join(', ')}

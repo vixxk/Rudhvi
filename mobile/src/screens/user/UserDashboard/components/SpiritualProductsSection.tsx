@@ -101,7 +101,7 @@ export default function SpiritualProductsSection({
                 <Image
                   source={product.image}
                   style={styles.productImage}
-                  resizeMode="cover"
+                  resizeMode="stretch"
                 />
               </View>
 

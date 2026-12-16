@@ -66,6 +66,7 @@ import {
   loadRitualWishlist,
   saveRitualWishlist,
 } from '../../../utils/wishlistStorage';
+import { getCompletedDevotees, validatePujaDevotees } from '../../../utils/pujaDevoteeUtils';
 
 export type PujaBookingStep =
   | 'explore'
@@ -593,7 +594,7 @@ export default function PujaBookingScreen({
   const handlePackageChange = (pkg: PujaPackage) => {
     setSelectedPackage(pkg);
     setDevotees((prev) => {
-      const count = pkg.devoteeCount;
+      const count = Math.max(1, Number(pkg.devoteeCount || 1));
       if (prev.length === count) return prev;
       if (prev.length < count) {
         return [
@@ -601,7 +602,16 @@ export default function PujaBookingScreen({
           ...Array.from({ length: count - prev.length }, () => ({ name: '', gender: '', gotra: '' })),
         ];
       }
-      return prev.slice(0, count);
+      const sliced = prev.slice(0, count);
+      const completedInSlice = getCompletedDevotees(sliced);
+      if (completedInSlice.length > 0) return sliced;
+      const allCompleted = getCompletedDevotees(prev);
+      if (allCompleted.length > 0) {
+        const padded = allCompleted.slice(0, count);
+        while (padded.length < count) padded.push({ name: '', gender: '', gotra: '' });
+        return padded;
+      }
+      return sliced;
     });
   };
 
@@ -791,24 +801,13 @@ export default function PujaBookingScreen({
   };
 
   const handleContinueFromSankalp = () => {
-    const filled = devotees.filter((d) => d.name?.trim() || d.gender?.trim());
-    if (filled.length === 0) {
+    const devoteeError = validatePujaDevotees(devotees, strings);
+    if (devoteeError) {
       setDevoteeErrorModal({
         visible: true,
-        message: 'Please enter the full name and gender for at least 1 devotee to complete the sacred Sankalp.',
+        message: devoteeError,
       });
       return;
-    }
-    for (let i = 0; i < devotees.length; i++) {
-      const dev = devotees[i];
-      if (dev.name?.trim() && !dev.gender?.trim()) {
-        setDevoteeErrorModal({ visible: true, message: `Please select gender for Devotee ${i + 1}.` });
-        return;
-      }
-      if (!dev.name?.trim() && dev.gender?.trim()) {
-        setDevoteeErrorModal({ visible: true, message: `Please enter name for Devotee ${i + 1}.` });
-        return;
-      }
     }
     if (requiresShipping && !selectedAddress) {
       setDevoteeErrorModal({
@@ -842,7 +841,16 @@ export default function PujaBookingScreen({
       const couponDiscount = appliedCoupon?.valid ? Math.round(appliedCoupon.discountAmount || 0) : 0;
       const totalAmount = Math.max(0, pkgSubtotal + addOnPricing.netSevaTotal - couponDiscount);
 
-      const filledDevotees = devotees.filter((d) => d.name && d.name.trim().length > 0);
+      const filledDevotees = getCompletedDevotees(devotees);
+      if (filledDevotees.length === 0) {
+        setIsSubmitting(false);
+        setIsCheckoutModalVisible(false);
+        setDevoteeErrorModal({
+          visible: true,
+          message: strings.minOneDevoteeError,
+        });
+        return;
+      }
       const payload = {
         moduleType,
         pujaId: selectedPuja?.pujaId || selectedPuja?.id,
@@ -871,7 +879,7 @@ export default function PujaBookingScreen({
               billingCycle: i.billingCycle,
             }))
           : undefined,
-        devotees: filledDevotees.length > 0 ? filledDevotees : devotees,
+        devotees: filledDevotees,
         contactDetails: { phone: contactPhone, email: contactEmail },
         deliveryAddress: requiresShipping ? selectedAddress : undefined,
         requiresShipping,
@@ -1245,10 +1253,10 @@ export default function PujaBookingScreen({
         visible={devoteeErrorModal.visible}
         onClose={() => setDevoteeErrorModal({ visible: false, message: '' })}
         onConfirm={() => setDevoteeErrorModal({ visible: false, message: '' })}
-        title="Details Required"
+        title={strings.detailsRequiredTitle}
         message={devoteeErrorModal.message}
         iconName="person-outline"
-        confirmText="Understood"
+        confirmText={strings.understoodBtn}
         singleButton
       />
 

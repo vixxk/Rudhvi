@@ -54,4 +54,4 @@ export const ONESIGNAL_APP_ID: string =
   process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID || 'bad2f484-7d7b-4e83-af71-78a7cba15242';
 
 export const EAS_PROJECT_ID: string =
-  process.env.EXPO_PUBLIC_EAS_PROJECT_ID || '3ca0b4f9-3a2c-455e-b360-aa3ff93d6886';
+  process.env.EXPO_PUBLIC_EAS_PROJECT_ID || '9b77f7a8-7e33-41b3-9e8f-f92e71c2ee3c';

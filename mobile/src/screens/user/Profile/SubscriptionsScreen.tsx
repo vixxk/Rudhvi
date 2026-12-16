@@ -213,7 +213,7 @@ export default function SubscriptionsScreen({
               borderRadius: scaleWidth(10),
               backgroundColor: '#F3EFE6',
             }}
-            resizeMode="cover"
+            resizeMode="stretch"
           />
           <View style={{ flex: 1, marginLeft: scaleWidth(12) }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
