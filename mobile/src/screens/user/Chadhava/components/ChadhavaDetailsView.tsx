@@ -150,7 +150,19 @@ export const ChadhavaDetailsView: React.FC<ChadhavaDetailsViewProps> = ({
       });
       return;
     }
-    const tick = () => setCountdown(calculateCountdown(deadlineDate));
+    const tick = () =>
+      setCountdown((prev) => {
+        const next = calculateCountdown(deadlineDate);
+        if (
+          prev.days === next.days &&
+          prev.hours === next.hours &&
+          prev.minutes === next.minutes &&
+          prev.isExpired === next.isExpired
+        ) {
+          return prev;
+        }
+        return next;
+      });
     tick();
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
@@ -171,41 +183,81 @@ export const ChadhavaDetailsView: React.FC<ChadhavaDetailsViewProps> = ({
     }
   }, [pastVideos]);
 
+  const pendingScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const programmaticScrollRef = useRef<{ targetY: number; until: number } | null>(null);
+  const lastHandledScrollSignalRef = useRef<number>(0);
+
+  const clearPendingScrollTimer = useCallback(() => {
+    if (pendingScrollTimerRef.current) {
+      clearTimeout(pendingScrollTimerRef.current);
+      pendingScrollTimerRef.current = null;
+    }
+  }, []);
+
+  const handleUserScrollStart = useCallback(() => {
+    pendingScrollKeyRef.current = null;
+    clearPendingScrollTimer();
+    programmaticScrollRef.current = null;
+  }, [clearPendingScrollTimer]);
+
+  useEffect(() => {
+    return () => {
+      clearPendingScrollTimer();
+    };
+  }, [clearPendingScrollTimer]);
+
   const scrollToSection = useCallback(
     (key: DetailSectionKey) => {
+      clearPendingScrollTimer();
       setActiveTab(key);
       const relY = sectionOffsetsRef.current[key];
       if (typeof relY === 'number' && scrollViewRef.current) {
         const targetY = Math.max(0, bodyOffsetYRef.current + relY - scaleHeight(8));
-        scrollViewRef.current.scrollTo({ y: targetY, animated: true });
         pendingScrollKeyRef.current = null;
+        programmaticScrollRef.current = { targetY, until: Date.now() + 750 };
+        scrollViewRef.current.scrollTo({ y: targetY, animated: true });
       } else {
         pendingScrollKeyRef.current = key;
       }
     },
-    [scaleHeight]
+    [clearPendingScrollTimer, scaleHeight]
   );
 
   const flushPendingScroll = useCallback(() => {
     const pending = pendingScrollKeyRef.current;
     if (!pending) return;
     const relY = sectionOffsetsRef.current[pending];
-    if (typeof relY === 'number' && bodyOffsetYRef.current > 0 && scrollViewRef.current) {
-      const targetY = Math.max(0, bodyOffsetYRef.current + relY - scaleHeight(8));
+    if (typeof relY !== 'number' || bodyOffsetYRef.current <= 0 || !scrollViewRef.current) {
+      return;
+    }
+    clearPendingScrollTimer();
+    pendingScrollTimerRef.current = setTimeout(() => {
+      pendingScrollTimerRef.current = null;
+      const activeKey = pendingScrollKeyRef.current;
+      if (!activeKey || !scrollViewRef.current || bodyOffsetYRef.current <= 0) return;
+      const settledRelY = sectionOffsetsRef.current[activeKey];
+      if (typeof settledRelY !== 'number') return;
+      const targetY = Math.max(0, bodyOffsetYRef.current + settledRelY - scaleHeight(8));
       pendingScrollKeyRef.current = null;
+      programmaticScrollRef.current = { targetY, until: Date.now() + 750 };
       requestAnimationFrame(() => {
         scrollViewRef.current?.scrollTo({ y: targetY, animated: true });
       });
-    }
-  }, [scaleHeight]);
+    }, 80);
+  }, [clearPendingScrollTimer, scaleHeight]);
 
   useEffect(() => {
-    if (scrollToOfferingsSignal > 0) {
+    if (scrollToOfferingsSignal > 0 && scrollToOfferingsSignal !== lastHandledScrollSignalRef.current) {
+      lastHandledScrollSignalRef.current = scrollToOfferingsSignal;
       setActiveTab('offerings');
       pendingScrollKeyRef.current = 'offerings';
       flushPendingScroll();
+    } else if (scrollToOfferingsSignal === 0) {
+      lastHandledScrollSignalRef.current = 0;
+      pendingScrollKeyRef.current = null;
+      clearPendingScrollTimer();
     }
-  }, [flushPendingScroll, scrollToOfferingsSignal]);
+  }, [clearPendingScrollTimer, flushPendingScroll, scrollToOfferingsSignal]);
 
   const recordSectionOffset = (key: DetailSectionKey, y: number) => {
     sectionOffsetsRef.current[key] = y;
@@ -264,7 +316,19 @@ export const ChadhavaDetailsView: React.FC<ChadhavaDetailsViewProps> = ({
   ];
 
   const handleMainScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const scrollY = e.nativeEvent.contentOffset.y + scaleHeight(100);
+    const currentOffsetY = e.nativeEvent.contentOffset.y;
+    const prog = programmaticScrollRef.current;
+    if (prog) {
+      if (Date.now() < prog.until) {
+        if (Math.abs(currentOffsetY - prog.targetY) <= scaleHeight(12)) {
+          programmaticScrollRef.current = null;
+        }
+        return;
+      }
+      programmaticScrollRef.current = null;
+    }
+
+    const scrollY = currentOffsetY + scaleHeight(100);
     let matched: DetailSectionKey = sectionTabs[0]?.key || 'offerings';
     for (const tab of sectionTabs) {
       const relY = sectionOffsetsRef.current[tab.key];
@@ -282,6 +346,7 @@ export const ChadhavaDetailsView: React.FC<ChadhavaDetailsViewProps> = ({
       <ScrollView
         ref={scrollViewRef}
         onScroll={handleMainScroll}
+        onScrollBeginDrag={handleUserScrollStart}
         scrollEventThrottle={80}
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + scaleHeight(92) }}
         showsVerticalScrollIndicator={false}

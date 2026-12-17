@@ -69,7 +69,7 @@ export const ModuleSettingsView: React.FC<ModuleSettingsViewProps> = ({ moduleTy
       bannerTitle: '',
       bannerSubtitle: '',
       steps: [],
-      showBookForSection: true,
+      showBookForSection: false,
       helpModal: { title: '', kicker: '', subtitle: '', description: '', points: [] },
     },
     detailsPage: { promiseSteps: [], pastVideos: [], testimonials: [], faqs: [] },
@@ -282,35 +282,6 @@ export const ModuleSettingsView: React.FC<ModuleSettingsViewProps> = ({ moduleTy
             <small style={{ color: '#64748B', fontSize: '0.75rem' }}>
               Auto pre-filled when creating a new {label.toLowerCase()} (can be overridden per item).
             </small>
-          </div>
-
-          <div className="form-field-group">
-            <label className="form-field-label">Show &ldquo;Book for&rdquo; Section on List Page</label>
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.6rem',
-                padding: '0.65rem 0.85rem',
-                border: '1px solid #D5CEBF',
-                borderRadius: '8px',
-                cursor: 'pointer',
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={settings.listPage.showBookForSection}
-                onChange={(e) =>
-                  setSettings((prev) => ({
-                    ...prev,
-                    listPage: { ...prev.listPage, showBookForSection: e.target.checked },
-                  }))
-                }
-              />
-              <span style={{ fontWeight: 600, fontSize: '0.86rem' }}>
-                {settings.listPage.showBookForSection ? 'Visible on App List Page' : 'Hidden on App List Page'}
-              </span>
-            </label>
           </div>
         </div>
 

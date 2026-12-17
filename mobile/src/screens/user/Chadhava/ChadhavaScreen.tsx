@@ -151,7 +151,8 @@ export default function ChadhavaScreen({
   const revStrings = useMemo(() => getRevisionTranslation(currentLanguage), [currentLanguage]);
 
   const [currentStep, setCurrentStep] = useState<ChadhavaStep>(() => normalizeInitialStep(initialStep));
-  const [previousStep, setPreviousStep] = useState<ChadhavaStep>('explore');
+  const [detailsOriginStep, setDetailsOriginStep] = useState<'explore' | 'catalog' | 'saved'>('explore');
+  const [sankalpOriginStep, setSankalpOriginStep] = useState<'explore' | 'catalog' | 'details'>('explore');
 
   useEffect(() => {
     if (initialStep) {
@@ -461,7 +462,11 @@ export default function ChadhavaScreen({
       applyRawDetail(localMatch);
     }
     setScrollToOfferingsSignal(0);
-    if (currentStep !== 'details') setPreviousStep(currentStep);
+    if (currentStep === 'explore' || currentStep === 'catalog' || currentStep === 'saved') {
+      setDetailsOriginStep(currentStep);
+    } else if (currentStep !== 'details') {
+      setDetailsOriginStep('explore');
+    }
     setCurrentStep('details');
 
     try {
@@ -621,29 +626,44 @@ export default function ChadhavaScreen({
     AsyncStorage.setItem(selectedAddressStorageKey, addr.id).catch(() => {});
   };
 
-  const handleHeaderBack = () => {
+  const returnToOfferingsFromFlow = useCallback(() => {
+    if (sankalpOriginStep === 'explore' || sankalpOriginStep === 'catalog') {
+      setScrollToOfferingsSignal(0);
+      setCurrentStep(sankalpOriginStep);
+      return;
+    }
+    setScrollToOfferingsSignal((c) => c + 1);
+    setCurrentStep('details');
+  }, [sankalpOriginStep]);
+
+  const handleHeaderBack = useCallback(() => {
     switch (currentStep) {
       case 'explore':
         onBackPress();
         break;
       case 'catalog':
       case 'saved':
-      case 'my_offerings':
         setCurrentStep('explore');
+        break;
+      case 'my_offerings':
+        if (initialStep === 'my_bookings' || initialStep === 'my_offerings') {
+          onBackPress();
+        } else {
+          setCurrentStep('explore');
+        }
         break;
       case 'details':
         setScrollToOfferingsSignal(0);
-        setCurrentStep(previousStep || 'explore');
+        setCurrentStep(detailsOriginStep || 'explore');
         break;
       case 'sankalp':
-        setScrollToOfferingsSignal((c) => c + 1);
-        setCurrentStep(previousStep === 'explore' || previousStep === 'catalog' ? previousStep : 'details');
+        returnToOfferingsFromFlow();
         break;
       case 'confirm':
         setCurrentStep('sankalp');
         break;
     }
-  };
+  }, [currentStep, detailsOriginStep, initialStep, onBackPress, returnToOfferingsFromFlow]);
 
   useEffect(() => {
     const onBack = () => {
@@ -663,7 +683,7 @@ export default function ChadhavaScreen({
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
     return () => sub.remove();
-  }, [bookingSuccessModal, isCheckoutModalVisible, currentStep]);
+  }, [bookingSuccessModal, isCheckoutModalVisible, handleHeaderBack, onBackPress]);
 
   const isCurrentWishlisted = useMemo(
     () => isRitualWishlisted(savedChadhavas, selectedChadhava),
@@ -894,7 +914,7 @@ export default function ChadhavaScreen({
             selectedItems={selectedItems}
             onUpdateItem={handleUpdateCartItem}
             onContinueToSankalp={() => {
-              setPreviousStep('explore');
+              setSankalpOriginStep('explore');
               setCurrentStep('sankalp');
             }}
             isLoading={isLoading}
@@ -922,7 +942,7 @@ export default function ChadhavaScreen({
             selectedItems={selectedItems}
             onUpdateItem={handleUpdateCartItem}
             onContinueToSankalp={() => {
-              setPreviousStep('catalog');
+              setSankalpOriginStep('catalog');
               setCurrentStep('sankalp');
             }}
             showHelpButton={Boolean(
@@ -983,7 +1003,7 @@ export default function ChadhavaScreen({
             selectedItems={selectedItems}
             onUpdateOfferingItem={handleUpdateCartItem}
             onContinueToSankalp={() => {
-              setPreviousStep('details');
+              setSankalpOriginStep('details');
               setCurrentStep('sankalp');
             }}
             scrollToOfferingsSignal={scrollToOfferingsSignal}
@@ -1010,14 +1030,7 @@ export default function ChadhavaScreen({
             requiresShipping={requiresShipping}
             selectedAddress={selectedAddress}
             onOpenAddressModal={() => setIsAddressModalVisible(true)}
-            onBackToOfferings={() => {
-              if (previousStep === 'explore' || previousStep === 'catalog') {
-                setCurrentStep(previousStep);
-              } else {
-                setScrollToOfferingsSignal((c) => c + 1);
-                setCurrentStep('details');
-              }
-            }}
+            onBackToOfferings={returnToOfferingsFromFlow}
             onContinue={handleContinueFromSankalp}
           />
         )}
@@ -1042,14 +1055,7 @@ export default function ChadhavaScreen({
             appliedCoupon={appliedCoupon}
             onApplyCoupon={setAppliedCoupon}
             isSubmitting={isSubmitting}
-            onEditOfferings={() => {
-              if (previousStep === 'explore' || previousStep === 'catalog') {
-                setCurrentStep(previousStep);
-              } else {
-                setScrollToOfferingsSignal((c) => c + 1);
-                setCurrentStep('details');
-              }
-            }}
+            onEditOfferings={returnToOfferingsFromFlow}
             onEditSankalp={() => setCurrentStep('sankalp')}
             onBack={() => setCurrentStep('sankalp')}
             onConfirmCheckout={() => {

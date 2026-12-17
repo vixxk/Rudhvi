@@ -82,7 +82,6 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
   const [isVoiceModalVisible, setIsVoiceModalVisible] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedPriceRange, setSelectedPriceRange] = useState<'all' | 'under_1000' | '1000_1500' | 'above_1500'>('all');
-  const [bookForType, setBookForType] = useState<'individual' | 'couple' | 'family'>('individual');
 
   // Filter Modal State
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
@@ -427,96 +426,6 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
           </View>
         ) : null}
 
-        {/* "Book for" Section — controllable via Settings toggle (Spec 1.7) */}
-        {!isChadhava && globalSettings?.listPage?.showBookForSection !== false && (
-        <View style={[styles.bookForSection, { marginBottom: scaleHeight(20) }]}>
-          <View style={[styles.bookForHeaderRow, { marginBottom: scaleHeight(10) }]}>
-            <Text style={[styles.bookForTitle, { fontSize: scaleFont(18) }]}>{strings.bookFor}</Text>
-            <View style={styles.sankalpNoteRow}>
-              <Ionicons name="information-circle-outline" size={scaleFont(13)} color="#B45309" />
-              <Text style={[styles.sankalpNoteText, { fontSize: scaleFont(10), marginLeft: scaleWidth(4) }]}>
-                {strings.sankalpCheckoutNote}
-              </Text>
-            </View>
-          </View>
-
-          {/* Radio Row */}
-          <View style={styles.radioRow}>
-            {/* Individual */}
-            <TouchableOpacity
-              style={[
-                styles.radioPill,
-                bookForType === 'individual' && styles.radioPillActive,
-                { height: scaleHeight(38), paddingHorizontal: scaleWidth(14), borderRadius: scaleWidth(19) },
-              ]}
-              onPress={() => setBookForType('individual')}
-              activeOpacity={0.8}
-            >
-              <View style={[styles.radioCircle, bookForType === 'individual' && styles.radioCircleActive]}>
-                {bookForType === 'individual' && <View style={styles.radioDot} />}
-              </View>
-              <Text
-                style={[
-                  styles.radioLabel,
-                  bookForType === 'individual' && styles.radioLabelActive,
-                  { fontSize: scaleFont(12), marginLeft: scaleWidth(6) },
-                ]}
-              >
-                {strings.individual}
-              </Text>
-            </TouchableOpacity>
-
-            {/* Couple */}
-            <TouchableOpacity
-              style={[
-                styles.radioPill,
-                bookForType === 'couple' && styles.radioPillActive,
-                { height: scaleHeight(38), paddingHorizontal: scaleWidth(14), borderRadius: scaleWidth(19), marginLeft: scaleWidth(8) },
-              ]}
-              onPress={() => setBookForType('couple')}
-              activeOpacity={0.8}
-            >
-              <View style={[styles.radioCircle, bookForType === 'couple' && styles.radioCircleActive]}>
-                {bookForType === 'couple' && <View style={styles.radioDot} />}
-              </View>
-              <Text
-                style={[
-                  styles.radioLabel,
-                  bookForType === 'couple' && styles.radioLabelActive,
-                  { fontSize: scaleFont(12), marginLeft: scaleWidth(6) },
-                ]}
-              >
-                {strings.couple}
-              </Text>
-            </TouchableOpacity>
-
-            {/* Family */}
-            <TouchableOpacity
-              style={[
-                styles.radioPill,
-                bookForType === 'family' && styles.radioPillActive,
-                { height: scaleHeight(38), paddingHorizontal: scaleWidth(14), borderRadius: scaleWidth(19), marginLeft: scaleWidth(8) },
-              ]}
-              onPress={() => setBookForType('family')}
-              activeOpacity={0.8}
-            >
-              <View style={[styles.radioCircle, bookForType === 'family' && styles.radioCircleActive]}>
-                {bookForType === 'family' && <View style={styles.radioDot} />}
-              </View>
-              <Text
-                style={[
-                  styles.radioLabel,
-                  bookForType === 'family' && styles.radioLabelActive,
-                  { fontSize: scaleFont(12), marginLeft: scaleWidth(6) },
-                ]}
-              >
-                {strings.family}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-        )}
-
         {/* Popular Pujas Section */}
         <View style={[styles.sectionHeaderRow, { marginBottom: scaleHeight(12) }]}>
           <Text style={[styles.sectionTitle, { fontSize: scaleFont(20) }]}>
@@ -547,7 +456,7 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
             <TouchableOpacity
               key={item.id}
               style={[styles.pujaCard, { borderRadius: scaleWidth(14), marginBottom: scaleHeight(12) }]}
-              onPress={() => onSelectPuja(item.id, bookForType)}
+              onPress={() => onSelectPuja(item.id)}
               activeOpacity={0.88}
             >
               <RitualImage source={item.image} style={[styles.pujaCardImage, { width: scaleWidth(110) }]} resizeMode="stretch" />
@@ -586,7 +495,7 @@ export const OnlinePujaExploreView: React.FC<OnlinePujaExploreViewProps> = ({
                         borderRadius: scaleWidth(14),
                       },
                     ]}
-                    onPress={() => onSelectPuja(item.id, bookForType)}
+                    onPress={() => onSelectPuja(item.id)}
                     activeOpacity={0.85}
                   >
                     <Text style={[styles.cardBookButtonText, { fontSize: scaleFont(11) }]}>
@@ -1028,68 +937,6 @@ const styles = StyleSheet.create({
   },
   cardBookButtonText: {
     color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  bookForSection: {},
-  bookForHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  bookForTitle: {
-    fontFamily: 'serif',
-    fontWeight: '700',
-    color: '#800000',
-  },
-  sankalpNoteRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  sankalpNoteText: {
-    color: '#B45309',
-    fontWeight: '500',
-  },
-  radioRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  radioPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#EFEBE1',
-    flex: 1,
-    justifyContent: 'center',
-  },
-  radioPillActive: {
-    backgroundColor: '#FDF7F7',
-    borderColor: '#F3C5C5',
-  },
-  radioCircle: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    borderWidth: 1.5,
-    borderColor: '#9CA3AF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioCircleActive: {
-    borderColor: '#8B0D18',
-  },
-  radioDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: '#8B0D18',
-  },
-  radioLabel: {
-    color: '#4B5563',
-    fontWeight: '600',
-  },
-  radioLabelActive: {
-    color: '#8B0D18',
     fontWeight: '700',
   },
   modalOverlay: {
